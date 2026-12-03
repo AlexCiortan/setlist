@@ -9,6 +9,264 @@ The plugin version counter restarted at 1.0.0 when the plugin was renamed to
 changelog belong to the pre-rename plugin, so a Setlist version below those
 numbers is not a downgrade.
 
+## 2.19.0
+
+Edition v1.27, the stranger edition. 2.19.0 ships 2.18.0's, 2.17.0's and 2.16.0's bytes with it, so read the three
+entries below as part of this release. A refusal now says what to do next. The README's first screen says what Setlist
+refuses and where, and walks a first day in five steps. The stamp refuses a repository its hooks could not read.
+
+- **The Next line.** Every refusal ends with one line beginning `Next:` that names the one command or edit that clears
+  it. That holds for the hooks, the trunk audit, the forge check, the bypass deny, the Stop hook and the model probe.
+  Where a message ended in its remedy, the Next line replaces that ending. A report, an OK line or an advisory refuses
+  nothing and prints none. The refusal index in Appendix D carries each refusal's Next line beside its code.
+- **What it refuses, and where.** The README opens with what Setlist refuses in the session, in the clone and on the
+  pull request. A five-step first day follows: the one-command install, observe mode, session zero, the first close
+  and the way out. It then lists what a stamp writes into a repository, file by file: 37 files, about 1.2 MB.
+- **Session zero says where it stands.** After every round it prints the round, the rounds its mode has left at most,
+  and what is decided and open, in ordinary and in deep mode. Measured on 2.19.0 in ordinary mode on a small
+  command-line tool, it took three rounds of questions, 45 numbered items and 6 further questions. The model worked
+  for 9 minutes 27 seconds.
+- **Take it out, with `/setlist:remove`.** A new command: it shows the unstamp script's plan, asks, and hands over
+  the one command to run in a terminal outside the session.
+- **One shell command installs it:** `claude plugin install setlist --marketplace AlexCiortan/setlist`. Auto-update is
+  off for a marketplace that is not Anthropic's, so `claude plugin update setlist@setlist`, then a restart, moves an
+  installed Setlist. `/setlist:upgrade` says the same.
+- **The stamp refuses a repository its hooks could not read**, before any write. It refuses a directory it writes
+  that exists under another spelling on a filesystem that folds case, such as a tracked `Specs/` beside `specs/`. It
+  refuses a role that is a case variant of `.claude`, `.githooks`, `specs`, `.git` or a stamped file, and a role that
+  holds a file it writes. It records the plugin version only when all six files of the hook set are this plugin's.
+  It and the refresh stop before their first write when `.claude/` or the clone's git config refuses writes.
+- **The secret scan and the approval check at push.** On a secret-named key the secret scan refuses a value
+  starting with `/`, `./` or `~/`, or a dotted value, with a part that reads as a literal. A part reads as a literal
+  when a letter meets a digit in it four times or more, or when it is sixteen characters or more and the scan would
+  refuse it standing alone as the value of that key. A reference whose parts read as names passes. The approval check at push reads each pushed tip's own
+  `.claude/sdd.json`, as the content scans and the trunk audit already did.
+- **Claude Code as it runs today.** A `/ship` or `/steward` watch runs its own git commands with the hooks off, and the
+  forge check still reads its commits. A project's cloud thread runs no hook of a repository's `.claude/settings.json`.
+  Claude Approvals can post an approving review with no person involved. `/setlist:validate` points at Claude Code's
+  own `/status` list of hook matchers that never match. The hook cost is measured on a Mac, an x64 PC and an ARM64
+  machine. x64 Git for Windows under an ARM machine's emulation is named as a place a refusal can be lost.
+
+Also in this release: the trunk audit stops with SLH-NO-TOOLCHAIN when `tr` fails while it reads the roles, where it
+reported the trunk clean. `pre-push`, the forge check and the refresh read an audit that ended without its tally line
+as an audit that could not run. The refresh reads a spaced matcher list as the list it names. It reads a stamped hook
+entry with `"async": true` or an `if` rule as not wired, and so is every hook when `.claude/settings.local.json` sets
+`"disableAllHooks": true`. After a failed configuration write, its remedy names every field it carried.
+`/setlist:new` and `/setlist:retrofit` ask which handle a spec's `Driver:` line carries. The stamped `/scaffold`
+records `core.hooksPath` and `merge.ff` before it arms them, so `/setlist:remove` can put them back. The comments of
+the shipped hooks and scripts say what the code does, and three scripts' `--help` text drops its history. The
+tested-platforms limitation says what is read on Windows: a smoke of the regions where Windows differs at every push,
+and the full suite on an x64 PC from time to time. The test runner prints a heartbeat while shards run, and each
+failure again above its totals. The compatibility table gains row H25, the plan-mode subagent model fixes of 2.1.325
+and 2.1.330; the floor stays 2.1.314.
+
+Upgrading: `/setlist:upgrade` delivers the hook set and replaces the edition's three files, so the project's own copy
+carries the Next lines in Appendix D. Every git hook and session hook differs from 2.18.0 in its comments and its
+printed refusals, and is replaced with a backup, as every refresh does. It migrates nothing in your own files.
+
+The Known-limitations list as it stands in this release: 20 design boundaries, 0 open limitations, 0 upstream
+conditions, one fewer than at 2.15.0. "The scope hook's warning reaches the agent, and the agent may proceed anyway:
+advisories persuade, hooks refuse." merged into "The session layer persuades; its one deny is a nudge a crafted command
+passes.", since both say that the session layer advises and the git hooks refuse. No bullet was added.
+
+## 2.18.0
+
+Ships with 2.19.0. 2.18.0 was never published alone; its entry stands as written, and 2.19.0 carries its bytes.
+
+Edition v1.26, the first-day edition. 2.18.0 ships 2.17.0's and 2.16.0's bytes with it, so read both entries below
+as part of this release. The public repository now carries the plugin in `plugin/`, with the test suite and its
+workflow beside it, and the marketplace entry names the folder; an existing install follows with the ordinary plugin
+update. Every code a refusal prints can now be looked up, a push audits only what the clone has not read before, and
+the first day says what comes next at each step.
+
+- **The refusal index.** Every code the hooks, the trunk audit, the forge check, the session hooks and the scripts
+  print (133 today) is listed with its message's first sentence in Appendix D of `setlist-operations.md`. The
+  appendix is in the project's own copy of the edition from v1.26 and in the plugin. It is generated from the shell that ships, and the
+  last line Setlist prints on a refused commit, merge or push names it.
+- **The audit record.** A push of the trunk judges only the commits this clone has not read before. On a generated
+  trunk of 125 merges the push took 65 s on a Mac and takes 0.4 s; on 2,000 commits it took 89 minutes and takes
+  under half a second. The first push in a fresh clone, or after anything in the record's key changes, reads the
+  whole frame once (about 29 s and 7 minutes on those trunks), and a walk the host stops keeps what it read.
+- **The first day.** Observe mode ends by naming the command that adopts and the refusal index. Session zero reads
+  what has changed since the edition was written before it asks, and shows the diagram command, the attestation and
+  the em-dash scan as register lines with their defaults. The first close names the form "A refusal I did not expect".
+
+Also in this release: the audit reads a page's spec number cells as text on every awk, so an unpadded cell such as
+`05` no longer reads as the same spec as `5`. A URL whose part after the colon is a port and a path
+(`http://localhost:5173/@vite/client`) is no longer refused as a URL carrying a password; a password before the `@`
+still is, except one that starts with digits and then a `/`, which reads as a port and a path and passes.
+A secret added to a `-diff` or `binary` text file in the commit that renames or copies it is refused at
+commit and at push, as it is in place. The trunk audit's merge-edit report reads attributes from the merge's first parent alone from git 2.43, so
+an untracked or local attribute file no longer changes which files it names. A refusal that lists names prints a name
+carrying a newline or a blank as one name. SLH-ATTEST-DEFERRED names the spec by its number alone, observe mode prints
+a commit subject carrying a byte that is not UTF-8 whole, and SLH-DIAGRAM-CLAIM's remedy names the field's grammar.
+The upgrade's drift report reads a model alias only where the binding names it as one, and the checkpoint command's
+row says it commits with a secret scan and an optional style check.
+
+Upgrading: `/setlist:upgrade` delivers the hook set with the refusal line and the audit record, and replaces the
+edition's three files, so the project's own copy carries Appendix D. The first push after the upgrade reads the whole
+frame once. It migrates nothing in your own files.
+
+The Known-limitations list as it stands in this release: 21 design boundaries, 0 open limitations, 0 upstream
+conditions, as at 2.15.0. None could go: each of the 21 still bounds a capability that ships, and 2.18.0 added two
+sentences inside the trunk audit frame's bullet (the audit record's custody, and the merge-edit report's attributes)
+and no bullet.
+
+## 2.17.0
+
+Ships with 2.18.0. 2.17.0 was never published alone; its entry stands as written, and 2.18.0 carries its bytes.
+
+Edition v1.25, the hardening edition. 2.17.0 ships 2.16.0's bytes with it, so read the 2.16.0 entry
+below as part of this release. Where 2.16.0 closed five routes, 2.17.0 makes each check read its input
+one way. Every hook takes a file name whole, and every line a hook prints bounds what it quotes. Every
+push decision is one numbered row, and the stamp and the upgrade deliver the hook set as one. The secret scan
+reads the key shapes providers publish, and the em-dash scan becomes a switch.
+
+- **The secret scan reads key shapes.** It refuses the key shapes the common providers publish (AWS,
+  GitHub, Stripe, Slack and Google keys, PEM private keys, JWTs), a connection string carrying a literal
+  password, and a high-entropy literal assigned to a secret-named key. A reference to a secret, such as
+  `process.env.TOKEN` or a vault lookup, is never refused. The refusal names the class, never the value.
+- **The em-dash scan is a switch.** `scans.emdash` in `.claude/sdd.json` turns it on. A new instance has
+  it off unless you answer yes at the stamp, and an instance upgraded from an earlier release keeps it on
+  through a key the upgrade writes. A value other than `true` or `false` is refused as
+  `SLH-SCAN-SWITCH-SHAPE`. The stamped golden rule 1 follows the switch.
+- **The bypass deny reads PowerShell.** Its entry matches `Bash|PowerShell`. The deny also reads the
+  PowerShell tool's commands with the same bash lexer, so a PowerShell spelling it does not know (an
+  `$env:` assignment, a backtick escape, `Start-Process` with an argument list, a string PowerShell runs
+  as code) passes it. On an instance stamped before 2.17.0, `/setlist:upgrade` reports the entry as not
+  wired until its matcher is edited, and offers the edit.
+- **The trunk table names every push decision.** `scripts/trunk-table.md` holds every decision
+  `pre-push` and the trunk audit take about a push as numbered rows. A row says which refs are the trunk,
+  from which floor, under whose configuration and with which report. `pre-push` prints one line per push naming the
+  rows it took, and the audit's `since:` line names its row. With it, the push-time scans read each
+  pushed tip's own exclusion set, and the skip names the file that supplied the glob. The claim checks
+  are dated by the fork point as well as the tip. `git push origin main:staging` is audited as the trunk,
+  while a release cut the remote's trunk already holds is not. A push that creates the trunk ref with a
+  frame reached sideways reports how many commits below it the audit did not read (`SLH-BASELINE-UNWALKED`, a report).
+- **The stamp records the trunk you merge onto.** It takes a `trunk=` answer, refuses one that names no
+  local branch before it writes anything, and its summary says where the trunk came from.
+  `/setlist:new` and `/setlist:retrofit` ask for it in the order `/setlist:upgrade` uses.
+- **The hook set is delivered as one.** The three git hooks, their library, the trunk audit and the
+  forge check are delivered together or not at all, by the stamp and the upgrade alike. A linked worktree
+  and an instance below the worktree's top receive the set, and only the main worktree arms `core.hooksPath`
+  and `merge.ff`. The version is recorded only when all six are this plugin's bytes; otherwise
+  `SLH-VERSION-UNRECORDED` names the files and the instance keeps its version. A `.githooks/` holding a
+  hook under one of these names that is not Setlist's gets none of the six, named.
+- **Every name is read whole.** A file name git quotes, or one carrying a newline, is read as the name it
+  is by every check. A diagram file so named is checked at the close, and the trunk audit reads a spec
+  file or a diagram so named. The CODEOWNERS lookup keeps a backslash, the upgrade's role report counts
+  such a file, and the board lists such a spec.
+- **Every printed value is bounded.** Every refusal and report line bounds each value it quotes by its
+  kind, so a name carrying a control character or a bidi override never reaches the terminal raw. The
+  audit's header quotes an instance path carrying a space, and an ordinary header is unchanged.
+- **The stamp refuses a role it cannot own.** A role path that is a variable, git's pathspec magic, or a
+  directory the stamp or git owns is refused by name.
+
+Also in this release: `refresh-instance.sh --delta` reads a frame at the tip as information on the
+stamped side as well as the candidate's. The trunk audit refuses an exported `SLH_LIB_INTERFACE` standing
+in for a library that declares none. The forge workflow reads back the installed parser's versions
+against its pins. The merge-time stamp report words an unreadable or equal stamp as what it is, and the
+audit's `SLH-AUDIT-LIBRARY` remedy names the worktree it is read in. The edition gains one dated table
+for every Claude Code build and model reading it relies on (Part 2). Golden rule 10 says which stops are
+deliberate and names the steps that ask first, and the README opens with where the process is enforced.
+
+Upgrading: `/setlist:upgrade` delivers the hook set, the trunk audit and the forge check as one, writes
+`scans.emdash: true` where your instance had the em-dash scan, and offers the stamped `CLAUDE.md`'s
+changed rules and the PowerShell matcher for you to take or decline. It migrates nothing in your own
+files.
+
+The Known-limitations list as it stands in this release: 21 design boundaries, 0 open limitations, 0
+upstream conditions, as at 2.15.0. None could go: 2.17.0 narrowed the session layer's bullet, the two
+scanning bullets, the checkout bullet and the deliberate-evasion routes, and each of the 21 still bounds a
+capability that ships.
+
+## 2.16.0
+
+Ships with 2.17.0. 2.16.0 was never published alone; its entry stands as written, and 2.17.0 carries its bytes.
+
+Edition v1.24, the audit edition. In 2.15.0 five shapes of work reached the trunk without the
+trunk audit or the git hooks reading what they carried. In 2.16.0 each is refused or read, the audit
+reads its rules from the hook library instead of a copy, and a script takes Setlist out of a
+repository again. The audit, `scripts/trunk-audit.sh`, now refuses the frame at the tip and a stamp written down.
+The hooks' library, `templates/git-hooks/setlist-hook-lib.sh`, now refuses a control character in a name.
+The new script is `scripts/unstamp.sh`.
+
+- **The unstamp script.** `scripts/unstamp.sh` takes Setlist out of an instance: it prints what it
+  would remove and asks for `yes` (`--dry-run` stops after the plan), removes each file the stamp
+  wrote that is unchanged since the stamp, names and leaves every file you changed, every
+  `.setlist-backup`, `specs/` and the status record, and restores `core.hooksPath` and `merge.ff`
+  where the stamp recorded them in that clone. The stamp now records what it wrote in
+  `.claude/stamp-record.json` and the two settings' earlier values in the clone's config. An
+  instance stamped before 2.16.0, or upgraded to it, has no record: there unstamp removes only the
+  files equal to the bytes the plugin ships, leaves every templated file, and says it cannot know
+  the two settings' earlier values.
+- **The trunk audit reads what 2.15.0 let past.** Five fixes a 2.15.0 instance's upgrade closes:
+  - A branch forked before the baseline, with the trunk merged into it and pushed as the trunk,
+    framed the audit at the pushed tip, so its own commits were never read. The push now walks
+    from where the pushed tip meets the remote's trunk, and a run with no remote tip to read
+    refuses that frame as `SLH-BASELINE-AT-TIP`. One shape stays open. Give such a branch one more
+    commit above the merge and push it first to a remote without the trunk: it is framed at the
+    merge. Known limitations names it under deliberate evasion.
+  - A stamp written down by hand stepped outside the rules dated to a later plugin version. The
+    audit refuses a trunk commit whose `plugin.version` is lower than any of its parents', or
+    spelled as anything but two or three plain numbers, as `SLH-VERSION-DOWN`, `pre-merge-commit` reports it when the merge is made, and the forge check
+    reports a pull request that touches `.claude/sdd.json`.
+  - A file name git quotes, such as one with a space or a non-ASCII character, slipped past the
+    hooks' merge-time and ownership checks, and past the approval check at push. The hooks now
+    read those names whole, as the audit does.
+  - A file name carrying a control character, such as a newline or a tab, read as two names and
+    could match a declaration it is not. It is refused by name as `SLH-PATH-CONTROL-CHAR`, at every
+    commit that stages it and at the audit's file-by-file check; a commit that deletes one is
+    allowed.
+  - A push was audited under the working tree's configuration, uncommitted edits included. The
+    audit now reads each pushed tip's own `.claude/sdd.json` from every checkout, and its report
+    header names it on the `config:` line.
+  - A push that deleted `.claude/sdd.json` from the trunk left the hooks and the audit silent for it
+    and every push after it. `templates/git-hooks/pre-push` now refuses it as `SLH-CONFIG-REMOVED`
+    where the remote's tip of that branch carries the file, and as `SLH-CONFIG-UNREAD` where this
+    clone does not hold that tip, `--force` included, until the branch is fetched;
+    `scripts/unstamp.sh` is the way out. The refusal applies to a push whose tips carry no
+    `.claude/sdd.json`; beside a pushed tip that carries the file, a trunk tip carrying none is
+    reported unaudited by name (`SLH-REF-NOT-AUDITED`; Known limitations, the checkout switch).
+
+  The audit also matches the trunk by its declared name on the remote and reads the remote's HEAD
+  live at the push, never from a stale cache. It now reads its rules from the hook library it was
+  delivered beside and carries no copy of them. Three verdicts move with that library beyond the
+  items above: the owned-file overlap check reads a closed spec whose file has a non-ASCII slug, and
+  a file whose name reads like a commit (`@zzz`), so such an overlap is refused where it passed or
+  could not be read; a diagram path with a non-ASCII character is read as the path it is, so a
+  declared one passes and an undeclared one is refused; and an octopus merge carrying no spec is
+  counted once, not once per parent. It moves no verdict this entry does not name. An audit
+  delivered without that library, or beside one written for another audit, refuses as
+  `SLH-AUDIT-LIBRARY` at exit 2 and audits nothing.
+- **Teams and diagrams in their own document.** The public README is rewritten short, around one
+  code block and one diagram, with the Known limitations as titles linking their full text. The
+  team and diagram material moved to `TEAMS-AND-DIAGRAMS.md`. The skills and agents carry no
+  provenance tags, and each skill states its own happy path. The close reviewer reads the spec
+  branch's diff from a file and runs no command; its tools are Read, Grep and Glob. A diagram node
+  outside the repository, such as the `../app` session zero draws for a sibling repository, no
+  longer refuses the close as a git read that failed, which it did since 2.12.0: it is reported as
+  not verified beside `SLH-DIAGRAM-NODE-SKIPPED`, at the close and at the push, and a git that fails
+  on a path inside the repository still refuses.
+
+`/setlist:validate` on a partner platform (Claude Platform on AWS or a cloud-provider platform)
+names the provider and prints the model id each probed tier was served. There an alias can change
+what it serves between two runs of one CLI version. The hook suite counts a case it skips by
+name as a skip, and its totals line reads passed, failed, skipped and total.
+
+Upgrading: `/setlist:upgrade` delivers the changed hook library, `pre-merge-commit`, `pre-push`, the
+trunk audit with the library it reads, the forge check, the three agents and the verify skill. It
+offers the stamped `CLAUDE.md`'s changed rule for you to take or decline, and migrates nothing in
+your own files. Its verdict delta may name the
+new frame refusal on a history merged in the shape above; read it before it applies anything.
+
+The Known-limitations list as it stands in this release: 21 design boundaries, 0 open
+limitations, 0 upstream conditions. It held 21 at 2.15.0, and nothing entered or left. The five
+fixes close defects inside existing boundaries. The frame bullet's paragraph on the tip says what it
+refuses. It names the one route it leaves, under deliberate evasion. Unstamp bounds nothing a bullet does not already, and the Monitor route in the session
+layer's bullet is a boundary of that bullet. No capability of this release makes a whole title
+false.
+
 ## 2.15.0
 
 Edition v1.23, the claims edition. A team's claims were visible from the trunk in 2.14.0, and

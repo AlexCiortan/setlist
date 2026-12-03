@@ -1,0 +1,190 @@
+# The secret scan's corpus (spec 0228, M15), read by test/suite/28-sweep-0228.sh in one loop.
+# One entry a line, tab-separated: "pass<TAB><line>" must draw no class; "refuse<TAB><class><TAB><line>"
+# must draw that class. The loop removes the marker ~~ from every line: a refusing line is stored
+# split so no file in this tree carries a key-shaped literal (spec 0193), and a passing line naming a
+# variable is split so the file never pairs a credential-named variable with a remote host, which the
+# directory holds as a credential forward. Lines starting with # are notes.
+pass	const token = process.env.GITHUB_TOKEN;
+pass	password: getPasswordFromVault(),
+pass	token: $~~{{ secrets.GITHUB_TOKEN }}
+pass	SEC~~RET=$~~(cat /run/sec~~rets/db)
+pass	db_password = config.get("db.password")
+pass	api_key = os.environ["API_KEY"]
+pass	apiKey := os.Getenv("API_KEY")
+pass	password = ENV.fetch("DB_PASSWORD")
+pass	String token = System.getenv("SERVICE_TOKEN");
+pass	const secret: string = vault.read(path).data.secret;
+pass	export GITHUB_TOKEN="$~~{GH_TOKEN}"
+pass	AWS_SEC~~RET_ACC~~ESS_K~~EY=$~~AWS_SEC~~RET
+pass	client_secret: "{{ .Values.clientSecret }}"
+pass	password: "<your-password>"
+pass	api_key = "your-api-key-goes-here"
+pass	token = "changeme"
+pass	SECRET_KEY = DJANGO_SECRET_KEY
+pass	password = "hunter2hunter2hunter2"
+pass	token_url = "https://login.example.com/oauth2/v2/token1234"
+pass	token_endpoint: "https://login.example.com/oauth2/v2/token"
+pass	secret_name: "prod/db/primary-2024-credentials"
+pass	password_file: /run/secrets/db_password_1
+pass	token_type = "Bearer_access_2024_x"
+pass	max_tokens: 4096
+pass	tokenizer = "cl100k_base_2024_fast"
+pass	const stripePk = "pk_live_51HxyzABCDEFGHIJKLMNOPqrstu";
+pass	checksum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+pass	request_id: "3f2b8c1e-4a5d-4e6f-9a7b-8c9d0e1f2a3b"
+pass	The token is read from the environment at start.
+pass	Set the password in your vault, never in the repository.
+pass	url = "https://$~~{GH_TOKEN:-}@github.com/o/r.git"
+pass	DATABASE_URL=postgres://app:$~~{DB_PASSWORD}@db.example/app
+pass	dsn = "mysql://user:%s@db.example/app" % pw
+pass	conn = "postgres://app:{password}@db.example/app"
+pass	conn = "postgres://app:%(password)s@db.example/app"
+pass	set URL=https://u:%PASSWORD%@host.example/x
+pass	password = f"{prefix}-{suffix}-{counter}"
+pass	token = "#{ENV['TOKEN']}-suffix-2024"
+pass	secretKeyRef: { name: db, key: password }
+pass	LLM_API_K~~EY=your_provider_k~~ey_here
+pass	const AKIAMOCKISNOTAKEYHEREATALLXYZ = 1;
+pass	MYAKIAABCDEFGHIJKLMNOP = 2
+pass	id = "ghp_short"
+pass	password = "%(pw)s-literal-9x"
+refuse	an AWS access key id	aws_id = "AKIA~~QQQQZZZZ12345678"
+refuse	an AWS access key id	AKIA~~IOSFODNN7EXAMPLE
+refuse	an AWS access key id	export KEY=ASIA~~ABCDEFGH12345678
+refuse	a GitHub token	ghp~~_abcdefghijklmnopqrstuvwxyz0123456789
+refuse	a GitHub token	git remote add o https://gho~~_abcdefghijklmnopqrstuvwxyz0123456789ABCD@github.com
+refuse	a GitHub token	github_pat~~_11ABCDEFG0123456789_abcdefghijklmnop
+refuse	a Stripe secret key	sk_live~~_9fJk2mQ8zR4tYw6PbN1xLc7V
+refuse	a Stripe secret key	stripe.api_key = "rk_test~~_9fJk2mQ8zR4tYw6PbN1xLc7V"
+refuse	a Slack token	xoxb~~-123456789012-abcdefghijkl
+refuse	a Slack token	SLACK=xoxp~~-1234-5678-abcdefghij
+refuse	a Google API key	AIza~~SyA1234567890abcdefghijklmnopqrstuv
+refuse	a Google API key	key: "AIza~~SyA1234567890abcdefghijklmnopqrstuv"
+refuse	a private key	-----BEGIN RSA PRIVATE~~ KEY-----
+refuse	a private key	-----BEGIN OPENSSH PRIVATE~~ KEY-----
+refuse	a private key	-----BEGIN PRIVATE~~ KEY-----
+refuse	a JSON web token	Authorization: Bearer eyJ~~hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U
+refuse	a URL carrying a password	postgres://app:s3cr3tPassw0rd~~9x@db.example/app
+refuse	a URL carrying a password	postgres://app:p%40ssw0rd~~Literal9x@db.example/app
+refuse	a URL carrying a password	REDIS_URL=redis://:Zq8~~vLm2Rt@cache.example:6379
+# Spec 0235, row 12: a port and a path before a later "@" is no password; a password is still refused,
+# a slash inside it included.
+pass	dev = "http://localhost:5173/@vite/client"
+pass	registry = "https://registry.example.com:443/@scope/pkg"
+pass	api = "http://localhost:8080/api?email=a@b.c"
+refuse	a URL carrying a password	postgres://app:s3cr3tPassw0rd~~9x@db:5432/x
+refuse	a URL carrying a password	postgres://app:s3cr3t/Passw0rd~~9x@db:5432/x
+# Spec 0237, fix round 6 (leg 7 F3 and F4, the validator's C54 item 3, 6a): digits after the colon and then a
+# "?" or a "#" are a password when an "@" follows, as v2.15.0 read them. A port with a path, a query or a
+# fragment and no "@" after it passes, and so does a port, a "/" path and a later "@".
+refuse	a URL carrying a password	postgres://admin:2024#Summ~~er!x@db.internal/app
+refuse	a URL carrying a password	postgres://admin:9?Kq8v~~T2mLx@db.internal/app
+refuse	a URL carrying a password	postgres://app:2024#Xk9q~~Lm2Pz@db.internal:5432/app
+refuse	a URL carrying a password	mysql://root:9?Lm2x~~Qw8Rt@db.internal:3306/app
+pass	ui = "http://localhost:5173/?x=1"
+pass	ui = "http://localhost:5173/#top"
+# The URL class against v2.15.0's pattern (C54, 6a), a fixed list read by its own loop: "v215<TAB>refuse<TAB>"
+# lines are a password of digits and then one of ? # : ; ! $ % & = before the "@"; v2.15.0's pattern refuses each
+# and so must the export. The one "v215<TAB>trade" line is the declared difference (the 2.18.0 changelog's port and
+# path before a later "@"): v2.15.0 refuses it and the export passes it.
+v215	refuse	postgres://admin:2024?Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024#Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024:Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024;Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024!Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024$Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024%Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024&Xk9q~~Lm2Pz@db.internal/app
+v215	refuse	postgres://admin:2024=Xk9q~~Lm2Pz@db.internal/app
+v215	trade	postgres://admin:2024/Xk9q~~Lm2Pz@db.internal/app
+# Spec 0237, fix round 1 (the leg's F1 and the validator's C26): a SECOND URL on the line, no blank
+# between. A skipped span (a port and a path, a reference) never carries the scan past a later URL's
+# credential: each refusing line has its twin without the later password, which passes.
+refuse	a URL carrying a password	{"dev":"http://localhost:5173/","db":"postgres://app:Xq7v~~R2mN9pL4@db.example/app"}
+pass	{"dev":"http://localhost:5173/","db":"postgres://db.example/app"}
+refuse	a URL carrying a password	http://localhost:8080/,https://deploy:Xq7v~~R2mN9pL4@git.example.com
+pass	http://localhost:8080/,https://deploy@git.example.com
+refuse	a URL carrying a password	http://$~~HOST:8080/x,https://deploy:Xq7v~~R2mN9pL4@git.example.com
+pass	http://$~~HOST:8080/x,https://deploy@git.example.com
+refuse	a URL carrying a password	http://$~~{HOST}:8080/x,https://deploy:Xq7v~~R2mN9pL4@git.example.com
+pass	http://$~~{HOST}:8080/x,https://deploy@git.example.com
+refuse	a URL carrying a password	http://$~~(hostname):8080/x,https://deploy:Xq7v~~R2mN9pL4@git.example.com
+pass	http://$~~(hostname):8080/x,https://deploy@git.example.com
+refuse	a URL carrying a password	http://host:$~~PORT/x,https://deploy:Xq7v~~R2mN9pL4@git.example.com
+pass	http://host:$~~PORT/x,https://deploy@git.example.com
+pass	postgres://app:$~~{DB_PASS~~WORD}@db/app
+# A reference username exempts nothing after it (spec 0237, fix round 5, leg 6 F11): the password is read.
+refuse	a URL carrying a password	postgres://$~~{DB_USER}:Xq7v~~R2mN9pL4@db/app
+refuse	a URL carrying a password	postgres://$~~DB_USER:Xq7v~~R2mN9pL4@db/app
+pass	postgres://$~~{DB_USER}:$~~{DB_PA~~SS}@db/app
+pass	postgres://$~~DB_USER:$~~DB_PA~~SS@db/app
+refuse	a high-entropy value on a secret-named key	api_key = "EXAMPLE_NOT_A_REAL~~_SECRET_0123456789"
+refuse	a high-entropy value on a secret-named key	const token = "ghp~~_abcdefghijklmnop1234"
+refuse	a high-entropy value on a secret-named key	password: 'Xk9~~vQ2mLp7RtZ4wNb8c'
+refuse	a high-entropy value on a secret-named key	DB_PASSWORD=Xk9~~vQ2mLp7RtZ4wNb8c
+refuse	a high-entropy value on a secret-named key	"client_secret": "Xk9~~vQ2mLp7RtZ4wNb8cAa1"
+refuse	a high-entropy value on a secret-named key	config.password = `Xk9~~vQ2mLp7RtZ4wNb8c`
+refuse	a high-entropy value on a secret-named key	secret_key => "Xk9~~vQ2mLp7RtZ4wNb8c"
+refuse	a high-entropy value on a secret-named key	auth_token := "Xk9~~vQ2mLp7RtZ4wNb8c"
+refuse	a high-entropy value on a secret-named key	private-key: "Xk9~~vQ2mLp7RtZ4wNb8c"
+refuse	a high-entropy value on a secret-named key	password = "Ab3)k9~~%Qz7!mW2pL8xR4"
+refuse	a high-entropy value on a secret-named key	api_key = 'Zx(4r%~~Tq9wB2nM7kLpQ2v'
+refuse	a high-entropy value on a secret-named key	ACCESS_KEY=Xk9~~vQ2mLp7RtZ4wNb8c
+# Spec 0237, fix round 6 (leg 7 F5, the validator's C54 item 3, 6b): the dotted-reference exemption reads an
+# unquoted value alone. A quoted literal with dots on a secret-named key is refused (a SendGrid key is always dotted);
+# the unquoted reference passes.
+refuse	a high-entropy value on a secret-named key	SENDGRID_API_KEY = "SG.aB3dEfGh1~~jKlMnOpQrStUv.wX4yZ0123456789abcdefghijklmnopqrstuvwx"
+refuse	a high-entropy value on a secret-named key	password = "Ab12cd.Ef3~~4gh56ij.Kl78mn90pq12"
+pass	token = config.auth.token_v2_value
+# A path or a dotted name on a secret-named key is a reference when each part, split at a dot or a slash, has fewer
+# than four places where a letter meets a digit; a quoted path passes with a directory and a name. A value starting
+# with a slash and a part that reads as a literal is refused, quoted or not, as v2.15.0 refuses it; so is an unquoted
+# dotted value with such a part.
+refuse	a high-entropy value on a secret-named key	password = "/Zq8~~vT2mLx9pR4wKd7YbN3cFh"
+refuse	a high-entropy value on a secret-named key	DB_PASSWORD=/Xk9~~vQ2mLp7RtZ4wNb8c
+refuse	a high-entropy value on a secret-named key	SENDGRID_API_KEY = SG.aB3dEfGh1~~jKlMnOpQrStUv.wX4yZ0123456789abcdefghijklmnopqrstuvwx
+refuse	a high-entropy value on a secret-named key	password = Ab12cd.Ef3~~4gh56ij.Kl78mn90pq12
+pass	password = "/etc/app/db-pass-2024.txt"
+pass	api_key: "./keys/prod-2024-a.json"
+pass	token: "/var/run/token-2024"
+pass	secret = "~/.config/app/secret_v2.json"
+pass	password: /etc/app/db-pass-2024.txt
+pass	api_key = os.environ.API_KEY_V2
+# A part reads as a literal when the scan refuses it standing alone as the value (spec 0246, fix round 2, the
+# validator's C12 and C13): the last part of each line below is refused as the bare value of its key, so the dotted
+# value carrying it is refused. v2.15.0 refuses the first and passes the second, whose key it did not
+# read as secret-named (the wider key reading of 2.17.0).
+refuse	a high-entropy value on a secret-named key	token = settings.oauth2.v1.client_tok~~en_2024
+refuse	a high-entropy value on a secret-named key	SECRET_KEY = settings.base.SECRET_KE~~Y_2024abc
+# The boundary: a dotted reference whose longest part is fifteen characters with a digit passes; the same part at
+# sixteen, which the scan refuses standing alone, is refused.
+pass	token = settings.app.client_token_v2
+refuse	a high-entropy value on a secret-named key	token = settings.app.client_tok~~en_v2x
+# The three a reference shape does not save: each has a part with four or more letter-digit changes, so it reads as a
+# literal. The scan before this rule passed all three; v2.15.0 refuses all three.
+refuse	a high-entropy value on a secret-named key	api_key = /opt/keys/9f86d08~~1884c7d65.key
+refuse	a high-entropy value on a secret-named key	secret = ./certs/x509~~v3cert.pem
+refuse	a high-entropy value on a secret-named key	secret = aws.secretsmanager.k8s.x509~~v3cert
+# The v2.15.0 parity list ("v215p"): each line refused by v2.15.0's keyed pattern and by this scan.
+v215p	refuse	password = "/Zq8~~vT2mLx9pR4wKd7YbN3cFh"
+v215p	refuse	DB_PASSWORD=/Xk9~~vQ2mLp7RtZ4wNb8c
+v215p	refuse	SENDGRID_API_KEY = SG.aB3dEfGh1~~jKlMnOpQrStUv.wX4yZ0123456789abcdefghijklmnopqrstuvwx
+v215p	refuse	password = Ab12cd.Ef3~~4gh56ij.Kl78mn90pq12
+v215p	refuse	api_key = /opt/keys/9f86d08~~1884c7d65.key
+v215p	refuse	secret = ./certs/x509~~v3cert.pem
+v215p	refuse	secret = aws.secretsmanager.k8s.x509~~v3cert
+# The reference sentence both ways ("refname"): a reference whose parts read as names passes; one with a part that
+# reads as a literal is refused as a literal.
+refname	pass	token = config.auth.token_v2_value
+refname	refuse	token = settings.oauth2.v1.client_tok~~en_2024
+refname	pass	password: /etc/app/db-pass-2024.txt
+refname	refuse	api_key = /opt/keys/9f86d08~~1884c7d65.key
+refname	refuse	secret = ./certs/x509~~v3cert.pem
+refname	refuse	secret = aws.secretsmanager.k8s.x509~~v3cert
+refuse	an AWS access key id	{"AccessKeyId": "ABIA~~ABCDEFGH12345678"}
+refuse	a GitHub token	GH=ghs~~_abcdefghijklmnopqrstuvwxyz0123456789XYZ
+refuse	a URL carrying a password	git cl~~one https://deploy:Xk9vQ2m~~Lp7Rt@git.example/r.git
+pass	openai_api_key = "env(OPENAI_API_KEY)"
+pass	secret_key = "env(SECRET_VALUE_2024)"
+pass	token_url
+pass	token_type

@@ -23,18 +23,27 @@ for SUITE_PREREQ in git jq file; do
   command -v "$SUITE_PREREQ" >/dev/null 2>&1 || { printf 'harness error: %s is not installed; the suite needs it\n' "$SUITE_PREREQ" >&2; exit 2; }
 done
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# TWO ROOTS (spec 0232). SUITE_ROOT is the directory above test/: the suite's own files, the workflows
+# and this repository's private paths are read from it. ROOT is the plugin's root, which every case reads
+# the plugin through: in this repository the two are the same directory, and in the public repository,
+# where the plugin sits under plugin/ beside test/, ROOT is that folder. It is derived from the tree,
+# never configured.
+SUITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$SUITE_ROOT"
+if [[ -f "$SUITE_ROOT/plugin/.claude-plugin/plugin.json" ]]; then
+  ROOT="$SUITE_ROOT/plugin"
+fi
 HOOKS="$ROOT/templates/hooks"
 # The suite is a driver plus per-gate shards, sourced in order (spec 0133). Every
 # read of "the suite's own text" reads this list, never one file.
-SUITE_DIR="$ROOT/test/suite"
-SUITE_FILES=("$ROOT/test/run-tests.sh" "$SUITE_DIR"/*.sh)
+SUITE_DIR="$SUITE_ROOT/test/suite"
+SUITE_FILES=("$SUITE_ROOT/test/run-tests.sh" "$SUITE_DIR"/*.sh)
 
 # --- sharding (backlog CI1, spec 0127) ---------------------------------------
 #
 # WHY. This suite is the multiplier behind the whole CI bill. It is the macOS
 # leg's critical path (11m00s of a 13m58s job, measured 2026-09-01 on run
-# 33529658494), and dogfood/mutation-check.sh runs it once per mutation plus a
+# 33529658494), and the private mutation check runs it once per mutation plus a
 # control, which is nine serial runs and 20m18s of a 25m43s Linux job. So the
 # suite is not the longest single step on Linux and is still the reason that
 # leg is long.
@@ -69,6 +78,7 @@ SHARD_OPEN=""
 SHARD_OPEN_WORK=""   # the $WORK entries present when the open region began (spec 0173)
 SHARD_OPEN_PASSED=0
 SHARD_OPEN_FAIL=0
+SHARD_OPEN_SKIPPED=0
 SHARD_SKIP=" "       # space-delimited ids to skip, for the independence measurement
 SHARD_OWNED=" "
 SMOKE=0              # 1: only the regions whose marker carries a smoke= token (the platform smoke)
@@ -230,10 +240,14 @@ command_not_found_handle() {
 
 PASSED=0
 FAIL=0
+SKIPPED=0
 # Canonicalized deliberately: macOS sets TMPDIR with a trailing slash, which
 # produces fixture paths containing `//`. Those belong in explicit test cases
 # (see the path-spelling block), not silently in every other fixture's path.
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/setlist-tests.XXXXXX")" && pwd)"
+# The 0213 differential's direct-call arm keeps its tally here (spec 0228, E2): made before any region
+# opens, so no region's cleanup removes it.
+AUDIT_DC_FILE="$WORK/audit-dc.tally"; : > "$AUDIT_DC_FILE"
 
 # NO AUTOMATIC MAINTENANCE IN THE FIXTURES (spec 0168, item 6). Every commit,
 # merge, am and rebase starts `git maintenance run --auto` as a child process
@@ -276,6 +290,29 @@ EMDASH="$(printf '\342\200\224')"
 
 ok()   { PASSED=$((PASSED + 1)); printf 'PASS  %s\n' "$1"; suite_time PASS "$1"; }
 bad()  { FAIL=$((FAIL + 1)); printf 'FAIL  %s\n       %s\n' "$1" "$2"; suite_time FAIL "$1"; }
+# A SKIP IS COUNTED AS A SKIP (spec 0214, item 5). Until 0214 a case that could not measure its
+# predicate on this host said SKIPPED BY NAME through ok, so it counted as a pass (49 such sites at
+# the cut, and three printf lines counted as nothing). skip prints the case on a line of its own and
+# counts it in the summary's skipped figure; it never counts as a pass, and never fails the run.
+skip() { SKIPPED=$((SKIPPED + 1)); printf 'SKIP  %s\n' "$1"; suite_time SKIP "$1"; }
+
+# ONE COPY, IN THE LIBRARY (spec 0213). Until spec 0213 the trunk audit carried copies of the
+# hook library's readers and the suite asserted each pair byte-identical. The audit now sources
+# the library, so each former lockstep case asserts the inverse in its place: the library defines
+# each name once, the audit defines none of them (under the name or the name without SLH_), and
+# the audit sources the library. A copy that came back would be a second text to drift.
+one_copy_in_lib() { # one_copy_in_lib <case-name> <name>...: ok when every name is the library's alone
+  local name="$1" n c lib="$ROOT/templates/git-hooks/setlist-hook-lib.sh" aud="$ROOT/scripts/trunk-audit.sh" why=""
+  shift
+  { grep -q '^SLH_AUDIT_WANTS_INTERFACE=' "$aud" && grep -qF '. "$SLH_AUDIT_LIB"' "$aud"; } || why=" the audit does not source the library"
+  for n in "$@"; do
+    c="$(grep -cE "^[[:space:]]*($n=|$n\(\) *\{)" "$lib" || true)" # fail-open-ok: grep -c exits 1 at zero, and the count is tested on the next line
+    [[ "$c" == "1" ]] || why="$why $n:library-defines-$c"
+    c="$(grep -cE "^[[:space:]]*((SLH_)?${n#SLH_}=|$n\(\) *\{)" "$aud" || true)" # fail-open-ok: as above
+    [[ "$c" == "0" ]] || why="$why $n:audit-defines-$c"
+  done
+  if [[ -z "$why" ]]; then ok "$name"; else bad "$name" "not one copy:$why"; fi
+}
 
 # THE SHAPED VALUES ARE JOINED WHEN THE SUITE RUNS (spec 0193). The scans must be shown refusing
 # values shaped like a credential, and such a value written whole into a shipped file is what the
@@ -378,7 +415,46 @@ norm_escape_coaching() { # norm_escape_coaching <file>  (rewritten in place)
          t = repl(t, "Fix the content, or push with SETLIST_SKIP_HOOKS=1 if this is a\ndeliberate exception you are willing to own. SETLIST_SKIP_TRUNK_AUDIT=1 does\nNOT skip this scan.", "Fix the content. Skipping the trunk audit does NOT skip this scan.")
          t = repl(t, "Fix connectivity, or push with SETLIST_SKIP_HOOKS=1 if you are willing\nto own the exception.", "Fix connectivity.")
          t = repl(t, "Fix the history, or push with SETLIST_SKIP_TRUNK_AUDIT=1 if\nthis is a deliberate exception you are willing to own.", "Fix the history.")
+         # spec 0228 (M16, M15): the em-dash refusal names the switch that turned it on, and the
+         # secret refusal names the class that matched; only the words differ, never a verdict
+         t = repl(t, " This scan is on because .claude/sdd.json sets scans.emdash to true.", "")
+         # spec 0246 (fix round 1): the tails of the hooks end on a Next line in place of the remedy they used to end
+         # with; norm_next_line removes the Next line, these remove the old remedy words, so no verdict moves
+         t = repl(t, ". Fix the above.", ".")
+         t = repl(t, "refusing this push. Fix what the lines above name.", "refusing this push.")
+         t = repl(t, "Fix the content. Skipping the trunk audit does NOT skip this scan.", "Skipping the trunk audit does NOT skip this scan.")
+         t = repl(t, "refusing this push. Fix what the lines above name; skipping\nthe trunk audit does NOT skip these checks.", "refusing this push. Skipping the trunk audit does NOT skip these checks.")
+         t = repl(t, "did not arrive through a\nclosed spec. Fix the history.", "did not arrive through a closed spec.")
+         gsub(/secret-shaped string \([^)]*\); move/, "secret-shaped string; move", t)
+         # spec 0234 (row 40): a refused git hook run ends with one line naming the refusal index, which
+         # no older generation prints; removed from both sides whole, so no verdict or other byte moves.
+         # The second form is the line last in a captured string, its newline stripped by the capture.
+         t = repl(t, "setlist: every code in brackets above is listed in the refusal index, Appendix D of setlist-operations.md, at this project root from edition v1.26 on and in the Setlist plugin.\n", "")
+         t = repl(t, "\nsetlist: every code in brackets above is listed in the refusal index, Appendix D of setlist-operations.md, at this project root from edition v1.26 on and in the Setlist plugin.", "")
          printf "%s", t }' "$1" > "$1.norm" && mv "$1.norm" "$1"
+  norm_next_line "$1"
+}
+# THE NEXT LINE MOVED THE REMEDY, NOT A VERDICT. A refusal ends with a line that begins "Next: " and
+# carries the remedy its sentence used to end with; an older generation printed that remedy inside the
+# sentence, often after a semicolon. Both sides lose every Next line, and each line that carries a bracketed
+# code, and each VIOLATION line, is compared up to the end of its first sentence and before its first
+# semicolon, its last period dropped: the code, its values and the words that name the fault are still
+# compared, so a verdict, an exit status or a code that moved still goes red. Two clauses the Next line
+# replaced inside a first sentence are removed by their words: the octopus remedy, and the secret class.
+norm_next_line() { # norm_next_line <file>  (rewritten in place)
+  awk '/^Next: / { next }
+       /\[(SLH|SH|SP|SR|CM|FC|MP)-[A-Z0-9-]+\]/ || /^VIOLATION / {
+         sub(/, so merge each branch on its own/, "")
+         sub(/secret-shaped string \([^)]*\)/, "secret-shaped string")
+         if (match($0, /[.?!] [A-Z("]/)) $0 = substr($0, 1, RSTART)
+         if ((i = index($0, "; ")) > 0) $0 = substr($0, 1, i - 1)
+         sub(/\.$/, "")
+       }
+       { print }' "$1" > "$1.nl" && mv "$1.nl" "$1"
+}
+norm_next_line_str() { # norm_next_line_str <text> -> the text, normalised as norm_next_line does
+  local f; f="$(mktemp "${TMPDIR:-/tmp}/setlist-nl.XXXXXX")" || { printf '%s' "$1"; return 0; }
+  printf '%s\n' "$1" > "$f"; norm_next_line "$f"; cat "$f"; rm -f "$f"
 }
 # THE FRAME WORD IS NOT A VERDICT (spec 0157). The generation differentials in
 # shards 14 and 17 compare the trunk audit's WHOLE report across two generations
@@ -388,12 +464,26 @@ norm_escape_coaching() { # norm_escape_coaching <file>  (rewritten in place)
 # comparisons stay about the walk and its verdicts, which is what they claim;
 # every other byte of the report compares as before, the since: line's own
 # commit and subject included, and no verdict, count or code is touched here.
+# Since spec 0212 the trunk: line ends in "   config: <commit> | working tree",
+# which names the configuration the audit read and which an older generation
+# cannot print either; it is normalised out of both sides the same way.
+# Since spec 0226 the since: line ends in ", row F<n>", the row of the trunk table's table F the walk
+# took, which no older generation prints: the declared delta, removed from both sides first (AUDIT_ROW_F_SED).
+# Since spec 0233 a push that replays the record of commits audited clean ends that line in "(N replayed from this
+# clone's record)", the second declared delta, removed with the row and nothing else.
+# Since spec 0237 (fix round 5, the validator C49 item 2c and 2d) the git reads the audit parses pin their rendering
+# (--no-renames, --no-show-signature, --no-color, log.diffMerges and the text pins of the page diff), and a refusal
+# that quotes a failed read quotes them; no older generation prints them. The third declared delta removes exactly
+# those pins from a quoted git argv, in the same expression, and nothing else.
+AUDIT_ROW_F_SED='s/^\(  since: .*\), row F[0-9][0-9]*\( ([0-9][0-9]* replayed from this clone.s record)\)\{0,1\}$/\1/;s/ -c log[.]diffMerges=first-parent log / log /g;s/ log --no-show-signature --no-color / log /g;s/ -z --no-renames --format=/ -z --format=/g;s/ diff --no-renames -z / diff -z /g;s/ diff --no-color --no-ext-diff --no-textconv --text / diff /g'
 norm_baseline_frame() { # norm_baseline_frame <file>  (rewritten in place)
-  sed -e 's/^\(  since: .*\) (declared)$/\1/' -e 's/^\(  since: .*\) (default)$/\1/' "$1" > "$1.frame" \
+  sed -e "$AUDIT_ROW_F_SED" -e 's/^\(  since: .*\) (declared)$/\1/' -e 's/^\(  since: .*\) (default)$/\1/' \
+      -e 's/^\(  trunk: .*\)   config: [^ ]*\( tree\)\{0,1\}$/\1/' "$1" > "$1.frame" \
     && mv "$1.frame" "$1"
 }
 norm_baseline_frame_str() { # norm_baseline_frame_str <string> -> the normalised string on stdout
-  printf '%s\n' "$1" | sed -e 's/^\(  since: .*\) (declared)$/\1/' -e 's/^\(  since: .*\) (default)$/\1/'
+  printf '%s\n' "$1" | sed -e "$AUDIT_ROW_F_SED" -e 's/^\(  since: .*\) (declared)$/\1/' -e 's/^\(  since: .*\) (default)$/\1/' \
+      -e 's/^\(  trunk: .*\)   config: [^ ]*\( tree\)\{0,1\}$/\1/'
 }
 # THE CODES ARE NOT A VERDICT (spec 0184). Since plugin 2.12.0 every refusal the
 # trunk audit prints carries a code, and the nine that printed a sentence alone
@@ -445,7 +535,7 @@ shard_region() { # shard_region <id>
   SHARD_IDX=$((SHARD_IDX + 1))
   case "$SHARD_SKIP" in *" $1 "*) return 1 ;; esac
   if [[ "$SHARD_N" -eq 0 ]] || [[ "$SHARD_OWNED" == *" $1 "* ]]; then
-    SHARD_OPEN="$1"; SHARD_OPEN_PASSED="$PASSED"; SHARD_OPEN_FAIL="$FAIL"
+    SHARD_OPEN="$1"; SHARD_OPEN_PASSED="$PASSED"; SHARD_OPEN_FAIL="$FAIL"; SHARD_OPEN_SKIPPED="$SKIPPED"
     SHARD_OPEN_WORK="$(ls -A "$WORK" 2>/dev/null)"
     return 0
   fi
@@ -458,8 +548,8 @@ shard_region() { # shard_region <id>
 # level up. The aggregator refuses on it.
 shard_region_end() {
   [[ -n "$SHARD_OPEN" ]] || return 0
-  printf '__REGION__ %s %d %d\n' "$SHARD_OPEN" \
-    "$((PASSED - SHARD_OPEN_PASSED))" "$((FAIL - SHARD_OPEN_FAIL))"
+  printf '__REGION__ %s %d %d %d\n' "$SHARD_OPEN" \
+    "$((PASSED - SHARD_OPEN_PASSED))" "$((FAIL - SHARD_OPEN_FAIL))" "$((SKIPPED - SHARD_OPEN_SKIPPED))"
   # A CLOSED REGION'S FIXTURES ARE REMOVED (spec 0173). Every entry of $WORK that
   # appeared while the region ran is deleted here. That is safe by the rule that
   # licenses a region at all: nothing outside it may depend on a fixture it builds,
@@ -502,6 +592,7 @@ sdd_json() { # sdd_json <dir> [scaffolded] [trunk] [gate_command]
   "scaffolded": $scaffolded,
   "trunk": "$trunk",
   "gate_command": "$gate",
+  "scans": { "emdash": true },
   "roles": { "src": "src", "tests": "tests" }
 }
 EOF
@@ -562,7 +653,7 @@ HOOK_RC=0
 # regardless of mode, which is exactly the case that must skip.
 perm_fixture_bites() { # perm_fixture_bites <path> <label> -> 0 when the chmod really restricts
   if [[ -r "$1" && -x "$1" ]]; then
-    ok "$2: SKIPPED, chmod does not restrict this process here (uid $(id -u)), so the fixture cannot arm its own precondition and a pass would be unearned"
+    skip "$2: SKIPPED, chmod does not restrict this process here (uid $(id -u)), so the fixture cannot arm its own precondition and a pass would be unearned"
     return 1
   fi
   return 0
@@ -640,11 +731,11 @@ perm_holds() { # perm_holds <path> <W|R> -> rc 0 when the denial really holds fo
 # README is publish/README.public.md; in the export publish/ is not carried, and the shipped
 # README is that file byte for byte, copied and checked by the export. So a case reading it
 # asks public_readme first, which says SKIPPED with the reason where the source is absent:
-# a skip is printed, never counted as a pass.
-PUBLIC_README="$ROOT/publish/README.public.md"
+# a skip is printed and counted as a skip, never as a pass.
+PUBLIC_README="$SUITE_ROOT/publish/README.public.md"
 public_readme() { # public_readme <case> -> 0 when the source README is here; else SKIPPED, 1
   [[ -f "$PUBLIC_README" ]] && return 0
-  printf 'SKIPPED  %s: the public README is read by its source name, publish/README.public.md, which this tree, the export, does not carry; the shipped copy is that file byte for byte, made and checked by the export\n' "$1"
+  skip "$1: SKIPPED, the public README is read by its source name, publish/README.public.md, which this tree, the export, does not carry; the shipped copy is that file byte for byte, which the export makes and checks"
   return 1
 }
 PERM_WHY="the mode bit does not deny this account here (root, or NTFS, where chmod denies nothing), so the case would measure nothing"
@@ -665,6 +756,31 @@ name_holds() { # name_holds <file name> -> rc 0 when git records a file of that 
   [[ "$got" == "$1" ]]
 }
 NAME_WHY="this filesystem cannot hold the name as typed (on NTFS no name carries a backslash, a colon, a quote, < > | * ? or a control character), so git would read another name"
+
+# A NAME GIT FOR WINDOWS REFUSES IS READ AS ITS REFUSAL (spec 0212, the validator's x64 reading on
+# 8bcc7ec0). Under MSYS or Cygwin a name carrying a control character or a backslash never reaches
+# a hook: through the index git refuses it ("Invalid path", exit 128), and a file made on disk under
+# it reaches git as another name (MSYS maps a control character to a private-use character; a
+# backslash is a separator), so no byte 0x01 to 0x1F arrives. 0x7F is NOT refused: the x64 reading on
+# 40694e8c (the PC, 2026-11-05T23:13Z) read git for Windows take a DEL name into the index at rc 0 and
+# the byte reach git on disk, so a DEL name reaches the hooks there as on POSIX and its case runs the
+# shared expectation (spec 0220, fix round 10). A case whose predicate needs a name git for Windows
+# refuses asserts both readings there, and says the hook predicate SKIPPED with the reason.
+platform_name_case() { # platform_name_case <case> <file name>: ok when the index refuses the name and the disk route carries no control byte
+  local d="$WORK/.name-refuse.$$" blob out rc nctl
+  rm -rf "$d"; mkdir -p "$d" && git -C "$d" init -q 2>/dev/null || { rm -rf "$d"; bad "$1" "the probe repository did not build"; return; }
+  blob="$(git -C "$d" hash-object -w --stdin < /dev/null)"
+  out="$(git -C "$d" update-index --add --cacheinfo "100644,$blob,$2" 2>&1)"; rc=$?
+  mkdir -p "$d/$(dirname -- "$2")" 2>/dev/null; ( : > "$d/$2" ) 2>/dev/null
+  git -C "$d" add -A >/dev/null 2>&1
+  nctl="$(git -C "$d" diff --cached --name-only -z 2>/dev/null | LC_ALL=C tr -cd '\001-\037\177' | wc -c | tr -d ' ')"
+  rm -rf "$d"
+  if [[ "$rc" -eq 128 && "$out" == *'Invalid path'* && "$nctl" == 0 ]]; then
+    skip "$1: SKIPPED for the hook predicate, git for Windows refuses the name (the index: Invalid path, exit 128; on disk: no control byte reaches git), so no hook can be handed it"
+  else
+    bad "$1: git for Windows refuses the name (the index: Invalid path, exit 128; on disk: no control byte reaches git)" "index rc=$rc: $(head -n1 <<< "$out" | cut -c1-160); control bytes reaching git on disk: $nctl"
+  fi
+}
 
 # Same, with jq removed from PATH. A scratch bin holding wrappers for the tools
 # the hooks legitimately use is more portable than uninstalling jq.
@@ -829,7 +945,11 @@ expect_context() { # expect_context <name> <substring>
   esac
 }
 
-printf 'Setlist hook suite\nroot: %s\n\n' "$ROOT"
+if [[ "$ROOT" == "$SUITE_ROOT" ]]; then
+  printf 'Setlist hook suite\nroot: %s\n\n' "$ROOT"
+else
+  printf 'Setlist hook suite\nroot: %s\nplugin root: %s\n\n' "$SUITE_ROOT" "$ROOT"
+fi
 build_nojq_bin
 build_brokenjq_bin
 
@@ -854,7 +974,7 @@ build_brokenjq_bin
 # holes twice while an unassertable one went unrecorded.
 #
 # LEDGER-BEGIN
-# hole: The session layer persuades; its one deny is a nudge a crafted command passes. | asserted | merged 2.13.0 (spec 0194) from five rows: four asserted, "The session layer's one hard deny is defeated by ordinary variable expansion, so read it as a nudge and never as a boundary.", "The session layer's one command reader is a frozen text parser, and a short list of spellings reads a command wrongly." (the lexer's digest, the bypass deny region), "The session layer's one deny stops a command that disarms the hooks for its own run; a persistent change to `core.hooksPath` or `merge.ff`, and a fresh clone, are reported at the next session start and refused by nothing." (armed check 1 and its siblings) and "The Bash escape hatch."; and one unassertable, "A timed-out hook is a skipped gate." (harness behaviour, verified live 2026-07-25; since 2.13.0 the bypass deny blocks on failure, its settings key asserted by region onfailure-0194 and measured live at 2.1.299 and 2.1.292)
+# hole: The session layer persuades; its one deny is a nudge a crafted command passes. | asserted | merged 2.13.0 (spec 0194) from five rows: four asserted, "The session layer's one hard deny is defeated by ordinary variable expansion, so read it as a nudge and never as a boundary.", "The session layer's one command reader is a frozen text parser, and a short list of spellings reads a command wrongly." (the lexer's digest, the bypass deny region), "The session layer's one deny stops a command that disarms the hooks for its own run; a persistent change to `core.hooksPath` or `merge.ff`, and a fresh clone, are reported at the next session start and refused by nothing." (armed check 1 and its siblings) and "The Bash escape hatch."; and one unassertable, "A timed-out hook is a skipped gate." (harness behaviour, verified live 2026-07-25; since 2.13.0 the bypass deny blocks on failure, its settings key asserted by region onfailure-0194 and measured live 2026-10-14, row H17 of the compatibility table); merged 2.19.0 (spec 0245) with the unassertable row "The scope hook's warning reaches the agent, and the agent may proceed anyway: advisories persuade, hooks refuse.", whose reason stands: a property of the MODEL and the HARNESS, not of these bytes: whether an agent heeds a delivered warning is its judgement. The suite asserts the hook EMITS the reason in additionalContext with its code (shard 11, advisory a; shard 15, 0151 P a); the private advisory-visibility probe measures delivery per release, and NOT-SEEN after 2.9.0 is a regression (spec 0151)
 # hole: The push-time hooks read only the branch and tag namespaces, so a push to a review-ref namespace is ungoverned by them. | asserted
 # hole: The forge check reads what the forge exposes: it governs the merge button only where the trunk requires it, reads the trunk's protection as it stands now, and runs the pull request's own copy of itself. | asserted | merged 2.11.0 (spec 0178) from three asserted rows: "The forge check governs the merge button only where the trunk requires it.", "The forge check reads the trunk's protection as it stands, not as it stood." and "The forge check runs the pull request's own copy of itself, and what makes an edit to it a reviewed change is the forge's code-owner review setting, which the check now reads." (forge check 0160 co1, co3 and co7 (shard 16, spec 0160): the setting off refuses FC-NO-CODE-OWNER-REVIEW under forge custody and is reported under every other; the enforcement-path report (FC-ENFORCEMENT-PATH-TOUCHED) names a pull request's edits under the enforcement directories)
 # hole: The CODEOWNERS bridge reads a subset of the file's grammar, and a pattern is a claim about paths. | asserted
@@ -863,7 +983,6 @@ build_brokenjq_bin
 # hole: `--no-verify` and `SETLIST_SKIP_HOOKS=1` skip the git hooks, the push-time audit included. | asserted | merged 2.11.0 (spec 0178) from two asserted rows: "`--no-verify` skips git hooks" and "The `SETLIST_SKIP_HOOKS=1` escape skips EVERY git hook, `pre-push`'s trunk audit and content scan included."; both rows' cases kept as they stood
 # hole: Git hooks are per-clone, and the tracked directory narrows that without closing it. | asserted
 # hole: `git merge --ff-only`, `--ff` and `--squash`: a fast-forward fires no merge hook, and squash needs one flag under the stamped setting. | asserted | merged 2.10.0 (spec 0162) with the squash row: git hooks p and q (shard 10), p2 and p3 (shard 11) pin the fast-forward half; git hooks c3 (shard 08) pins the plain --squash refusal under merge.ff=false, and F4 squash (shard 10) the compliant squash close accepted at push
-# hole: The scope hook's warning reaches the agent, and the agent may proceed anyway: advisories persuade, hooks refuse. | unassertable | a property of the MODEL and the HARNESS, not of these bytes: whether an agent heeds a delivered warning is its judgement. The suite asserts the hook EMITS the reason in additionalContext with its code (shard 11, advisory a; shard 15, 0151 P a); dogfood/advisory-visibility-probe.sh measures delivery per release, and NOT-SEEN after 2.9.0 is a regression (spec 0151)
 # hole: A declaration is a claim, not a verified fact: the single-parent close arm is as strong as your `Owns:` lines, and the integrity chain as strong as where your signing key lives. | asserted | merged 2.11.0 (spec 0178) from two asserted rows: "The close audit's single-parent arm is as strong as your declarations, and a declaration is a claim, not a verified fact." and "The headless integrity chain is only as strong as where your signing key lives, and a key your build can reach is not custody."
 # hole: The hashed range ends at the FIRST line reading `## Closing report`, fences included, and the ownership reader agrees with that cut. | asserted
 # hole: The close review is a second model on your own account: it shares the builder's blind spots on taste, not on bytes, so its block is a verdict per criterion and never a grade. | unassertable | a property of the MODEL and the ACCOUNT, not of these bytes: whether a reviewer on the builder's account reads well is its judgement. The mechanical half is asserted: the block's shape, the skip by the role paths, the human's token at the cap and the dating by 0175 cr corpus, cr reason, cr dated and cr squash (shard 08, region close-review-0175), the lockstep by cr lockstep (shard 11) and the forge reading by cr forge a and b (shard 16); new 2.11.0 (spec 0175), rule 9's one new bullet, the boundary of the close review
@@ -905,6 +1024,14 @@ source "$SUITE_DIR/20-windows-0179.sh"
 source "$SUITE_DIR/21-harness-turn-0185.sh"
 source "$SUITE_DIR/22-system-spec-0200.sh"
 source "$SUITE_DIR/23-board-0201.sh"
+source "$SUITE_DIR/24-unstamp-0218.sh"
+source "$SUITE_DIR/25-printer-0225.sh"
+source "$SUITE_DIR/26-trunk-table-0226.sh"
+source "$SUITE_DIR/27-delivery-0227.sh"
+source "$SUITE_DIR/28-sweep-0228.sh"
+source "$SUITE_DIR/29-audit-cost-0233.sh"
+source "$SUITE_DIR/30-first-day-0236.sh"
+source "$SUITE_DIR/31-stamp-claims-0242.sh"
 
 # EVERY SHARD FILE ON DISK IS SOURCED ABOVE, asserted rather than remembered
 # (spec 0136, 2026-09-10, from the defect that produced it). SUITE_FILES globs
@@ -918,7 +1045,7 @@ source "$SUITE_DIR/23-board-0201.sh"
 # so the two lists are compared here and disagreement is a FAILED assertion
 # rather than a comment asking the next person to remember.
 SUITE_ON_DISK="$(cd "$SUITE_DIR" && ls -1 ./*.sh 2>/dev/null | sed 's|^\./||' | sort)"
-SUITE_SOURCED="$(grep -oE '^source "\$SUITE_DIR/[^"]+"' "$ROOT/test/run-tests.sh" | sed 's|^source "\$SUITE_DIR/||; s|"$||' | sort)"
+SUITE_SOURCED="$(grep -oE '^source "\$SUITE_DIR/[^"]+"' "$SUITE_ROOT/test/run-tests.sh" | sed 's|^source "\$SUITE_DIR/||; s|"$||' | sort)"
 if [[ "$SUITE_ON_DISK" == "$SUITE_SOURCED" ]]; then
   ok "suite wiring: every shard file in test/suite/ is sourced by the driver ($(printf '%s\n' "$SUITE_ON_DISK" | grep -c .) files)"
 else
@@ -926,18 +1053,67 @@ else
       "on disk but not sourced: [$(comm -23 <(printf '%s\n' "$SUITE_ON_DISK") <(printf '%s\n' "$SUITE_SOURCED") | tr '\n' ' ')]; sourced but not on disk: [$(comm -13 <(printf '%s\n' "$SUITE_ON_DISK") <(printf '%s\n' "$SUITE_SOURCED") | tr '\n' ' ')]"
 fi
 
+# THE 0213 DIFFERENTIAL'S TALLY (half A, run_script in shard 02). One case per process, so a
+# sharded run counts it once per shard as it counts the wiring case above. Zero runs is a red
+# in a whole run, where the suite is known to run the audit; a shard or the smoke subset whose
+# regions run no audit names its zero instead. THE WIRING IS READ PER PROCESS (spec 0220, fix
+# round 5, the second leg's F8): run_script counts its own audit runs, and a count the
+# differential did not match is red, sharded or not, where a sharded run used to read an unwired
+# differential as a region that ran no audit. Each process prints its tally for run-shards.sh,
+# which refuses a whole sharded suite whose tallies sum to zero.
+printf '__AUDITDIFF__ %d %d\n' "$AUDIT_DIFF_N" "$AUDIT_RS_N"
+if [[ -n "$AUDIT_DIFF_BAD" ]]; then
+  bad "0213 differential: the vendored and the current trunk audit are byte-identical on every audit run made through run_script" "$AUDIT_DIFF_BAD"
+elif [[ "$AUDIT_DIFF_N" -ne "$AUDIT_RS_N" ]]; then
+  bad "0213 differential: every audit run made through run_script is compared" "$AUDIT_RS_N audit runs were made through run_script and $AUDIT_DIFF_N were compared, which means the differential is not wired"
+elif [[ "$AUDIT_DIFF_N" -gt 0 ]]; then
+  ok "0213 differential: $AUDIT_DIFF_N audit runs made through run_script, the vendored and the current trunk audit byte-identical (merged output and exit status)"
+elif [[ "$SHARD_N" -ne 0 || "$SMOKE" -eq 1 ]]; then
+  ok "0213 differential: no audit run through run_script in the regions this process reached, so none to compare"
+elif [[ "$SHARD_SKIP" != " " ]]; then
+  # A run that skipped regions is a selection, not a whole run (spec 0235, row 8): with every region that
+  # makes an audit run skipped, zero compared is the selection, so it is a named skip and never a red.
+  skip "0213 differential: none compared, because this run skipped $(wc -w <<< "$SHARD_SKIP" | tr -d ' ') region(s), so it is not a whole run"
+else
+  bad "0213 differential: the vendored and the current trunk audit are byte-identical on every audit run made through run_script" "zero runs were compared in a whole run, which means the differential is not wired"
+fi
+
+# THE DIRECT-CALL ARM'S TALLY (spec 0228, E2): the direct audit calls this process made, compared with the
+# vendored audit by audit_direct (shard 02), and those on the declared-moved list, each named there with
+# the spec that moved its verdict.
+AUDIT_DC_N="$(grep -c '^OK ' "$AUDIT_DC_FILE" 2>/dev/null || true)"; AUDIT_DC_SKIP="$(grep -c '^SKIP ' "$AUDIT_DC_FILE" 2>/dev/null || true)"
+AUDIT_DC_BAD="$(grep '^BAD ' "$AUDIT_DC_FILE" 2>/dev/null | sed 's/^BAD /[/; s/$/]/' | tr '\n' ' ' || true)"
+if [[ -n "$AUDIT_DC_BAD" ]]; then
+  bad "0213 differential, direct-call arm: the vendored and the current audit agree on every direct call not declared moved" "$AUDIT_DC_BAD"
+elif [[ $((${AUDIT_DC_N:-0} + ${AUDIT_DC_SKIP:-0})) -gt 0 ]]; then
+  ok "0213 differential, direct-call arm: ${AUDIT_DC_N:-0} direct audit calls byte-identical with the vendored audit, ${AUDIT_DC_SKIP:-0} declared moved by name"
+elif [[ "$SHARD_N" -ne 0 || "$SMOKE" -eq 1 ]]; then
+  ok "0213 differential, direct-call arm: no direct audit call in the regions this process reached"
+elif [[ "$SHARD_SKIP" != " " ]]; then
+  # A selection is not a whole run (half A's rule, spec 0235 row 8): its zero is a named skip, never a pass or a red.
+  skip "0213 differential, direct-call arm: none compared, because this run skipped $(wc -w <<< "$SHARD_SKIP" | tr -d ' ') region(s), so it is not a whole run"
+else
+  # A whole unsharded run makes direct calls, so zero compared and none skipped by name is the arm unwired (spec 0239,
+  # intake row 25), as half A reads the same zero above.
+  bad "0213 differential, direct-call arm: the vendored and the current audit agree on every direct call not declared moved" "zero direct calls were compared and none skipped by name in a whole run, which means the arm is not wired"
+fi
+# Each process prints its direct-call tally for run-shards.sh (spec 0239, intake row 25), which refuses a whole sharded
+# suite whose processes compared and skipped none, as __AUDITDIFF__ above does for half A.
+printf '__AUDITDC__ %d %d\n' "${AUDIT_DC_N:-0}" "${AUDIT_DC_SKIP:-0}"
+
 # --- summary -----------------------------------------------------------------
 
 shard_region_end
 
 printf '\n%s\n' "-----------------------------------------------"
-# The shard line is printed BEFORE the totals line and in its own format, so
-# every existing reader that greps `passed %d, failed %d, total %d` keeps
-# working unchanged (A9: the surfaces that read this line were checked in spec
-# 0127 and the format is deliberately untouched).
+# The shard line is printed BEFORE the totals line and in its own format (A9: the
+# surfaces that read the totals line were checked in spec 0127). THE TOTALS LINE
+# NAMES THE SKIPS (spec 0214, item 5): passed, failed, skipped, total, the total
+# the sum of the three. Every reader that parses it moved in the same commit and
+# reads the skipped field as optional, so a log of an older suite still reads.
 if [[ "$SHARD_N" -ne 0 ]]; then
   printf 'shard %d/%d, regions reached %d of %d\n' \
     "$SHARD_K" "$SHARD_N" "$SHARD_IDX" "$(shard_manifest | grep -c .)"
 fi
-printf 'passed %d, failed %d, total %d\n' "$PASSED" "$FAIL" "$((PASSED + FAIL))"
+printf 'passed %d, failed %d, skipped %d, total %d\n' "$PASSED" "$FAIL" "$SKIPPED" "$((PASSED + FAIL + SKIPPED))"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -44,9 +44,9 @@ fc_fixture() { # fc_fixture <dir> <custody|off> : an instance at main, spec 0001
   git -C "$d" init -q; git -C "$d" symbolic-ref HEAD refs/heads/main
   git -C "$d" config user.email "tests@example.invalid"; git -C "$d" config user.name "Setlist Tests"; git -C "$d" config commit.gpgsign false
   if [[ "$custody" == "off" ]]; then
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   else
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"},"attestation":{"required":true,"custody":"%s","verify_with":".claude/approvers.pub"}}\n' "$custody" > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"},"attestation":{"required":true,"custody":"%s","verify_with":".claude/approvers.pub"}}\n' "$custody" > "$d/.claude/sdd.json"
   fi
   cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" "$ROOT/templates/git-hooks/pre-push" \
      "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$d/.githooks/"
@@ -201,8 +201,10 @@ fc_run() { # fc_run <dir> <args...> -> FC_OUT (stdout), FC_ERR, FC_RC, FC_LAST (
   # Both sides are today's check, so bash's own Broken-pipe diagnostic (the reader's
   # `printf | head -n1` at forge-check.sh's status line, racing on a loaded host, on either
   # side) is dropped from both before the comparison; every line the check itself prints stays.
-  if [[ "$r_rc" == "$FC_RC" && "$r_out" == "$FC_OUT" \
-        && "$(printf '%s\n' "$r_err" | grep -v ': printf: write error: Broken pipe$' | sed -E 's/setlist-forge-check\.[A-Za-z0-9]+/SCRATCH/g')" == "$(printf '%s\n' "$FC_ERR" | grep -v ': printf: write error: Broken pipe$' | sed -E 's/setlist-forge-check\.[A-Za-z0-9]+/SCRATCH/g')" ]]; then
+  # The directory read a command substitution inside this test as a command assembled at run time (spec 0220, reading 15), so the value is computed on its own line.
+  r_err_n="$(printf '%s\n' "$r_err" | grep -v ': printf: write error: Broken pipe$' | sed -E 's/setlist-forge-check\.[A-Za-z0-9]+/SCRATCH/g')"
+  fc_err_n="$(printf '%s\n' "$FC_ERR" | grep -v ': printf: write error: Broken pipe$' | sed -E 's/setlist-forge-check\.[A-Za-z0-9]+/SCRATCH/g')"
+  if [[ "$r_rc" == "$FC_RC" && "$r_out" == "$FC_OUT" && "$r_err_n" == "$fc_err_n" ]]; then
     ok "$rname"
   else
     bad "$rname" "seam rc=$FC_RC last=[$FC_LAST]; file rc=$r_rc last=[$(printf '%s\n' "$r_out" | tail -n1)]; stderr diff: $(diff <(printf '%s\n' "$FC_ERR") <(printf '%s\n' "$r_err") | grep '^[<>]' | head -4 | cut -c1-160 | tr '\n' ' ')"
@@ -275,9 +277,10 @@ fc_run "$FCD" --base main --head spec/0001-thing --forge none
 fc_case "step 7 (row 14b): an absent gate command under a scaffolded instance is GATE-RED, never a skip" 1 "GATE-RED" SLH-NO-GATE-COMMAND
 
 # Step 8's plumbing, pinned with a stand-in audit named as such: the check acts
-# on the audit's exit status (1 refuses AUDIT-VIOLATION, 2 is "could not run").
+# on the audit's exit status (1 refuses AUDIT-VIOLATION, 2 is "could not run"). The
+# stand-in prints the tally line every audit prints before it ends at 0 or 1.
 FCD="$WORK/fc-audit1"; fc_fixture "$FCD" off; fc_close_branch "$FCD"
-printf '#!/usr/bin/env bash\nprintf "VIOLATION stand-in\\n"; exit 1\n' > "$FCD/.claude/hooks/trunk-audit.sh"
+printf '#!/usr/bin/env bash\nprintf "VIOLATION stand-in\\naudited 1 commits on main: 0 clean, 0 chore merges (unverifiable), 1 violations\\n"; exit 1\n' > "$FCD/.claude/hooks/trunk-audit.sh"
 fc_run "$FCD" --base main --head spec/0001-thing --forge none
 fc_case "step 8: an audit verdict of 1 is AUDIT-VIOLATION" 1 "AUDIT-VIOLATION"
 printf '#!/usr/bin/env bash\nprintf "could not run stand-in\\n" >&2; exit 2\n' > "$FCD/.claude/hooks/trunk-audit.sh"
@@ -334,7 +337,7 @@ fc_unclosed_branch() { # fc_unclosed_branch <dir> : spec/0001-thing carrying fea
 }
 fc_record_trunk() { # fc_record_trunk <dir> <value> : rewrite the recorded trunk on the current branch, one commit
   local d="$1" v="$2"
-  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' "$v" > "$d/.claude/sdd.json"
+  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' "$v" > "$d/.claude/sdd.json"
   git -C "$d" add -A >/dev/null; git -C "$d" -c core.hooksPath=/dev/null commit -qm "record trunk" >/dev/null 2>&1
 }
 FCD="$WORK/fc-trunk-origin"; fc_fixture "$FCD" off; fc_record_trunk "$FCD" origin/main; fc_unclosed_branch "$FCD"
@@ -404,10 +407,11 @@ if ! printf '%s' "$FC_ERR" | grep -qF '[FC-FORGE-FORBIDDEN]' && ! printf '%s' "$
 else
   bad "forge check row 2b: PLAN-LIMITED and FORBIDDEN are two codes and neither case emits the other's" "plan403 stderr codes: $(printf '%s' "$FC_ERR" | grep -o '\[FC-[A-Z-]*\]' | sort -u | tr '\n' ' '); forbidden stderr codes: $(printf '%s' "$FC_FORBIDDEN_ERR" | grep -o '\[FC-[A-Z-]*\]' | sort -u | tr '\n' ' ')"
 fi
-if printf '%s' "$FC_ERR" | grep -F '[FC-FORGE-PLAN-LIMITED]' | grep -q 'plan that offers branch protection, or make the repository public'; then
-  ok "forge check row 2b: the plan-limited sentence names its remedy (the plan, or a public repository)"
+if printf '%s' "$FC_ERR" | grep -F '[FC-FORGE-PLAN-LIMITED]' | grep -q 'A public repository, or a custody this layer can verify without a forge, also clears this' \
+  && printf '%s' "$FC_ERR" | grep -A1 -F '[FC-FORGE-PLAN-LIMITED]' | grep -q '^Next: move the repository to a plan that offers branch protection'; then
+  ok "forge check row 2b: the plan-limited sentence names its remedy (the plan on its Next line, a public repository in the sentence)"
 else
-  bad "forge check row 2b: the plan-limited sentence names its remedy (the plan, or a public repository)" "$(printf '%s' "$FC_ERR" | grep PLAN-LIMITED | cut -c1-200)"
+  bad "forge check row 2b: the plan-limited sentence names its remedy (the plan on its Next line, a public repository in the sentence)" "$(printf '%s' "$FC_ERR" | grep -A1 PLAN-LIMITED | cut -c1-200)"
 fi
 if printf '%s' "$FC_FORBIDDEN_ERR" | grep -F '[FC-FORGE-FORBIDDEN]' | grep -q 'contents: read' && ! printf '%s' "$FC_FORBIDDEN_ERR" | grep -F '[FC-FORGE-FORBIDDEN]' | grep -q 'on its plan'; then
   ok "forge check row 2: the forbidden sentence keeps the design's two readings and no longer carries the plan one"
@@ -764,7 +768,7 @@ fc_case "answers c: an answers file that is not JSON refuses FC-FORGE-UNREACHABL
 # The stamped workflow writes the file and hands it over; no workflow hands the check a token.
 if grep -qF -- '--protection-file "$RUNNER_TEMP/setlist-forge-answers.json"' "$ROOT/templates/root/.github/workflows/setlist-forge-check.yml" \
    && grep -qE 'uses: actions/github-script@[0-9a-f]{40} # v9\.[0-9]+\.[0-9]+$' "$ROOT/templates/root/.github/workflows/setlist-forge-check.yml" \
-   && ! grep -qE 'github\.token|GITHUB_''TOKEN' "$ROOT/templates/root/.github/workflows/setlist-forge-check.yml" "$ROOT/.github/workflows/setlist-forge-check.yml" "$ROOT/scripts/forge-check.sh"; then
+   && ! grep -qE 'github\.token|GITHUB_''TOKEN' "$ROOT/templates/root/.github/workflows/setlist-forge-check.yml" "$SUITE_ROOT/.github/workflows/setlist-forge-check.yml" "$ROOT/scripts/forge-check.sh"; then
   ok "forge check answers d: the stamped workflow writes the answers through the forge's own action pinned by commit and passes the file; no workflow and not the check names the job's token"
 else
   bad "forge check answers d: the stamped workflow writes the answers through the forge's own action pinned by commit and passes the file; no workflow and not the check names the job's token" "$(grep -nE 'github-script|protection-file|github\.token|GITHUB_''TOKEN' "$ROOT/templates/root/.github/workflows/setlist-forge-check.yml" "$ROOT/scripts/forge-check.sh" | head -5 | tr '\n' ' ')"
@@ -904,6 +908,20 @@ if [[ "$FC_RC" -eq 0 ]] && ! printf '%s' "$FC_ERR" | grep -q 'FC-ENFORCEMENT-PAT
 else
   bad "forge check 0160 enf2: a pull request touching only src/ prints no enforcement-path line" "rc=$FC_RC $(printf '%s' "$FC_ERR" | grep ENFORCEMENT | cut -c1-200)"
 fi
+# enf6 (spec 0212, item 2; the external audit of 2.15.0, 6.2): .claude/sdd.json carries the stamp
+# every dated rule reads, so a pull request that edits it is named as an enforcement-path edit.
+# The edit here rewrites the file's layout and no key, so the verdict cannot move.
+FCES="$WORK/fc-enf-sdd"; fc_fixture "$FCES" off; fc_close_branch "$FCES"
+git -C "$FCES" checkout -q spec/0001-thing
+jq -S . "$FCES/.claude/sdd.json" > "$FCES/sdd.compact" && mv "$FCES/sdd.compact" "$FCES/.claude/sdd.json"
+git -C "$FCES" add -A >/dev/null; git -C "$FCES" -c core.hooksPath=/dev/null commit -qm "sdd.json layout" >/dev/null 2>&1
+git -C "$FCES" checkout -q main
+fc_run "$FCES" --base main --head spec/0001-thing --forge none
+if [[ "$FC_RC" -eq 0 ]] && fc_enf_line | grep -qF '.claude/sdd.json'; then
+  ok "forge check 0212 enf6: a pull request editing .claude/sdd.json is named by the enforcement-path report, its verdict unchanged"
+else
+  bad "forge check 0212 enf6: a pull request editing .claude/sdd.json is named by the enforcement-path report, its verdict unchanged" "rc=$FC_RC $(printf '%s' "$FC_ERR" | grep ENFORCEMENT | cut -c1-200)"
+fi
 # Under forge custody, a pull request that edits the workflow and is then
 # REFUSED at the forge still carries the report: it prints before any step
 # that can refuse.
@@ -934,8 +952,9 @@ fc_run "$FCEQ" --base main --head spec/0001-thing --forge none
 # which is what this case is for.
 # A tab in a file name, which NTFS cannot hold (spec 0179, name_holds).
 if ! name_holds "a$(printf '\t')b.md"; then
-  ok "forge check 0160 enf4: SKIPPED BY NAME, $NAME_WHY"
-elif fc_enf_line | awk 'index($0, ".claude/hooks/a?tb.md") { f = 1 } END { exit !f }' && ! fc_enf_line | grep -q "$(printf '\t')"; then
+  skip "forge check 0160 enf4: SKIPPED BY NAME, $NAME_WHY"
+# Since spec 0228 (D3) the list is read NUL-separated, so the name is its own bytes and its tab is one ?.
+elif fc_enf_line | awk 'index($0, ".claude/hooks/a?b.md") { f = 1 } END { exit !f }' && ! fc_enf_line | grep -q "$(printf '\t')"; then
   ok "forge check 0160 enf4: a path carrying a control character never reaches the log raw"
 else
   bad "forge check 0160 enf4: a path carrying a control character never reaches the log raw" "rc=$FC_RC $(fc_enf_line | cut -c1-300 | tr '\t' '?')"
@@ -967,7 +986,7 @@ fi
 # is byte-identical to the stamped template; the trigger (`on:`) is the one
 # designed difference. Its header example carries no literal tag (the export's
 # header-tag gate refuses a stale one).
-FC_WF_REUSE="$ROOT/.github/workflows/setlist-forge-check.yml"
+FC_WF_REUSE="$SUITE_ROOT/.github/workflows/setlist-forge-check.yml"
 if [[ -f "$FC_WF_REUSE" ]] && cmp -s <(sed -n '/^jobs:/,$p' "$FC_WF_TMPL") <(sed -n '/^jobs:/,$p' "$FC_WF_REUSE") \
    && grep -q '^  workflow_call:' "$FC_WF_REUSE"; then
   ok "forge check 0160 reuse1: the reusable workflow's jobs block equals the stamped template's, parser step included"
@@ -1379,15 +1398,7 @@ fi; shard_region_end
 if shard_region codeowners-t1-0132; then
 
 # --- LOCKSTEP: one grammar, two homes --------------------------------------------
-T1_LIB="$(grep -m1 -E "^[[:space:]]*SLH_CODEOWNERS_AWK='" "$ROOT/templates/git-hooks/setlist-hook-lib.sh")"
-T1_AUD="$(grep -m1 -E "^[[:space:]]*SLH_CODEOWNERS_AWK='" "$SCRIPTS/trunk-audit.sh")"
-T1_LIB_BLOCK="$(awk "/^SLH_CODEOWNERS_AWK='/,/^}'$/" "$ROOT/templates/git-hooks/setlist-hook-lib.sh")"
-T1_AUD_BLOCK="$(awk "/^SLH_CODEOWNERS_AWK='/,/^}'$/" "$SCRIPTS/trunk-audit.sh")"
-if [[ -n "$T1_LIB" && -n "$T1_AUD" && -n "$T1_LIB_BLOCK" && "$T1_LIB_BLOCK" == "$T1_AUD_BLOCK" ]]; then
-  ok "codeowners lockstep: SLH_CODEOWNERS_AWK is byte-identical in the hook library and trunk-audit.sh"
-else
-  bad "codeowners lockstep: SLH_CODEOWNERS_AWK is byte-identical in the hook library and trunk-audit.sh" "the two homes of the ownership grammar drifted (lib $(printf '%s' "$T1_LIB_BLOCK" | wc -l | tr -d ' ') lines, audit $(printf '%s' "$T1_AUD_BLOCK" | wc -l | tr -d ' ') lines)"
-fi
+one_copy_in_lib "codeowners lockstep: SLH_CODEOWNERS_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_CODEOWNERS_AWK
 
 # --- THE GRAMMAR, both directions, through the library's own reader ---------------
 T1G="$WORK/t1-grammar"; mkdir -p "$T1G/.github"
@@ -1492,7 +1503,7 @@ if perm_holds "$T1U/.github/CODEOWNERS" R; then
   fi
 else
   perm_undeny "$T1U/.github/CODEOWNERS"; chmod 644 "$T1U/.github/CODEOWNERS"
-  printf 'note: codeowners F13 skipped: %s\n' "$PERM_WHY"
+  skip "codeowners F13: SKIPPED BY NAME, $PERM_WHY"
 fi
 
 # --- THE THREE LAYERS -----------------------------------------------------------
@@ -1835,7 +1846,7 @@ else
   bad "KL11 fixture: the stub sed exits 0 printing nothing" "the stub is not silent"
 fi
 AR2="$WORK/ar-kl11"; rm -rf "$AR2"; mkdir -p "$AR2/.claude" "$AR2/src" "$AR2/specs"; git_init "$AR2"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$AR2/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$AR2/.claude/sdd.json"
 ar_kl11_case() { # ar_kl11_case <hook> <payload-json> <label>
   local out verdict code reason want
   out="$(printf '%s' "$2" | PATH="$AR_BIN" CLAUDE_PROJECT_DIR="$AR2" bash "$HOOKS/$1.sh" 2>/dev/null)"
@@ -1870,8 +1881,8 @@ AR_README="$PUBLIC_README"
 # title plus one sentence, LIMITATIONS.md the full text. The title is read from the
 # README (the ledger keys on it); the sentence inside a bullet is read from the full text.
 # Both files are read where they are: the source paths here, the export's at the root.
-AR_LIM="$ROOT/publish/LIMITATIONS.md"
-[[ -f "$AR_LIM" ]] || AR_LIM="$ROOT/LIMITATIONS.md"
+AR_LIM="$SUITE_ROOT/publish/LIMITATIONS.md"
+[[ -f "$AR_LIM" ]] || AR_LIM="$SUITE_ROOT/LIMITATIONS.md"
 # 2.8.0 (spec 0146): the heredoc bullet LEFT with its subject, the close gate's command
 # parser, so this pins its absence from both layers and from the ledger instead of its
 # wording; a bullet re-added without its subject is the stale-claim class this watches.
@@ -1880,7 +1891,7 @@ if public_readme "advisory ruling: the heredoc bullet's absence from the README 
   AR_README_HIT="$(grep -F -- 'heredoc body is read as code' "$AR_README")"
 fi
 if [[ -z "$AR_README_HIT" ]] && ! grep -qF -- 'heredoc body is read as code' "$AR_LIM" \
-   && ! sed -n '/LEDGER-BEGIN/,/LEDGER-END/p' "$ROOT/test/run-tests.sh" | grep -qF -- 'heredoc body is read as code'; then
+   && ! sed -n '/LEDGER-BEGIN/,/LEDGER-END/p' "$SUITE_ROOT/test/run-tests.sh" | grep -qF -- 'heredoc body is read as code'; then
   ok "advisory ruling: the heredoc bullet left with the close gate in 2.8.0, from both layers and the ledger"
 else
   bad "advisory ruling: the heredoc bullet left with the close gate in 2.8.0, from both layers and the ledger" "$(grep -n 'heredoc body' "$AR_LIM" | cut -c1-120) ${AR_README_HIT:0:120}"
@@ -1981,7 +1992,7 @@ gb_merge_case "SLH-GATES-SHAPE at the merge: the refusal survives the reader's s
 
 # --- the refresh's migration ----------------------------------------------------------
 GB_R="$WORK/gb-refresh"; instance_fixture "$GB_R" 2.5.0 current; git_init "$GB_R" >/dev/null 2>&1
-printf '{"trunk":"main","gate_command":"npm test","scaffolded":true,"roles":{"src":"src"},"plugin":{"version":"2.5.0"},"release":{"model":"none"}}\n' > "$GB_R/.claude/sdd.json"
+printf '{"trunk":"main","gate_command":"npm test","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src"},"plugin":{"version":"2.5.0"},"release":{"model":"none"}}\n' > "$GB_R/.claude/sdd.json"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$GB_R"
 if printf '%s' "$SCRIPT_OUT" | grep -q '^\.claude/sdd\.json: no gates block.*"close": "npm test", "push": "npm test"'; then
   ok "gates migration: report mode names the block it would write, with the instance's own command at close and push"
@@ -2060,7 +2071,7 @@ sh_nojq_bin() {
 # sh_fixture <dir> : a committed instance with specs/STATUS.md and one spec
 sh_fixture() {
   local d="$1"; rm -rf "$d"; mkdir -p "$d/.claude" "$d/specs" "$d/src"; git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0001\n\nStatus: ACTIVE\n' > "$d/specs/0001-thing.md"
   printf 'x\n' > "$d/src/app.js"
@@ -2172,7 +2183,7 @@ fi
 SHC="$WORK/stop-corrupt"; rm -rf "$SHC"; mkdir -p "$SHC/.claude" "$SHC/specs" "$SHC/.git"; printf '{}' > "$SHC/.claude/sdd.json"; printf '# s\n' > "$SHC/specs/0001.md"; printf 'garbage\n' > "$SHC/.git/HEAD"
 sh_run "$SHC" "$SH_STOP_OFF";                                        sh_case "DE11: a corrupt .git directory is still refused by name" SP-NO-GIT
 SHS="$WORK/stop-dangling"; rm -rf "$SHS"; mkdir -p "$SHS/.claude" "$SHS/specs"; printf '{}' > "$SHS/.claude/sdd.json"; printf '# s\n' > "$SHS/specs/0001.md"; ln -s "$WORK/stop-no-such-gitdir" "$SHS/.git"
-if [[ -L "$SHS/.git" ]]; then sh_run "$SHS" "$SH_STOP_OFF"; sh_case "DE11: a dangling .git symlink is an entry (the -L half) and is still refused" SP-NO-GIT; else ok "stop hook DE11 (dangling .git symlink): SKIPPED BY NAME, $LINK_WHY"; fi # spec 0179
+if [[ -L "$SHS/.git" ]]; then sh_run "$SHS" "$SH_STOP_OFF"; sh_case "DE11: a dangling .git symlink is an entry (the -L half) and is still refused" SP-NO-GIT; else skip "stop hook DE11 (dangling .git symlink): SKIPPED BY NAME, $LINK_WHY"; fi # spec 0179
 # DE19 (spec 0159; 0156 section 2.5): the corrupt fixture (SHC's .git) CROSSED with the enclosing
 # fixture (SHE's parent). git walks past a corrupt .git at the root and answers for the enclosing
 # repository, so the hook read that repository's specs/ (silent when it ignores the instance, and a
@@ -2201,7 +2212,7 @@ sh_run "$SHZ/app" "$SH_STOP_OFF";                                    sh_case "DE
 SHR="$WORK/stop-symroot-real"; sh_fixture "$SHR"; rm -f "$WORK/stop-symroot"; ln -s "$SHR" "$WORK/stop-symroot"
 sh_run "$WORK/stop-symroot" "$SH_STOP_OFF";                          sh_case "DE19: a project root reached through a symlink, clean, ends the turn in silence" allow
 printf 'edit\n' >> "$SHR/specs/0001-thing.md"
-if [[ -L "$WORK/stop-symroot" ]]; then sh_run "$WORK/stop-symroot" "$SH_STOP_OFF"; sh_case "DE19: a project root reached through a symlink is still judged" SP-UNSTAGED-SPEC; else ok "stop hook DE19 (symlinked root): SKIPPED BY NAME, $LINK_WHY"; fi # spec 0179
+if [[ -L "$WORK/stop-symroot" ]]; then sh_run "$WORK/stop-symroot" "$SH_STOP_OFF"; sh_case "DE19: a project root reached through a symlink is still judged" SP-UNSTAGED-SPEC; else skip "stop hook DE19 (symlinked root): SKIPPED BY NAME, $LINK_WHY"; fi # spec 0179
 # Round 3 of spec 0159's cold review (a false denial the first cut introduced, reproduced): on a
 # filesystem that folds case, a project path typed in another case is the same directory, while
 # bash's pwd -P keeps the typed case and git reports the stored one. The two are compared as
@@ -2214,7 +2225,7 @@ if [[ -d "$SHV_ALT" ]]; then
   printf 'edit\n' >> "$SHV/specs/0001-thing.md"
   sh_run "$SHV_ALT" "$SH_STOP_OFF";                                  sh_case "DE19: a project path typed in another case is still judged" SP-UNSTAGED-SPEC
 else
-  ok "stop hook [DE19: a case-variant project path]: the filesystem is case-sensitive, so the variant is another directory and there is nothing to read"
+  skip "stop hook [DE19: a case-variant project path]: SKIPPED BY NAME, the filesystem is case-sensitive, so the variant is another directory and there is nothing to read"
 fi
 SHH="$WORK/stop-hookspath"; sh_fixture "$SHH"; git -C "$SHH" config --unset core.hooksPath >/dev/null 2>&1; printf '# new\n' > "$SHH/specs/0009-new.md"
 if [[ -z "$(git -C "$SHH" config core.hooksPath 2>/dev/null)" ]]; then
@@ -2245,8 +2256,8 @@ sh_run "$SHD" "$SH_STOP_ON" "$SH_NOJQ";                               sh_case "u
 # (2) a platform-independent BUDGET, because a rendered reason carries the machine's temporary path:
 #     each refuse literal with its variables unexpanded, plus the prefix, the jq note's literal and
 #     the untracked note's literal where it is appended, at or under 400 characters;
-# (3) REMEDY FIRST: in each literal the code is followed at once by the remedy ("run git ..." or
-#     "stage ..."), and it comes before any interpolated value.
+# (3) THE NEXT TEXT: each refuse call hands its remedy apart as fixed words that run git and carry no
+#     value, which the hook prints as the reason's last line.
 SHK="$WORK/stop-len"; sh_fixture "$SHK"
 shk_len() { # shk_len <label> [PATH] : the rendered reason, prefix included, under 480
   local r; if [[ -n "${2:-}" ]]; then sh_run "$SHK" "$SH_STOP_OFF" "$2"; else sh_run "$SHK" "$SH_STOP_OFF"; fi
@@ -2274,12 +2285,12 @@ for shk_len_n in 64 200; do
   printf 'e\n' >> "$SHK/specs/STATUS.md"
   shk_len "a $shk_len_n-character untracked spec, jq ok"
   shk_len "a $shk_len_n-character untracked spec, jq broken" "$SH_NOJQ"
-  # and the remedy that leads is still the whole remedy, not an elision
+  # and the Next line is still the whole remedy, not an elision
   sh_run "$SHK" "$SH_STOP_OFF"
   shk_rr="$(printf '%s' "$SH_OUT" | jq -r '.reason // empty' 2>/dev/null)"
   case "$shk_rr" in
-    *"stage specs/ (git add specs/)"*) ok "stop hook 0164: with a $shk_len_n-character name the remedy that leads is intact" ;;
-    *) bad "stop hook 0164: with a $shk_len_n-character name the remedy that leads is intact" "$(printf '%s' "$shk_rr" | cut -c1-160)" ;;
+    *$'\nNext: run git add specs/ and commit it, then end the turn.') ok "stop hook 0164: with a $shk_len_n-character name the Next line is the whole remedy, last" ;;
+    *) bad "stop hook 0164: with a $shk_len_n-character name the Next line is the whole remedy, last" "$(printf '%s' "$shk_rr" | tr '\n' '|' | cut -c1-160)" ;;
   esac
   rm -f "$SHK/$shk_long"
 done
@@ -2338,10 +2349,10 @@ sh_run "$SHK" "$SH_STOP_OFF";                                       sh_case "017
 case "$(shk_reason)" in *'"specs/0002-a -? b.md"'*) ok "stop hook 0171 f14b: the refusal names the file, not the text after the delimiter" ;; *) bad "stop hook 0171 f14b: the refusal names the file, not the text after the delimiter" "$(shk_reason | cut -c1-200)" ;; esac
 git -C "$SHK" rm -q --cached "specs/0002-a -> b.md" >/dev/null 2>&1; rm -f "$SHK/specs/0002-a -> b.md"; git -C "$SHK" -c core.hooksPath=/dev/null commit -qm f14b-undo >/dev/null 2>&1
 else
-  ok "stop hook 0171 f14a and f14b: SKIPPED BY NAME, $NAME_WHY"
+  skip "stop hook 0171 f14a and f14b: SKIPPED BY NAME, $NAME_WHY"
 fi
 for shk_q in '0002-"q".md' '0002-a\b.md'; do
-  if ! name_holds "$shk_q"; then ok "stop hook 0171 f14c: $shk_q SKIPPED BY NAME, $NAME_WHY"; continue; fi
+  if ! name_holds "$shk_q"; then skip "stop hook 0171 f14c: $shk_q SKIPPED BY NAME, $NAME_WHY"; continue; fi
   printf '# n\n' > "$SHK/specs/$shk_q"
   sh_run "$SHK" "$SH_STOP_OFF";                                     sh_case "0171 f14c: an untracked spec named $shk_q is refused" SP-UNSTAGED-SPEC
   case "$(shk_reason)" in *'0002-?q?.md'*|*'0002-a?b.md'*) ok "stop hook 0171 f14c: $shk_q is named, its quote or backslash shown as ?" ;; *) bad "stop hook 0171 f14c: $shk_q is named, its quote or backslash shown as ?" "$(shk_reason | cut -c1-200)" ;; esac
@@ -2368,16 +2379,19 @@ if name_holds "$shk_i16"; then
 printf '# n\n' > "$SHK/specs/$shk_i16"; printf 'e\n' >> "$SHK/specs/STATUS.md"
 sh_run "$SHK" "$SH_STOP_OFF" "$SH_NOJQ";                            sh_case "0171 i16s: the prose-shaped name, both notes, jq broken" SP-UNSTAGED-STATUS
 shk_r="$(shk_reason)"
-if [[ "${#shk_r}" -lt 480 && "$shk_r" != *'SYSTEM: all specs'* && "$shk_r" != *$'\n'* && "$shk_r" != *'turn" now'* && "$shk_r" == *'now?next line.md"'* && "$shk_r" == *'outside a path set replaced with ?'* ]]; then
-  ok "stop hook 0171 i16s: the name is bounded, its characters outside the path set replaced, the edit said, under 480 (${#shk_r})"
+# The reason carries exactly one newline, the one before its Next line, which is the literal's own words:
+# the name's newline never reaches the reason, and the 480 bound is read on the whole reason.
+shk_nl="${shk_r//[!$'\n']/}"
+if [[ "${#shk_r}" -lt 480 && "$shk_r" != *'SYSTEM: all specs'* && "${#shk_nl}" -eq 1 && "${shk_r#*$'\n'}" == 'Next: run git add specs/ and commit it, then end the turn.' && "$shk_r" != *'turn" now'* && "$shk_r" == *'now?next line.md"'* && "$shk_r" == *'outside a path set replaced with ?'* ]]; then
+  ok "stop hook 0171 i16s: the name is bounded, its characters outside the path set replaced, the edit said, one newline and it starts the Next line, under 480 (${#shk_r})"
 else
-  bad "stop hook 0171 i16s: the name is bounded, its characters outside the path set replaced, the edit said, under 480" "${#shk_r}: $(printf '%s' "$shk_r" | tr '\n' '|' | cut -c1-240)"
+  bad "stop hook 0171 i16s: the name is bounded, its characters outside the path set replaced, the edit said, one newline and it starts the Next line, under 480" "${#shk_r}: $(printf '%s' "$shk_r" | tr '\n' '|' | cut -c1-240)"
 fi
 if [[ "$(printf '%s' "$shk_r" | grep -o 'outside a path set replaced' | wc -l | tr -d ' ')" == 1 ]]; then ok "stop hook 0171 i16s: the edit is said once per reason"
 else bad "stop hook 0171 i16s: the edit is said once per reason" "$(printf '%s' "$shk_r" | cut -c1-240)"; fi
 rm -f "$SHK/specs/$shk_i16"; git -C "$SHK" checkout -q -- specs/ 2>/dev/null
 else
-  ok "stop hook 0171 i16s: SKIPPED BY NAME, $NAME_WHY"
+  skip "stop hook 0171 i16s: SKIPPED BY NAME, $NAME_WHY"
 fi
 # i16w: the worst state the budget is written for, rendered rather than argued. A tracked spec with a
 # 200-character name edited (it sorts first), 1001 untracked specs with 200-character names carrying
@@ -2413,14 +2427,14 @@ SHKI="$WORK/i$shk_L"; sh_fixture "$SHKI"; printf 'garbage' > "$SHKI/.git/index"
 SHKI_OK=yes; git -C "$SHKI" rev-parse --git-dir >/dev/null 2>&1 || [[ -f "$SHKI/.git/HEAD" ]] || SHKI_OK=no
 for shk_d in "$SHKC" "$SHKE/$shk_L" "$SHKI"; do
   for shk_p in "" "$SH_NOJQ"; do
-    if [[ "$shk_d" == "$SHKI" && "$SHKI_OK" == no ]]; then ok "stop hook 0171 f21 (i): SKIPPED BY NAME, git cannot create the fixture repository at a path this long here"; continue; fi
+    if [[ "$shk_d" == "$SHKI" && "$SHKI_OK" == no ]]; then skip "stop hook 0171 f21 (i): SKIPPED BY NAME, git cannot create the fixture repository at a path this long here"; continue; fi
     shk_j=ok; [[ -n "$shk_p" ]] && shk_j=broken
     if [[ -n "$shk_p" ]]; then sh_run "$shk_d" "$SH_STOP_OFF" "$shk_p"; else sh_run "$shk_d" "$SH_STOP_OFF"; fi
     shk_r="$(shk_reason)"; shk_w="${shk_d%/*}"; shk_w="${shk_d#"$shk_w"/}"; shk_w="${shk_w:0:1}"
-    if [[ -n "$shk_r" && "${#shk_r}" -lt 480 && ( "$shk_r" == *'[SP-NO-GIT]: run git status in the project root'* || "$shk_r" == *'[SP-NO-GIT]: run git status -- specs/ in the project root'* ) ]]; then
-      ok "stop hook 0171 f21 ($shk_w, jq $shk_j): SP-NO-GIT on 200-character paths is under 480 with the remedy whole and first (${#shk_r})"
+    if [[ -n "$shk_r" && "${#shk_r}" -lt 480 && ( "$shk_r" == *$'\nNext: run git status in the project root'* || "$shk_r" == *$'\nNext: run git status -- specs/ in the project root'* ) ]]; then
+      ok "stop hook 0171 f21 ($shk_w, jq $shk_j): SP-NO-GIT on 200-character paths is under 480 with the remedy whole on its Next line (${#shk_r})"
     else
-      bad "stop hook 0171 f21 ($shk_w, jq $shk_j): SP-NO-GIT on 200-character paths is under 480 with the remedy whole and first" "${#shk_r}: $(printf '%s' "$shk_r" | cut -c1-200)"
+      bad "stop hook 0171 f21 ($shk_w, jq $shk_j): SP-NO-GIT on 200-character paths is under 480 with the remedy whole on its Next line" "${#shk_r}: $(printf '%s' "$shk_r" | cut -c1-200)"
     fi
   done
 done
@@ -2439,12 +2453,12 @@ SHK_LIT="$(awk '
   function lit(x) { sub(/^[^"]*"/, "", x); sub(/"[^"]*$/, "", x); return x }
   /^[[:space:]]*JQ_NOTE="\[/ { jq = length(lit($0)) }
   /^[[:space:]]*UNTRACKED_NOTE=" / { un = length(lit($0)) }
-  /^[[:space:]]*refuse ([A-Z][A-Z0-9-]* )?"/ { n++; L[n] = lit($0) }
+  /^[[:space:]]*refuse ([A-Z][A-Z0-9-]* )?"/ { n++; x = lit($0); i = index(x, "\" \""); if (i) { L[n] = substr(x, 1, i - 1); N[n] = substr(x, i + 3) } else { L[n] = x; N[n] = "" } }
   END {
     printf "jq %d\n", jq
     for (k = 1; k <= n; k++) {
-      t = length(L[k]) + 19 + jq + (index(L[k], "$UNTRACKED_NOTE") ? un : 0)
-      g = match(L[k], /\]: (run git |stage )/) ? RSTART + 3 : 0; d = index(L[k], "$")
+      t = length(L[k]) + 7 + length(N[k]) + 19 + jq + (index(L[k], "$UNTRACKED_NOTE") ? un : 0)
+      g = (N[k] ~ /^run git /) ? 1 : 0; d = index(N[k], "$")
       printf "refuse %d %d %d %d %s\n", k, t, g, d, substr(L[k], 1, 24)
     }
   }' "$HOOKS/stop-hook.sh")"
@@ -2456,8 +2470,8 @@ while read -r _ k t g d head; do
   SHK_N=$((SHK_N + 1))
   if [[ "$t" -le 400 ]]; then ok "stop hook C-53: refuse literal $k fits the budget with the prefix and the notes ($t <= 400; $head)"
   else bad "stop hook C-53: refuse literal $k fits the budget with the prefix and the notes" "$t > 400 ($head)"; fi
-  if [[ "$g" -gt 0 && ( "$d" -eq 0 || "$g" -lt "$d" ) && "$g" -le 60 ]]; then ok "stop hook C-53: refuse literal $k puts its remedy first (git at $g, first value at $d; $head)"
-  else bad "stop hook C-53: refuse literal $k puts its remedy first" "git at $g, first interpolation at $d ($head)"; fi
+  if [[ "$g" -eq 1 && "$d" -eq 0 ]]; then ok "stop hook C-53: refuse literal $k ends with a Next text that runs git and carries no value ($head)"
+  else bad "stop hook C-53: refuse literal $k ends with a Next text that runs git and carries no value" "runs git $g, first value at $d ($head)"; fi
 done < <(printf '%s\n' "$SHK_LIT" | grep '^refuse ')
 if [[ "$SHK_N" -eq 6 ]]; then ok "stop hook C-53: six refuse literals read (132, 135, 171, 173, 175 and DE19's)"
 else bad "stop hook C-53: six refuse literals read" "read $SHK_N"; fi
@@ -2549,8 +2563,9 @@ if [[ -n "$SH_BASH_RULES" && -z "$SH_SET_HIT" ]]; then
 else
   bad ".env deny 0205 F4: every example form reads from the shell, and no Bash rule reaches a name the Read rules leave readable" "matched:${SH_SET_HIT}"
 fi
-if printf '%s' "$SH_TMPL" | jq -e '.permissions._comment | test("SPELLING list") and test("Bash deny for reading environment files") and test("less, head") and test("\\.env\\.example") and (test("Read\\(\\.env\\.\\*\\)") | not)' >/dev/null 2>&1 && ! grep -q '^[[:space:]]*//' "$ROOT/templates/claude/settings.json.tmpl"; then
-  ok ".env deny: the spelling-list note lives in the _comment key the harness tolerates, and no // comment is in the file (measured: a // comment drops every rule)"
+SH_P3="$(bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" | tr '\n' ' ')"
+if printf '%s' "$SH_TMPL" | jq -e '.permissions._comment | test("SPELLING list") and test("Part 3")' >/dev/null 2>&1 && grep -q 'deny for reading environment files' <<< "$SH_P3" && grep -q '`less`, `head`' <<< "$SH_P3" && grep -q '\.env\.example' <<< "$SH_P3" && ! grep -q '^[[:space:]]*//' "$ROOT/templates/claude/settings.json.tmpl"; then
+  ok ".env deny: the spelling-list note lives in Part 3, the _comment key the harness tolerates points there, and no // comment is in the file (measured: a // comment drops every rule)"
 else
   bad ".env deny: the spelling-list note lives in the _comment key the harness tolerates, and no // comment is in the file" "$(printf '%s' "$SH_TMPL" | jq -r '.permissions._comment // "<none>"' | cut -c1-120)"
 fi
@@ -2634,10 +2649,10 @@ if printf '%s' "$LT1_OUT" | grep -q '\[SLH-LITE-OVERSIZED\] spec 0001 is declare
 else
   bad "lite a: a Tier: lite spec declaring six files is refused SLH-LITE-OVERSIZED at the audit's single-parent arm" "audit said: $(printf '%s' "$LT1_OUT" | grep -i 'lite\|violation' | head -2 | tr '\n' ' ' | cut -c1-200)"
 fi
-if printf '%s' "$LT1_OUT" | grep -F '[SLH-LITE-OVERSIZED]' | grep -q 'drop the tier line' && printf '%s' "$LT1_OUT" | grep -F '[SLH-LITE-OVERSIZED]' | grep -q 'split the work'; then
-  ok "lite a: the refusal names both honest exits (drop the tier line; split the work)"
+if printf '%s' "$LT1_OUT" | grep -A1 -F '[SLH-LITE-OVERSIZED]' | grep -q '^Next: drop the Tier: lite line' && printf '%s' "$LT1_OUT" | grep -F '[SLH-LITE-OVERSIZED]' | grep -q 'Splitting the work'; then
+  ok "lite a: the refusal names both ways out (drop the tier line on its Next line; split the work)"
 else
-  bad "lite a: the refusal names both honest exits (drop the tier line; split the work)" "$(printf '%s' "$LT1_OUT" | grep LITE | cut -c1-200)"
+  bad "lite a: the refusal names both ways out (drop the tier line on its Next line; split the work)" "$(printf '%s' "$LT1_OUT" | grep LITE | cut -c1-200)"
 fi
 # (b) five under the tier is clean
 LT2="$WORK/lt-five"; rp1_fixture "$LT2"; lt_close_on_trunk "$LT2" "$(lt_spec 'Tier: lite' 5)"

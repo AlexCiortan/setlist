@@ -45,9 +45,9 @@ att_fixture() { # att_fixture <dir> <custody|off> [verify_with]
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs/attest" "$d/.claude" "$d/.githooks"
   git_init "$d"
   if [[ "$custody" == "off" ]]; then
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   else
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"},"attestation":{"required":true,"custody":"%s","verify_with":"%s"}}\n' "$custody" "$vw" > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"},"attestation":{"required":true,"custody":"%s","verify_with":"%s"}}\n' "$custody" "$vw" > "$d/.claude/sdd.json"
   fi
   printf '# Spec 0001 - thing\n\nStatus: ACTIVE\n\n## Goal\nBuild the thing.\n\n## Closing report\n- pending\n' > "$d/specs/0001-thing.md"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
@@ -172,11 +172,14 @@ for att_spell in 'src/' './src' 'src//'; do
   git -C "$ATTN" -c core.hooksPath=/dev/null commit -qm "role spelled $att_spell" >/dev/null 2>&1
   # the role-path work the trigger is supposed to see, staged AFTER that commit
   printf 'feature\n' > "$ATTN/src/a.txt"
-  if ! att_commit "$ATTN" && att_out | grep -q 'SLH-ATTEST-MISSING'; then
+  # A red keeps the commit's exit code beside its output (spec 0239, intake row 37): an allow, a refusal by another
+  # code and a hook that died read apart.
+  att_commit "$ATTN"; att_rc=$?
+  if [[ "$att_rc" -ne 0 ]] && att_out | grep -q 'SLH-ATTEST-MISSING'; then
     ok "attest role spelling [$att_spell]: the trigger reads it like every other role reader, and the requirement still fires"
   else
     bad "attest role spelling [$att_spell]: the trigger reads it like every other role reader, and the requirement still fires" \
-        "the commit was allowed, so the attestation requirement fell silent: $(att_out | tr '\n' ' ' | cut -c1-160)"
+        "the commit exited $att_rc without SLH-ATTEST-MISSING (rc 0 is the requirement fallen silent); its output: [$(att_out | tr '\n' '|' | cut -c1-240)]"
   fi
 done
 
@@ -277,7 +280,7 @@ fi
 # omission is the one way this must not be reachable, because it is the worst
 # of the four custody states and the easiest to arrive at by accident.
 ATT="$WORK/att-halfconf"; att_fixture "$ATT" signer
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"},"attestation":{"required":true}}\n' > "$ATT/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"},"attestation":{"required":true}}\n' > "$ATT/.claude/sdd.json"
 if ! att_commit "$ATT" && att_out | grep -q 'SLH-ATTEST-UNVERIFIABLE'; then
   ok "attest UNVERIFIABLE b: required:true with no custody declared is a REFUSAL, never a default"
 else
@@ -401,7 +404,7 @@ else
       "$ATT_LOCK_N of 4 shapes compared, agreement=$ATT_LOCK_OK; three copies of one recipe that disagree is how a checker and its writer drift apart"
 fi
 if [[ -z "$ATT_UTF8" ]]; then
-  ok "spec-hash lockstep, the hook's own verdict: SKIPPED by name, this machine lists no UTF-8 locale (C.UTF-8 or en_US.UTF-8) to read it under"
+  skip "spec-hash lockstep, the hook's own verdict: SKIPPED by name, this machine lists no UTF-8 locale (C.UTF-8 or en_US.UTF-8) to read it under"
 elif [[ "$ATT_HOOK_N" -eq 4 && "$ATT_HOOK_OK" -eq 1 ]]; then
   ok "spec-hash lockstep, the hook's own verdict: the regrounding hook draws no drift on any of the 4 members the script hashed, under $ATT_UTF8 (0171 ehb)"
 else
@@ -435,7 +438,7 @@ if [[ -n "$ATT_UTF8" ]]; then
     bad "regrounding 0171 i16r: the drifted spec's file name is bounded where the model reads it, the edit said" "$(printf '%s' "$shla_c" | grep 'SPEC DRIFT' | cut -c1-200)"
   fi
 else
-  ok "regrounding 0171 eha and i16r: SKIPPED by name, this machine lists no UTF-8 locale"
+  skip "regrounding 0171 eha and i16r: SKIPPED by name, this machine lists no UTF-8 locale"
 fi
 
 # The count itself, pinned. Three is a decision with a price attached; a fourth
@@ -696,7 +699,7 @@ fi
 # sentence that SAYS so, never deleted.
 F1P="$WORK/f1-pin"; rm -rf "$F1P"; mkdir -p "$F1P/src" "$F1P/specs" "$F1P/.claude"
 git_init "$F1P"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$F1P/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$F1P/.claude/sdd.json"
 printf '{"setlist_status":1,"specs":{"0004":{"status":"active"},"0005":{"status":"active"}},"chores":{}}\n' > "$F1P/.claude/status.json"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0004 | wip | ACTIVE | in progress |\n| 0005 | docs | ACTIVE | in progress |\n' > "$F1P/specs/STATUS.md"
 printf 'base\n' > "$F1P/base.txt"
@@ -750,7 +753,7 @@ fi
 # sentence moves in the same commit.
 F1L="$WORK/f1-legacy"; rm -rf "$F1L"; mkdir -p "$F1L/src" "$F1L/specs" "$F1L/.claude"
 git_init "$F1L"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$F1L/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$F1L/.claude/sdd.json"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0004 | wip | ACTIVE | in progress |\n| 0005 | docs | ACTIVE | in progress |\n' > "$F1L/specs/STATUS.md"
 printf 'base\n' > "$F1L/base.txt"
 git -C "$F1L" add -A >/dev/null 2>&1; git -C "$F1L" commit -qm seed >/dev/null 2>&1
@@ -797,7 +800,7 @@ SCFP="$WORK/scaffold-pin"; rm -rf "$SCFP"; mkdir -p "$SCFP/src" "$SCFP/specs" "$
 git_init "$SCFP"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$SCFP/specs/STATUS.md"
 SCFP_PAY="$(jq -nc --arg p "$SCFP/src/x.js" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')"
-printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
 run_hook "$HOOKS/scope-hook.sh" "$SCFP" "$SCFP_PAY"
 if printf '%s' "$HOOK_OUT" | grep -q 'SH-TRUNK-WRITE'; then
   ok "scaffolded control: a boolean true arms the trunk-write gate"
@@ -809,7 +812,7 @@ fi
 # measured, not just the string it happened to reproduce with.
 SCFP_SHAPE_MISS=""
 for SCFP_V in '"yes"' '1' '{}' '[]' '"true"'; do
-  printf '{"trunk":"main","scaffolded":%s,"roles":{"src":"src","tests":"tests"}}\n' "$SCFP_V" > "$SCFP/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":%s,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' "$SCFP_V" > "$SCFP/.claude/sdd.json"
   run_hook "$HOOKS/scope-hook.sh" "$SCFP" "$SCFP_PAY"
   printf '%s' "$HOOK_OUT" | grep -q 'SH-SCAFFOLDED-SHAPE' || SCFP_SHAPE_MISS="$SCFP_SHAPE_MISS $SCFP_V"
 done
@@ -825,10 +828,10 @@ fi
 # it into a refusal would refuse the one-time bootstrap this line exists to
 # permit. Asserted on emptiness, because "allow is silence" here.
 SCFP_ZERO_MISS=""
-printf '{"trunk":"main","scaffolded":false,"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":false,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
 run_hook "$HOOKS/scope-hook.sh" "$SCFP" "$SCFP_PAY"
 [[ -z "$HOOK_OUT" ]] || SCFP_ZERO_MISS="$SCFP_ZERO_MISS false"
-printf '{"trunk":"main","roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
+printf '{"trunk":"main","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
 run_hook "$HOOKS/scope-hook.sh" "$SCFP" "$SCFP_PAY"
 [[ -z "$HOOK_OUT" ]] || SCFP_ZERO_MISS="$SCFP_ZERO_MISS absent"
 if [[ -z "$SCFP_ZERO_MISS" ]]; then
@@ -852,7 +855,7 @@ fi
 # it is worth a comment is that the DISCHARGE was the defect, not the code.
 #
 # The literal path is reached with jq ABSENT, which is what that path is for.
-printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
 run_hook_nojq "$HOOKS/scope-hook.sh" "$SCFP" "$SCFP_PAY"
 SCFP_CODE="$(printf '%s' "$HOOK_OUT" | jq -r '.setlistAdvisory.code // "<absent>"' 2>/dev/null)"
 if [[ -n "$SCFP_CODE" && "$SCFP_CODE" != "<absent>" && "$SCFP_CODE" =~ ^[A-Z][A-Z0-9-]*$ ]]; then
@@ -881,7 +884,7 @@ fi
 # everything.
 SCANHDR="$WORK/scan-hdr"; rm -rf "$SCANHDR"; mkdir -p "$SCANHDR/src" "$SCANHDR/specs" "$SCANHDR/.claude" "$SCANHDR/.githooks"
 git_init "$SCANHDR"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$SCANHDR/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SCANHDR/.claude/sdd.json"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$SCANHDR/specs/STATUS.md"
 cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$SCANHDR/.githooks/"
 chmod +x "$SCANHDR/.githooks/pre-commit"
@@ -933,9 +936,9 @@ fi
 #
 # A8: the case count is asserted before the agreement is believed. Two
 # generations that were never run over anything agree perfectly.
-DIFFPRE="$ROOT/test/fixtures/pre-attest-hooks"
+DIFFPRE="$SUITE_ROOT/test/fixtures/pre-attest-hooks"
 if [[ ! -d "$DIFFPRE" ]]; then
-  ok "attest differential: SKIPPED, the pre-feature hook blobs are not present in this tree (export copy)"
+  skip "attest differential: SKIPPED, the pre-feature hook blobs are not present in this tree (export copy)"
 else
   DIFFD="$WORK/attest-diff"; rm -rf "$DIFFD"; mkdir -p "$DIFFD"
   DIFF_N=0; DIFF_BAD=""
@@ -945,7 +948,7 @@ else
       rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
       git_init "$d"
       # NO attestation block at all: this is custody D, the honest zero.
-      printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+      printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
       printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
       printf '# Spec 0001\n\nStatus: ACTIVE\n' > "$d/specs/0001-thing.md"
       if [[ "$diff_gen" == "pre" ]]; then
@@ -997,9 +1000,9 @@ fi
 # rather than reimplemented, for the reason the CI scope check gives: a copy
 # drifts and then the test asserts things about a function that is no longer the
 # one running.
-CO1SH="$ROOT/publish/attestation-check.sh"
+CO1SH="$SUITE_ROOT/publish/attestation-check.sh"
 if [[ ! -f "$CO1SH" ]]; then
-  ok "CO1 leg-of-this-release: SKIPPED, publish/ is absent (expected in the public repo)"
+  skip "CO1 leg-of-this-release: SKIPPED, publish/ is absent (expected in the public repo)"
 else
   CO1D="$WORK/co1"; rm -rf "$CO1D"; mkdir -p "$CO1D"
   awk '/^is_leg_of\(\) \{/,/^\}/' "$CO1SH" > "$CO1D/pred.sh"
@@ -1030,6 +1033,52 @@ else
     fi
   fi
 fi
+
+# A NAME GIT QUOTES IS STILL A NAME (spec 0220, fix round 16, the eleventh leg's F4). The walk read
+# the touched files and the spec files under core.quotePath, so a role file or a spec file whose name
+# carries a non-ASCII byte reached the role-prefix test and the spec lookup as "src/caf\303\251.js",
+# with its quotes, matched neither, and the push passed while pre-commit refused the same tree. Both
+# reads are NUL-separated now. q1 and q2 are the two shapes the leg measured; q3 and q4 the ASCII and
+# space controls, which were refused before and stay refused; q5 the allow control. The names are
+# built with printf, so this file carries no byte outside ASCII.
+ATTQ_E="$(printf '\303\251')"
+attq_fixture() { # attq_fixture <dir> : att_push_fixture with no work on spec/0001-thing and no attestation
+  att_push_fixture "$1" signer
+  git -C "$1" reset -q --hard main >/dev/null 2>&1
+}
+attq_pick() { # attq_pick <dir> <role file> : the file committed on a side ref with hooks off, cherry-picked onto spec/0001-thing
+  git -C "$1" checkout -q -b side main >/dev/null 2>&1 && mkdir -p "$(dirname "$1/$2")" && printf 'work\n' > "$1/$2" && git -C "$1" add -A >/dev/null 2>&1 \
+    && git -C "$1" -c core.hooksPath=/dev/null commit -qm "work on a side ref" >/dev/null 2>&1 \
+    && git -C "$1" checkout -q spec/0001-thing >/dev/null 2>&1 && git -C "$1" cherry-pick side >/dev/null 2>&1
+}
+attq_case() { # attq_case <label> <expect refuse|allow> <dir> <ref>
+  local out rc
+  out="$(git -C "$3" push origin "$4" 2>&1)"; rc=$?
+  if [[ "$2" == refuse && "$rc" -ne 0 ]] && grep -qF '[SLH-ATTEST-MISSING]' <<< "$out" \
+     && ! git -C "$3-rem.git" rev-parse -q --verify "refs/heads/$4" >/dev/null 2>&1; then
+    ok "attest push $1"
+  elif [[ "$2" == allow && "$rc" -eq 0 ]] && ! grep -q 'SLH-ATTEST' <<< "$out"; then
+    ok "attest push $1"
+  else
+    bad "attest push $1" "rc=$rc: $(grep -oE '\[SLH-[A-Z-]+\]' <<< "$out" | sort -u | tr '\n' ' ')$(tail -1 <<< "$out" | cut -c1-200)"
+  fi
+}
+ATTQ="$WORK/attq-role-nonascii"; attq_fixture "$ATTQ"
+attq_pick "$ATTQ" "src/caf$ATTQ_E.js"
+attq_case "q1: a role file whose name git quotes (src/caf\\303\\251.js), cherry-picked onto the spec branch with no approval, is refused SLH-ATTEST-MISSING at the push" refuse "$ATTQ" spec/0001-thing
+ATTQ="$WORK/attq-spec-nonascii"; attq_fixture "$ATTQ"
+git -C "$ATTQ" checkout -q -b w main >/dev/null 2>&1; git -C "$ATTQ" mv specs/0001-thing.md "specs/0001-th$ATTQ_E.md" >/dev/null 2>&1
+mkdir -p "$ATTQ/src"; printf 'work\n' > "$ATTQ/src/FEATURE.js"; git -C "$ATTQ" add -A >/dev/null 2>&1; git -C "$ATTQ" -c core.hooksPath=/dev/null commit -qm "work, hooks off" >/dev/null 2>&1
+attq_case "q2: an ACTIVE spec whose file name git quotes (specs/0001-th\\303\\251.md), role work committed with hooks off, is refused SLH-ATTEST-MISSING at the push" refuse "$ATTQ" w
+ATTQ="$WORK/attq-role-ascii"; attq_fixture "$ATTQ"
+attq_pick "$ATTQ" src/FEATURE.js
+attq_case "q3 control: the same cherry-pick with an ASCII name is refused SLH-ATTEST-MISSING" refuse "$ATTQ" spec/0001-thing
+ATTQ="$WORK/attq-role-space"; attq_fixture "$ATTQ"
+attq_pick "$ATTQ" "src/my file.js"
+attq_case "q4 control: the same cherry-pick with a name carrying a space is refused SLH-ATTEST-MISSING" refuse "$ATTQ" spec/0001-thing
+ATTQ="$WORK/attq-docs"; attq_fixture "$ATTQ"
+attq_pick "$ATTQ" "docs/not$ATTQ_E.md"
+attq_case "q5 control: a non-role docs file whose name git quotes needs no approval and pushes" allow "$ATTQ" spec/0001-thing
 
 # A9 AT THE PUSH LAYER: the range arm has exactly one definition and pre-push
 # reaches the predicate through it rather than asking its own way. Three
@@ -1075,9 +1124,9 @@ ab_push_fixture() { # ab_push_fixture <dir>: att_push_fixture's shape, defined h
 # >>> SHARD-BEGIN attest-bytes-0169 cost=3
 if shard_region attest-bytes-0169; then
 if [[ "$ATT_HAVE_SSH" -ne 1 ]]; then
-  ok "attest bytes: SKIPPED BY NAME, ssh-keygen -Y is unavailable here (the prelude refuses that once)"
+  skip "attest bytes: SKIPPED BY NAME, ssh-keygen -Y is unavailable here (the prelude refuses that once)"
 elif [[ -z "$AB_U8" ]]; then
-  ok "attest bytes: SKIPPED BY NAME, this host has no UTF-8 locale (en_US.UTF-8 or C.UTF-8)"
+  skip "attest bytes: SKIPPED BY NAME, this host has no UTF-8 locale (en_US.UTF-8 or C.UTF-8)"
 else
 AB="$WORK/ab-hash"; att_fixture "$AB" signer; ab_bytes "$AB"
 ab_w="$(LC_ALL="$AB_U8" LANG="$AB_U8" bash "$ROOT/scripts/spec-hash.sh" "$AB/specs/0001-thing.md" 2>/dev/null)"
@@ -1130,7 +1179,7 @@ arl_role() { # arl_role <dir>: the role becomes c++, and a file under it is stag
 # >>> SHARD-BEGIN attest-role-literal-0169 cost=2
 if shard_region attest-role-literal-0169; then
 if [[ "$ATT_HAVE_SSH" -ne 1 ]]; then
-  ok "attest role literal: SKIPPED BY NAME, ssh-keygen -Y is unavailable here (the prelude refuses that once)"
+  skip "attest role literal: SKIPPED BY NAME, ssh-keygen -Y is unavailable here (the prelude refuses that once)"
 else
 ARL="$WORK/arl-commit"; att_fixture "$ARL" signer; arl_role "$ARL"
 if ! att_commit "$ARL" && att_out | grep -q 'SLH-ATTEST-MISSING'; then
@@ -1147,5 +1196,89 @@ else
   bad "attest role literal b: at push, the walk reads code under a role named c++ and refuses the unapproved build" "rc $arl_rc: $(LC_ALL=C tr -d '\200-\377' < "$WORK/arl-push.out" | tr '\n' ' ' | cut -c1-240)"
 fi
 fi
-fi; shard_region_end
+fi
 # <<< SHARD-END attest-role-literal-0169
+
+# The approval check at push reads the pushed tip's own configuration. A fixture of one instance whose trunk
+# requires an approval, with the hooks committed on the trunk so every checkout and worktree runs them, and four
+# branches: spec/0001-thing (role work, approved or not), sibling (its file without the approval block), spec/0001-free
+# (its file without the block, and role work) and docs/x (a docs change). Defined outside the region, as
+# ab_push_fixture is.
+atk_off_json() { printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n'; }
+atk_fixture() { # atk_fixture <dir> <approved|unapproved>
+  local d="$1"
+  att_fixture "$d" signer
+  mkdir -p "$d/.claude/hooks"
+  cp "$ROOT/templates/git-hooks/pre-push" "$d/.githooks/pre-push"; chmod +x "$d/.githooks/pre-push"
+  cp "$ROOT/scripts/trunk-audit.sh" "$d/.claude/hooks/trunk-audit.sh"
+  git -C "$d" add .githooks/pre-push .claude/hooks/trunk-audit.sh >/dev/null 2>&1
+  git -C "$d" -c core.hooksPath=/dev/null commit -qm "the push hook" -- .githooks/pre-push .claude/hooks/trunk-audit.sh >/dev/null 2>&1
+  git init -q --bare "$d-rem.git"; git -C "$d" remote add origin "$d-rem.git"; ATK_REM="$d-rem.git"
+  git -C "$d" -c core.hooksPath=/dev/null push -q origin main:refs/heads/main >/dev/null 2>&1
+  git -C "$d-rem.git" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+  git -C "$d" fetch -q origin >/dev/null 2>&1
+  git -C "$d" checkout -q -b spec/0001-thing
+  git -C "$d" -c core.hooksPath=/dev/null commit -qm "work, hooks bypassed" >/dev/null 2>&1
+  if [[ "$2" == approved ]]; then
+    att_sign "$d"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm attest >/dev/null 2>&1
+  fi
+  git -C "$d" checkout -q -b sibling main; atk_off_json > "$d/.claude/sdd.json"
+  git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm "no approval block" >/dev/null 2>&1
+  git -C "$d" checkout -q -b spec/0001-free main; atk_off_json > "$d/.claude/sdd.json"; mkdir -p "$d/src"; printf 'free\n' > "$d/src/FREE.txt"
+  git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm "free work" >/dev/null 2>&1
+  git -C "$d" checkout -q -b docs/x main; printf 'n\n' > "$d/notes.md"
+  git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm "docs: a note" >/dev/null 2>&1
+  git -C "$d" checkout -q spec/0001-thing
+  # the premise: the branches that judge an approval carry role work, so a pass is not a range with nothing to judge
+  if ! git -C "$d" ls-tree -r --name-only spec/0001-free | grep -q '^src/FREE.txt$' || ! git -C "$d" ls-tree -r --name-only spec/0001-thing | grep -q '^src/FEATURE.txt$'; then
+    bad "approval at push fixture: spec/0001-free and spec/0001-thing carry role work ($d)" "a pass below would judge a range with no role content"
+  fi
+}
+atk_push() { # atk_push <dir> <ref>...: ATK_OUT, ATK_RC; each push starts from a remote that carries main alone, and a clone that knows it
+  local r
+  for r in spec/0001-thing spec/0001-free docs/x; do
+    git -C "$ATK_REM" update-ref -d "refs/heads/$r" >/dev/null 2>&1; git -C "$1" update-ref -d "refs/remotes/origin/$r" >/dev/null 2>&1
+  done
+  ATK_OUT="$(env -u CLAUDE_PLUGIN_ROOT git -C "$1" push origin "${@:2}" 2>&1)"; ATK_RC=$?
+}
+atk_refused() { # atk_refused <label>: the last push refused with SLH-ATTEST-MISSING
+  if [[ "$ATK_RC" -ne 0 ]] && grep -q 'SLH-ATTEST-MISSING' <<< "$ATK_OUT"; then ok "$1"
+  else bad "$1" "rc $ATK_RC: $(grep -E 'SLH-|rows|custody' <<< "$ATK_OUT" | head -4 | tr '\n' '|' | cut -c1-300)"; fi
+}
+atk_passed() { # atk_passed <label> [custody]: the last push passed, and with custody, it printed the approval it verified
+  if [[ "$ATK_RC" -eq 0 ]] && { [[ -z "${2:-}" ]] || grep -q 'custody' <<< "$ATK_OUT"; }; then ok "$1"
+  else bad "$1" "rc $ATK_RC: $(grep -E 'SLH-|rows|custody' <<< "$ATK_OUT" | head -4 | tr '\n' '|' | cut -c1-300)"; fi
+}
+
+# >>> SHARD-BEGIN attest-tip-config cost=4
+if shard_region attest-tip-config; then
+if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
+ATK="$WORK/atk-u"; atk_fixture "$ATK" unapproved
+# an uncommitted edit of the checkout's file does not switch off the pushed tip's requirement
+atk_off_json > "$ATK/.claude/sdd.json"; atk_push "$ATK" spec/0001-thing
+atk_refused "approval at push: an uncommitted edit of the checkout's file leaves the pushed tip's approval check on"
+git -C "$ATK" checkout -q -- .claude/sdd.json
+# from a sibling checkout whose file carries no approval block
+git -C "$ATK" checkout -q sibling; atk_push "$ATK" spec/0001-thing
+atk_refused "approval at push: from a sibling checkout the pushed tip's approval requirement is asked"
+# two refs in one push from that checkout, a tip requiring none and a tip requiring one, in each order
+atk_push "$ATK" spec/0001-free spec/0001-thing
+atk_refused "approval at push: two refs from a sibling checkout, the second requiring an approval, the second is refused"
+atk_push "$ATK" spec/0001-thing spec/0001-free
+atk_refused "approval at push: two refs from a sibling checkout, the first requiring an approval, the first is refused"
+# the other direction: from a checkout that requires an approval, a tip whose own file requires none passes
+git -C "$ATK" checkout -q spec/0001-thing; atk_push "$ATK" spec/0001-free
+atk_passed "approval at push: from a checkout requiring an approval, a tip whose own file requires none pushes"
+ATK="$WORK/atk-a"; atk_fixture "$ATK" approved
+# an approved build pushed from a sibling checkout, and from a linked worktree on that branch
+git -C "$ATK" checkout -q sibling; atk_push "$ATK" spec/0001-thing
+atk_passed "approval at push: an approved build pushed from a sibling checkout passes, its approval verified" custody
+git -C "$ATK" checkout -q main; git -C "$ATK" worktree add -q "$ATK-wt" sibling >/dev/null 2>&1
+atk_push "$ATK-wt" spec/0001-thing
+atk_passed "approval at push: an approved build pushed from a linked worktree of a sibling branch passes, its approval verified" custody
+# a docs-only push from a sibling checkout
+atk_push "$ATK-wt" docs/x
+atk_passed "approval at push: a docs-only push from a sibling checkout passes"
+else skip "approval at push: the pushed tip's own configuration (ssh-keygen -Y sign is not available here)"; fi
+fi; shard_region_end
+# <<< SHARD-END attest-tip-config

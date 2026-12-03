@@ -21,34 +21,25 @@
 # =============================================================================
 
 # --- the lockstep, extended to the record readers ---------------------------
+# rp1_sq_value <file> <NAME>: the value of a single-quoted assignment NAME='...', read whole whether it sits on one line
+# or a program set on several (spec 0235, row 17: a long jq program takes a newline at a blank outside its strings).
+rp1_sq_value() {
+  awk -v n="$2" '!f && $0 ~ ("^[[:space:]]*" n "=\047") { f = 1; sub(/^[^\047]*\047/, "") }
+    f { if (sub(/\047$/, "")) { print; exit } print }' "$1"
+}
 RP1_JQ_NAMES='SLH_RECORD_CHECK_JQ SLH_RECORD_CLOSED_JQ SLH_RECORD_ACTIVE_JQ SLH_RECORD_DONE_JQ SLH_RECORD_STATUS_JQ SLH_RECORD_FACTS_JQ SLH_RECORD_CHORE_FILES_JQ'
-RP1_LOCK_BAD=""
-for RP1_NAME in $RP1_JQ_NAMES; do
-  RP1_REF="$(grep -m1 -E "^[[:space:]]*${RP1_NAME}=" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed 's/^[[:space:]]*//')"
-  [[ -n "$RP1_REF" ]] || RP1_LOCK_BAD="$RP1_LOCK_BAD lib:$RP1_NAME:absent"
-  for RP1_F in "$SCRIPTS/trunk-audit.sh"; do
-    RP1_GOT="$(grep -m1 -E "^[[:space:]]*${RP1_NAME}=" "$RP1_F" | sed 's/^[[:space:]]*//')"
-    # fail-open-ok: an absent line is recorded as a mismatch, not skipped.
-    [[ "$RP1_GOT" == "$RP1_REF" && -n "$RP1_GOT" ]] || RP1_LOCK_BAD="$RP1_LOCK_BAD $(basename "$RP1_F"):$RP1_NAME"
-  done
-done
-if [[ -z "$RP1_LOCK_BAD" ]]; then
-  ok "record lockstep: all seven SLH_RECORD_*_JQ readers are byte-identical across the hook library and trunk-audit.sh"
-else
-  bad "record lockstep: all seven SLH_RECORD_*_JQ readers are byte-identical across the hook library and trunk-audit.sh" \
-      "mismatched or absent:$RP1_LOCK_BAD"
-fi
+one_copy_in_lib "record lockstep: all seven SLH_RECORD_*_JQ readers are one copy, in the hook library, which the trunk audit sources (spec 0213)" $RP1_JQ_NAMES
 
 # --- the frozen readers, byte-identical to the PRE-RECORD blob --------------
-RP1_PRE="$ROOT/test/fixtures/pre-record-hooks"
+RP1_PRE="$SUITE_ROOT/test/fixtures/pre-record-hooks"
 if [[ ! -d "$RP1_PRE" ]]; then
-  ok "record frozen readers: SKIPPED, the pre-record hook blobs are not present in this tree (export copy)"
+  skip "record frozen readers: SKIPPED, the pre-record hook blobs are not present in this tree (export copy)"
 else
   RP1_FROZEN_BAD=""
   for RP1_AWKNAME in QA_PASS1_AWK TEMPLATE_FENCE_AWK LIVE_TEXT_AWK; do
     for RP1_PAIR in \
       "templates/git-hooks/setlist-hook-lib.sh:setlist-hook-lib.sh" \
-      "scripts/trunk-audit.sh:trunk-audit.sh"; do
+      "templates/git-hooks/setlist-hook-lib.sh:trunk-audit.sh"; do
       RP1_CUR="$ROOT/${RP1_PAIR%%:*}"; RP1_OLD="$RP1_PRE/${RP1_PAIR#*:}"
       RP1_CURL="$(grep -m1 -E "^[[:space:]]*(SLH_)?${RP1_AWKNAME}=" "$RP1_CUR" | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
       RP1_OLDL="$(grep -m1 -E "^[[:space:]]*(SLH_)?${RP1_AWKNAME}=" "$RP1_OLD" | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
@@ -57,9 +48,9 @@ else
     done
   done
   if [[ -z "$RP1_FROZEN_BAD" ]]; then
-    ok "record frozen readers: the three frozen awk programs are byte-identical to the pre-record generation in both carriers that remain (the absence path is RETAINED, proven against the pinned blob)"
+    ok "record frozen readers: the three frozen awk programs are byte-identical to the pre-record generation of both carriers, read in the one copy that remains, the library's, which the trunk audit sources since spec 0213 (the absence path is RETAINED, proven against the pinned blob)"
   else
-    bad "record frozen readers: the three frozen awk programs are byte-identical to the pre-record generation in both carriers that remain (the absence path is RETAINED, proven against the pinned blob)" \
+    bad "record frozen readers: the three frozen awk programs are byte-identical to the pre-record generation of both carriers, read in the one copy that remains, the library's, which the trunk audit sources since spec 0213 (the absence path is RETAINED, proven against the pinned blob)" \
         "drifted:$RP1_FROZEN_BAD; the frozen readers are never repaired and never removed"
   fi
 fi
@@ -71,7 +62,7 @@ rp1_fixture() {
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$d/.claude/status.json"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0001\n\nStatus: ACTIVE\n\n## Goal\n\nthing\n' > "$d/specs/0001-thing.md"
@@ -391,7 +382,7 @@ if shard_region rp1-absence-differential; then
 # DISCRIMINATION control proves the harness can see a difference at all, so a
 # green here is never green because nothing ran.
 if [[ ! -d "$RP1_PRE" ]]; then
-  ok "record differential: SKIPPED, the pre-record hook blobs are not present in this tree (export copy)"
+  skip "record differential: SKIPPED, the pre-record hook blobs are not present in this tree (export copy)"
 else
   RP1DD="$WORK/rp1-diff"; rm -rf "$RP1DD"; mkdir -p "$RP1DD"
   RP1_DIFF_N=0; RP1_DIFF_BAD=""
@@ -402,7 +393,7 @@ else
       git_init "$d"
       # NO .claude/status.json anywhere: this is the legacy instance, and the
       # claim under test is that it cannot tell the generations apart.
-      printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+      printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
       printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
       printf '# Spec 0001\n\nStatus: ACTIVE\n\n## Goal\n\nthing\n' > "$d/specs/0001-thing.md"
       if [[ "$RP1_GEN" == "pre" ]]; then
@@ -488,7 +479,7 @@ else
     d="$RP1DC-$RP1_GEN"
     rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
     git_init "$d"
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
     printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$d/.claude/status.json"
     printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
     if [[ "$RP1_GEN" == "pre" ]]; then
@@ -519,7 +510,7 @@ fi; shard_region_end
 # <<< SHARD-END rp1-absence-differential
 # --- the scaffold template and the upgrade's restraint -------------------------
 if [[ -f "$ROOT/templates/claude/status.json" ]]; then
-  RP1_TPL_VERDICT="$(jq -r "$(grep -m1 -E '^[[:space:]]*SLH_RECORD_CHECK_JQ=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^[[:space:]]*SLH_RECORD_CHECK_JQ='//" -e "s/'$//")" "$ROOT/templates/claude/status.json" 2>/dev/null || printf 'malformed')"
+  RP1_TPL_VERDICT="$(jq -r "$(rp1_sq_value "$ROOT/templates/git-hooks/setlist-hook-lib.sh" SLH_RECORD_CHECK_JQ)" "$ROOT/templates/claude/status.json" 2>/dev/null || printf 'malformed')"
   if [[ "$RP1_TPL_VERDICT" == "ok" ]]; then
     ok "record template: templates/claude/status.json parses against the shipped grammar (structured from birth means born valid)"
   else
@@ -536,14 +527,7 @@ fi
 if shard_region rp1-ownership; then
 # The lockstep for the Owns reader: TWO homes (the library asks the question
 # at the squash landing, the audit at the pushed history), byte-identical.
-RP1_OWNS_LIB="$(grep -m1 -E '^[[:space:]]*SLH_OWNS_AWK=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed 's/^[[:space:]]*//')"
-RP1_OWNS_TA="$(grep -m1 -E '^[[:space:]]*SLH_OWNS_AWK=' "$SCRIPTS/trunk-audit.sh" | sed 's/^[[:space:]]*//')"
-if [[ -n "$RP1_OWNS_LIB" && "$RP1_OWNS_LIB" == "$RP1_OWNS_TA" ]]; then
-  ok "owns lockstep: SLH_OWNS_AWK is byte-identical in the hook library and trunk-audit.sh"
-else
-  bad "owns lockstep: SLH_OWNS_AWK is byte-identical in the hook library and trunk-audit.sh" \
-      "the two homes of the ownership grammar drifted"
-fi
+one_copy_in_lib "owns lockstep: SLH_OWNS_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_OWNS_AWK
 
 # The honest DECLARING squash close: files declared, files carried, clean.
 RP1O1="$WORK/rp1-owns-honest"
@@ -836,6 +820,258 @@ fi
 fi; shard_region_end
 # <<< SHARD-END rp1-ownership
 
+# --- A NAME CARRYING A CONTROL CHARACTER IS REFUSED BY NAME (spec 0212, item 4; the external audit of 2.15.0, 6.4) ---
+# `grep -qxF` reads a pattern holding a newline as two patterns, so an undeclared
+# src/declared.js<LF>x matched the declared line src/declared.js at the audit's linear-arm
+# ownership site; the library's site missed the file through git's quoting instead. Both
+# layers now refuse such a name before any comparison (SLH-PATH-CONTROL-CHAR), the library at
+# every commit (Q4 as ruled). The ownership arm reads the record path only (LIN_STRUCTURED), so
+# the page instance's case reads the same commit and asserts what it decides (DE15).
+# >>> SHARD-BEGIN path-control-0212 cost=3
+if shard_region path-control-0212; then
+pc_close() { # pc_close <dir> <owns-line> <file>... : a declaring squash-shaped close carrying the files, committed past the hooks
+  local d="$1" owns="$2" f; shift 2
+  printf '# Spec 0001\n\nStatus: CLOSED\nOwns: %s\n\n## Closing report\n\nArchitecture diagram: no impact\n\n```qa-pass-1\na: PASS\n```\n' "$owns" > "$d/specs/0001-thing.md"
+  for f in "$@"; do printf 'work\n' > "$d/$f"; done
+  printf '{"setlist_status":1,"specs":{"0001":{"status":"closed","qa_pass_1":"ok","diagram":"no-impact"}},"chores":{}}\n' > "$d/.claude/status.json"
+  sed -e 's/| ACTIVE |/| CLOSED |/' "$d/specs/STATUS.md" > "$d/specs/STATUS.md.new" && mv "$d/specs/STATUS.md.new" "$d/specs/STATUS.md"
+  git -C "$d" add -A >/dev/null 2>&1
+}
+PC_NL="$(printf 'src/declared.js\nx')"
+# Under MSYS or Cygwin, a, b and c read git for Windows' refusal of the name instead (the x64
+# reading on 8bcc7ec0: the index refuses a control character 0x01 to 0x1F, and MSYS maps one on disk
+# to a private-use character, so the audit read src/declared.js plus three bytes and no hook a name).
+# DEL (0x7F) is the exception: the x64 reading on 40694e8c (the PC, 2026-11-05T23:13Z) read git for
+# Windows take it at rc 0 and the byte reach git on disk, so the del arms of a and c run the shared
+# expectation there (spec 0220, fix round 10).
+case "${OSTYPE:-}" in msys*|cygwin*) PC_WIN=1 ;; *) PC_WIN=0 ;; esac
+# a: the audit, the grep -qxF reproduction
+if [[ "$PC_WIN" == 1 ]]; then platform_name_case "0212 control a" "$PC_NL"; else
+PC="$WORK/pc-audit"; rp1_fixture "$PC"; pc_close "$PC" src/declared.js src/declared.js "$PC_NL"
+git -C "$PC" -c core.hooksPath=/dev/null commit -qm "declaring close carrying a newline name" >/dev/null 2>&1
+run_script bash "$SCRIPTS/trunk-audit.sh" "$PC"
+expect_script "0212 control a: an undeclared role name carrying a newline is refused at the audit's ownership site, before the line-by-line match" 1 "[SLH-PATH-CONTROL-CHAR]"
+fi
+# a, once per class (spec 0220, fix round 8, the fifth leg's F2): the audit's arm is its own text
+# (trunk-audit.sh, `*["$SLH_CTRL_CHARS"]*` in lin_per_file), and with a newline the only name it
+# met, an audit narrowed to refuse a newline alone passed the whole suite. These cases run one name
+# per class; every byte of the set, 0x01 to 0x1F and 0x7F, is read at both sites by i and j below
+# (spec 0220, fix round 11).
+for PC_CH in tab cr soh esc del; do
+  case "$PC_CH" in
+    tab) PC_A="$(printf 'src/declared.js\tx')" ;; cr) PC_A="$(printf 'src/declared.js\rx')" ;;
+    soh) PC_A="$(printf 'src/declared.js\001x')" ;; esc) PC_A="$(printf 'src/declared.js\033x')" ;; del) PC_A="$(printf 'src/declared.js\177x')" ;;
+  esac
+  if [[ "$PC_WIN" == 1 && "$PC_CH" != del ]]; then platform_name_case "0212 control a ($PC_CH)" "$PC_A"; continue; fi
+  PCA="$WORK/pc-audit-$PC_CH"; rp1_fixture "$PCA"; pc_close "$PCA" src/declared.js src/declared.js "$PC_A"
+  git -C "$PCA" -c core.hooksPath=/dev/null commit -qm "declaring close carrying a name with a $PC_CH" >/dev/null 2>&1
+  run_script bash "$SCRIPTS/trunk-audit.sh" "$PCA"
+  expect_script "0212 control a ($PC_CH): an undeclared role name carrying a $PC_CH is refused at the audit's ownership site, before the line-by-line match" 1 "[SLH-PATH-CONTROL-CHAR]"
+done
+# b: the library, the same close staged with the hooks armed
+if [[ "$PC_WIN" == 1 ]]; then platform_name_case "0212 control b" "$PC_NL"; else
+PCB="$WORK/pc-lib"; rp1_fixture "$PCB"; pc_close "$PCB" src/declared.js src/declared.js "$PC_NL"
+PCB_OUT="$(git -C "$PCB" commit -qm "declaring close carrying a newline name" 2>&1)"; PCB_RC=$?
+if [[ "$PCB_RC" -ne 0 ]] && grep -qF '[SLH-PATH-CONTROL-CHAR]' <<< "$PCB_OUT"; then
+  ok "0212 control b: the same close is refused at commit by name, before the ownership loop compares anything"
+else
+  bad "0212 control b: the same close is refused at commit by name, before the ownership loop compares anything" "rc=$PCB_RC: $(grep -E 'SLH-' <<< "$PCB_OUT" | head -2 | tr '\n' ' ' | cut -c1-260)"
+fi
+fi
+# c: a tab and a carriage return in an ordinary commit's names (the library asks every commit), and
+# 0x01, ESC and DEL (spec 0220, fix round 6, the third leg's F5): with only TAB, CR and LF in the
+# corpus, a library refusing those three alone passed the whole suite.
+for PC_CH in tab cr soh esc del; do
+  case "$PC_CH" in
+    tab) PC_F="$(printf 'notes\tx.md')" ;; cr) PC_F="$(printf 'notes\rx.md')" ;;
+    soh) PC_F="$(printf 'notes\001x.md')" ;; esc) PC_F="$(printf 'notes\033x.md')" ;; del) PC_F="$(printf 'notes\177x.md')" ;;
+  esac
+  if [[ "$PC_WIN" == 1 && "$PC_CH" != del ]]; then platform_name_case "0212 control c ($PC_CH)" "$PC_F"; continue; fi
+  PCC="$WORK/pc-$PC_CH"; rp1_fixture "$PCC"
+  printf 'x\n' > "$PCC/$PC_F"; git -C "$PCC" add -A >/dev/null 2>&1
+  PCC_OUT="$(git -C "$PCC" commit -qm "a name with a $PC_CH" 2>&1)"; PCC_RC=$?
+  if [[ "$PCC_RC" -ne 0 ]] && grep -qF '[SLH-PATH-CONTROL-CHAR]' <<< "$PCC_OUT"; then
+    ok "0212 control c ($PC_CH): an ordinary commit staging a name with a $PC_CH is refused by name"
+  else
+    bad "0212 control c ($PC_CH): an ordinary commit staging a name with a $PC_CH is refused by name" "rc=$PCC_RC: $(head -2 <<< "$PCC_OUT" | tr '\n' ' ' | cut -c1-260)"
+  fi
+done
+# h: A NAME GIT WOULD READ AS PATHSPEC MAGIC (spec 0220, fix round 6, the third leg's F6). A staged
+# binary named ":(bad)x.bin" reached `git ls-files -- <name>` as magic, git exited 128, and every
+# commit was refused as SLH-AUDIT-GIT-FAILED. The names the library reads from the index and the
+# tree go to git as literal pathspecs now. Windows refuses ":" in a name, so there it is the platform's.
+PC_MAGIC=':(bad)x.bin'
+if [[ "$PC_WIN" == 1 ]]; then platform_name_case "0220 control h" "$PC_MAGIC"; else
+PCH="$WORK/pc-magic"; rp1_fixture "$PCH"
+printf 'a\000b' > "$PCH/$PC_MAGIC"; git -C "$PCH" add -A >/dev/null 2>&1
+PCH_OUT="$(git -C "$PCH" commit -qm "a binary named as pathspec magic" 2>&1)"; PCH_RC=$?
+if [[ "$PCH_RC" -eq 0 ]] && ! grep -qF 'SLH-AUDIT-GIT-FAILED' <<< "$PCH_OUT" && git -C "$PCH" ls-files --error-unmatch -- ":(literal)$PC_MAGIC" >/dev/null 2>&1; then
+  ok "0220 control h: a binary whose name is pathspec magic commits; the library reads index names literally"
+else
+  bad "0220 control h: a binary whose name is pathspec magic commits; the library reads index names literally" "rc=$PCH_RC: $(head -2 <<< "$PCH_OUT" | tr '\n' ' ' | cut -c1-260)"
+fi
+fi
+# d: the controls, a declared non-ASCII name and an ordinary name with a space, clean at both layers
+PCD="$WORK/pc-ok"; rp1_fixture "$PCD"; PC_UTF="$(printf 'src/caf\303\251.js')"; pc_close "$PCD" "$PC_UTF" "$PC_UTF"
+PCD_OUT="$(git -C "$PCD" commit -qm "declaring close, a non-ASCII name" 2>&1)"; PCD_RC=$?
+printf 'x\n' > "$PCD/a b.md"; git -C "$PCD" add -A >/dev/null 2>&1
+PCD_OUT2="$(git -C "$PCD" commit -qm "a name with a space" 2>&1)"; PCD_RC2=$?
+run_script bash "$SCRIPTS/trunk-audit.sh" "$PCD"
+if [[ "$PCD_RC" -eq 0 && "$PCD_RC2" -eq 0 && "$SCRIPT_RC" -eq 0 ]] && ! grep -q 'CONTROL-CHAR' <<< "$PCD_OUT$PCD_OUT2$SCRIPT_OUT"; then
+  ok "0212 control d: a declared non-ASCII name and a name with a space commit and audit clean"
+else
+  bad "0212 control d: a declared non-ASCII name and a name with a space commit and audit clean" "rc=$PCD_RC/$PCD_RC2/$SCRIPT_RC: $(grep -E 'SLH-|violations' <<< "$PCD_OUT$PCD_OUT2$SCRIPT_OUT" | head -3 | tr '\n' ' ' | cut -c1-260)"
+fi
+# f: a DELETION of a control-character name commits (spec 0220, fix round 3, the leg's F9): it is
+# compared with nothing, and a 2.15.0 instance holding such a name clears it with git rm. The deleted
+# name never enters the list the callers read. A rename of such a name commits as before; an add
+# and a modify still refuse. g: the refusal names each offending file as one entry (the leg's F8).
+PC_T1="$(printf 'notes\tdel.md')"; PC_T2="$(printf 'notes\tren.md')"; PC_T3="$(printf 'notes\tmod.md')"
+if [[ "$PC_WIN" == 1 ]]; then platform_name_case "0220 control f" "$PC_T1"; else
+PCF="$WORK/pc-del"; rp1_fixture "$PCF"
+printf 'a\n' > "$PCF/$PC_T1"; printf 'b\n' > "$PCF/$PC_T2"; printf 'c\n' > "$PCF/$PC_T3"
+git -C "$PCF" add -A >/dev/null 2>&1; git -C "$PCF" -c core.hooksPath=/dev/null commit -qm "three names with a tab, past the hooks" >/dev/null 2>&1
+git -C "$PCF" rm -q -- "$PC_T1" >/dev/null 2>&1
+PCF_LIST="$( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; SLH_REFUSED=0; slh_staged_files "$PCF" )"; PCF_LRC=$?
+PCF_OUT="$(git -C "$PCF" commit -qm "remove a name with a tab" 2>&1)"; PCF_RC=$?
+if [[ "$PCF_RC" -eq 0 && "$PCF_LRC" -eq 0 && "$PCF_LIST" != *del.md* ]] && ! git -C "$PCF" ls-files --error-unmatch -- "$PC_T1" >/dev/null 2>&1; then
+  ok "0220 control f1: a commit that deletes a control-character name commits, and the deleted name is not in the staged list"
+else
+  bad "0220 control f1: a commit that deletes a control-character name commits, and the deleted name is not in the staged list" "rc=$PCF_RC list-rc=$PCF_LRC list=[$(printf '%s' "$PCF_LIST" | tr '\n\t' '|?')]: $(head -2 <<< "$PCF_OUT" | tr '\n' ' ' | cut -c1-260)"
+fi
+git -C "$PCF" reset -q --hard >/dev/null 2>&1 # f1 refused leaves its deletion staged; f2 reads its own commit
+git -C "$PCF" mv -- "$PC_T2" notes-ren.md >/dev/null 2>&1
+PCF_OUT="$(git -C "$PCF" commit -qm "rename a name with a tab" 2>&1)"; PCF_RC=$?
+if [[ "$PCF_RC" -eq 0 ]]; then ok "0220 control f2: a rename of a control-character name to a clean one commits"
+else bad "0220 control f2: a rename of a control-character name to a clean one commits" "rc=$PCF_RC: $(head -2 <<< "$PCF_OUT" | tr '\n' ' ' | cut -c1-260)"; fi
+printf 'changed\n' >> "$PCF/$PC_T3"; git -C "$PCF" add -A >/dev/null 2>&1
+PCF_OUT="$(git -C "$PCF" commit -qm "modify a name with a tab" 2>&1)"; PCF_RC=$?
+if [[ "$PCF_RC" -ne 0 ]] && grep -qF '[SLH-PATH-CONTROL-CHAR]' <<< "$PCF_OUT"; then ok "0220 control f3: a modify of a control-character name still refuses by name"
+else bad "0220 control f3: a modify of a control-character name still refuses by name" "rc=$PCF_RC: $(head -2 <<< "$PCF_OUT" | tr '\n' ' ' | cut -c1-260)"; fi
+git -C "$PCF" reset -q >/dev/null 2>&1
+fi
+# f4: an ADDITION beside an unrelated deletion (spec 0220, fix round 8, the fifth leg's F3). The
+# exemption is the deleted name's own: with f1 to f3 each deleting, renaming or modifying alone, a
+# library exempting every control-character name whenever the commit deleted any file passed the
+# whole suite. f4a deletes a clean file, f4b a different control-character name; each still refuses,
+# naming only the added name.
+PC_N4="$(printf 'notes\tnew.md')"; PC_O4="$(printf 'notes\told.md')"
+if [[ "$PC_WIN" == 1 ]]; then platform_name_case "0220 control f4" "$PC_N4"; else
+for PC_V4 in a b; do
+  PCF4="$WORK/pc-del-add-$PC_V4"; rp1_fixture "$PCF4"
+  if [[ "$PC_V4" == a ]]; then PC_D4=keep.md; else PC_D4="$PC_O4"; fi
+  printf 'k\n' > "$PCF4/$PC_D4"; git -C "$PCF4" add -A >/dev/null 2>&1
+  git -C "$PCF4" -c core.hooksPath=/dev/null commit -qm "the file f4$PC_V4 deletes, past the hooks" >/dev/null 2>&1
+  git -C "$PCF4" rm -q -- "$PC_D4" >/dev/null 2>&1
+  printf 'n\n' > "$PCF4/$PC_N4"; git -C "$PCF4" add -A >/dev/null 2>&1
+  PCF4_OUT="$(git -C "$PCF4" commit -qm "delete one file, add a name with a tab" 2>&1)"; PCF4_RC=$?
+  PCF4_NAMES="$(grep -F '[SLH-PATH-CONTROL-CHAR]' <<< "$PCF4_OUT" | sed -n 's/.*or 0x7F): \(.*\)\. A line-by-line reader.*/\1/p')"
+  if [[ "$PCF4_RC" -ne 0 ]] && grep -qF '"notes?new.md"' <<< "$PCF4_NAMES" && ! grep -qF 'old.md' <<< "$PCF4_NAMES" && ! grep -qF 'keep.md' <<< "$PCF4_NAMES"; then
+    ok "0220 control f4$PC_V4: a control-character name added beside the deletion of $( [[ "$PC_V4" == a ]] && echo 'a clean file' || echo 'another such name') refuses, naming only the added name"
+  else
+    bad "0220 control f4$PC_V4: a control-character name added beside the deletion of $( [[ "$PC_V4" == a ]] && echo 'a clean file' || echo 'another such name') refuses, naming only the added name" "rc=$PCF4_RC names=[$PCF4_NAMES]: $(head -2 <<< "$PCF4_OUT" | tr '\n' ' ' | cut -c1-260)"
+  fi
+done
+fi
+PC_G1="$(printf 'a\tb.txt')"; PC_G2="$(printf 'c\nd.txt')"; PC_G3="$(printf 'e\nf.txt')"
+if [[ "$PC_WIN" == 1 ]]; then platform_name_case "0220 control g" "$PC_G2"; else
+PCG="$WORK/pc-list"; rp1_fixture "$PCG"
+printf 1 > "$PCG/$PC_G1"; printf 2 > "$PCG/$PC_G2"; printf 3 > "$PCG/$PC_G3"; printf 4 > "$PCG/ok.txt"
+git -C "$PCG" add -A >/dev/null 2>&1
+PCG_OUT="$(git -C "$PCG" commit -qm "three names with control characters" 2>&1)"; PCG_RC=$?
+PCG_NAMES="$(grep -F '[SLH-PATH-CONTROL-CHAR]' <<< "$PCG_OUT" | sed -n 's/.*or 0x7F): \(.*\)\. A line-by-line reader.*/\1/p')"
+if [[ "$PCG_RC" -ne 0 ]] && grep -qF '"a?b.txt"' <<< "$PCG_NAMES" && grep -qF '"c?d.txt"' <<< "$PCG_NAMES" && grep -qF '"e?f.txt"' <<< "$PCG_NAMES" \
+   && [[ "$(grep -o '"[^"]*"' <<< "$PCG_NAMES" | grep -c .)" -eq 3 ]] && ! grep -qF 'ok.txt' <<< "$PCG_NAMES"; then
+  ok "0220 control g: the refusal names each of three control-character names as one entry, and not the clean one"
+else
+  bad "0220 control g: the refusal names each of three control-character names as one entry, and not the clean one" "rc=$PCG_RC: [$PCG_NAMES] $(head -2 <<< "$PCG_OUT" | tr '\n' ' ' | cut -c1-200)"
+fi
+fi
+# i and j: EVERY REFUSED BYTE, ONE COMMIT PER SITE (spec 0220, fix round 11, the seventh leg's F3). The
+# axes above read six bytes of the 32 the set holds, and a library dropping 0x1F from SLH_CTRL_OCTAL
+# passed the whole suite. The axis is LITERAL octal here, 0x01 to 0x1F and 0x7F, never read from
+# SLH_CTRL_OCTAL: an axis read from the set it guards drops with the byte a mutant drops. Each name
+# carries its byte's hex (c01, ..., c1f, c7f), so every entry is told apart. The must-pass neighbours
+# are 0x20 and a two-byte UTF-8 character (0xC3 0xA9); a lone 0x80 cannot be created on APFS, which
+# refuses a name that is not valid UTF-8. They sort first (a20, ac3a9), so a neighbour refused would
+# displace the list's first entry. Under MSYS or Cygwin the bytes git for Windows refuses in the index
+# skip by the guard above, once for the set, and DEL is kept (round 10's reading).
+PC_AXIS_OCT="001 002 003 004 005 006 007 010 011 012 013 014 015 016 017 020 021 022 023 024 025 026 027 030 031 032 033 034 035 036 037 177"
+PC_NB1="$(printf 'a20 x')"; PC_NB2="$(printf 'ac3a9\303\251x')"
+if [[ "$PC_WIN" == 1 ]]; then
+  platform_name_case "0220 control i/j (0x01 to 0x1F)" "$(printf 'c1f\037x.md')"
+  PC_AXIS_RUN="177"
+else
+  PC_AXIS_RUN="$PC_AXIS_OCT"
+fi
+PC_AX_N=0; PC_AX_WANT=""
+for PC_O in $PC_AXIS_RUN; do
+  PC_AX_N=$((PC_AX_N + 1))
+  # shellcheck disable=SC2059  # the format IS the byte, by its literal octal
+  PC_AX_WANT="$PC_AX_WANT$(printf 'c%02x' "$((8#$PC_O))")"$'\n'
+done
+# i: the commit layer, the library at pre-commit; slh_bound names shows 20 entries and counts the rest
+PCI="$WORK/pc-axis-lib"; rp1_fixture "$PCI"
+for PC_O in $PC_AXIS_RUN; do
+  # shellcheck disable=SC2059
+  printf 'x\n' > "$PCI/$(printf "c%02x\\$PC_O.md" "$((8#$PC_O))")"
+done
+printf 'x\n' > "$PCI/$PC_NB1.md"; printf 'x\n' > "$PCI/$PC_NB2.md"
+git -C "$PCI" add -A >/dev/null 2>&1
+PCI_STAGED="$(git -C "$PCI" diff --cached --name-only -z | tr -cd '\000' | wc -c | tr -d ' ')"
+PCI_OUT="$(git -C "$PCI" commit -qm "every refused byte in a name, and two neighbours" 2>&1)"; PCI_RC=$?
+PCI_NAMES="$(grep -F '[SLH-PATH-CONTROL-CHAR]' <<< "$PCI_OUT" | sed -n 's/.*or 0x7F): \(.*\)\. A line-by-line reader.*/\1/p')"
+PCI_GOT="$(grep -o '"c[0-9a-f][0-9a-f]?\.md"' <<< "$PCI_NAMES" | cut -c2-4)"
+PCI_SHOWN=$(( PC_AX_N > 20 ? 20 : PC_AX_N ))
+PCI_WANT="$(head -n "$PCI_SHOWN" <<< "$PC_AX_WANT")"
+PCI_MORE=""; [[ "$PC_AX_N" -le 20 ]] || PCI_MORE=" and $((PC_AX_N - 20)) more"
+if [[ "$PCI_RC" -ne 0 && "$PCI_STAGED" -eq $((PC_AX_N + 2)) && "$PCI_GOT" == "$PCI_WANT" ]] \
+   && [[ "$(grep -o '"[^"]*"' <<< "$PCI_NAMES" | grep -c .)" -eq "$PCI_SHOWN" ]] \
+   && { [[ -z "$PCI_MORE" ]] || grep -qF -- "$PCI_MORE" <<< "$PCI_NAMES"; } \
+   && ! grep -qE '"a20|"ac3a9' <<< "$PCI_NAMES"; then
+  ok "0220 control i: one commit staging a name for each of the $PC_AX_N refused bytes is refused, every name counted as one entry and neither neighbour (0x20, U+00E9) named"
+else
+  bad "0220 control i: one commit staging a name for each of the $PC_AX_N refused bytes is refused, every name counted as one entry and neither neighbour (0x20, U+00E9) named" "rc=$PCI_RC staged=$PCI_STAGED shown=[$(tr '\n' ' ' <<< "$PCI_GOT")] names=[$(cut -c1-300 <<< "$PCI_NAMES")]"
+fi
+# j: the audit's declaring-close arm, one VIOLATION line per name, none for the neighbours
+PCJ="$WORK/pc-axis-audit"; rp1_fixture "$PCJ"
+PCJ_FILES=()
+for PC_O in $PC_AXIS_RUN; do
+  # shellcheck disable=SC2059
+  PCJ_FILES+=("src/$(printf "c%02x\\$PC_O.js" "$((8#$PC_O))")")
+done
+pc_close "$PCJ" src/declared.js src/declared.js "${PCJ_FILES[@]}" "src/$PC_NB1.js" "src/$PC_NB2.js"
+git -C "$PCJ" -c core.hooksPath=/dev/null commit -qm "declaring close carrying every refused byte in a name" >/dev/null 2>&1
+run_script bash "$SCRIPTS/trunk-audit.sh" "$PCJ"
+PCJ_LINES="$(grep -F '[SLH-PATH-CONTROL-CHAR]' <<< "$SCRIPT_OUT")"
+PCJ_GOT="$(grep -o '"src/c[0-9a-f][0-9a-f]?\.js"' <<< "$PCJ_LINES" | cut -c6-8 | LC_ALL=C sort)"
+if [[ "$SCRIPT_RC" -eq 1 && "$(grep -c . <<< "$PCJ_LINES")" -eq "$PC_AX_N" && "$PCJ_GOT" == "$(printf '%s' "$PC_AX_WANT" | LC_ALL=C sort)" ]] \
+   && ! grep -qE '"src/a20|"src/ac3a9' <<< "$PCJ_LINES"; then
+  ok "0220 control j: the audit's declaring-close arm refuses each of the $PC_AX_N refused bytes in a name on its own VIOLATION line, and neither neighbour as a control character"
+else
+  bad "0220 control j: the audit's declaring-close arm refuses each of the $PC_AX_N refused bytes in a name on its own VIOLATION line, and neither neighbour as a control character" "rc=$SCRIPT_RC lines=$(grep -c . <<< "$PCJ_LINES") got=[$(tr '\n' ' ' <<< "$PCJ_GOT")]: $(grep -E 'SLH-' <<< "$SCRIPT_OUT" | head -2 | tr '\n' ' ' | cut -c1-240)"
+fi
+# e: the page instance (no record). The ownership arm is the record path's (LIN_STRUCTURED); a
+# page close is judged by its row flip and compares no file with a declaration, so a newline
+# name cannot be mismatched there. Asserted as a decision: the page path decides the newline
+# name exactly as it decides an ordinary undeclared name.
+for PC_E in nl plain; do
+  PCE="$WORK/pc-page-$PC_E"; rp1_fixture "$PCE"; git -C "$PCE" rm -q --cached .claude/status.json >/dev/null 2>&1; rm -f "$PCE/.claude/status.json"
+  git -C "$PCE" -c core.hooksPath=/dev/null commit -qm "page instance" >/dev/null 2>&1
+  if [[ "$PC_E" == nl ]]; then pc_close "$PCE" src/declared.js src/declared.js "$PC_NL"; else pc_close "$PCE" src/declared.js src/declared.js src/other.js; fi
+  rm -f "$PCE/.claude/status.json"; git -C "$PCE" add -A >/dev/null 2>&1
+  git -C "$PCE" -c core.hooksPath=/dev/null commit -qm "page close" >/dev/null 2>&1
+  bash "$SCRIPTS/trunk-audit.sh" "$PCE" > "$PCE.out" 2>&1; printf '%s' "$?" > "$PCE.rc"
+done
+if [[ "$(cat "$WORK/pc-page-nl.rc")" == "$(cat "$WORK/pc-page-plain.rc")" ]] \
+   && [[ "$(grep -c VIOLATION "$WORK/pc-page-nl.out")" == "$(grep -c VIOLATION "$WORK/pc-page-plain.out")" ]]; then
+  ok "0212 control e (page): the page path decides a newline name as it decides an ordinary undeclared name (it compares no file with a declaration)"
+else
+  bad "0212 control e (page): the page path decides a newline name as it decides an ordinary undeclared name (it compares no file with a declaration)" "nl rc=$(cat "$WORK/pc-page-nl.rc") plain rc=$(cat "$WORK/pc-page-plain.rc")"
+fi
+fi; shard_region_end
+# <<< SHARD-END path-control-0212
+
 # --- THE DRIVER KEY (spec 0207, item 1) ----------------------------------------
 # The record's spec entry admits one optional key more, "driver", a non-empty
 # string the checkpoint writes at the opening flip beside the header's Driver:
@@ -847,8 +1083,9 @@ fi; shard_region_end
 # >>> SHARD-BEGIN driver-key-0207 cost=2
 if shard_region driver-key-0207; then
 DK_BAD=""
-for DK_F in "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$SCRIPTS/trunk-audit.sh"; do
-  DK_JQ="$(grep -m1 -E '^[[:space:]]*SLH_RECORD_CHECK_JQ=' "$DK_F" | sed -e "s/^[[:space:]]*SLH_RECORD_CHECK_JQ='//" -e "s/'$//")"
+# One carrier since spec 0213: the trunk audit sources the library's shape check.
+for DK_F in "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; do
+  DK_JQ="$(rp1_sq_value "$DK_F" SLH_RECORD_CHECK_JQ)"
   while IFS='	' read -r DK_WANT DK_JSON; do
     [[ -n "$DK_WANT" ]] || continue
     DK_GOT="$(printf '%s' "$DK_JSON" | jq -r "$DK_JQ" 2>/dev/null || printf 'malformed')"
@@ -864,9 +1101,9 @@ malformed	{"setlist_status":1,"specs":{"0001":{"status":"active","drivers":"a@ex
 DKCORPUS
 done
 if [[ -z "$DK_BAD" ]]; then
-  ok "0207 driver a: the shape check admits an optional non-empty string driver and refuses any other value or spelling, in both carriers"
+  ok "0207 driver a: the shape check admits an optional non-empty string driver and refuses any other value or spelling, in the one carrier both layers read (the library, sourced by the trunk audit since spec 0213)"
 else
-  bad "0207 driver a: the shape check admits an optional non-empty string driver and refuses any other value or spelling, in both carriers" "got:$DK_BAD"
+  bad "0207 driver a: the shape check admits an optional non-empty string driver and refuses any other value or spelling, in the one carrier both layers read (the library, sourced by the trunk audit since spec 0213)" "got:$DK_BAD"
 fi
 
 DKG="$WORK/dk-commit"
@@ -887,7 +1124,7 @@ fi
 # unmerged pre-upgrade branch still runs, refuse the same record by name.
 DK_GEN=a45db706
 if ! git -C "$ROOT" cat-file -e "$DK_GEN:templates/git-hooks/setlist-hook-lib.sh" 2>/dev/null; then
-  ok "0207 driver c: SKIPPED, the 2.14.0 generation ($DK_GEN) is not in this checkout's history (a shallow or exported copy)"
+  skip "0207 driver c: SKIPPED, the 2.14.0 generation ($DK_GEN) is not in this checkout's history (a shallow or exported copy)"
 else
   DKO="$WORK/dk-gen214"
   rp1_fixture "$DKO"

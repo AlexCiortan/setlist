@@ -13,7 +13,7 @@
   "plugins": [
     {
       "name": "setlist",
-      "source": "./",
+      "source": "./plugin",
       "description": "Spec-driven development as installable Claude Code commands, skills, and stamped instance enforcement",
       "category": "workflows",
       "tags": ["spec-driven", "workflow", "discipline", "planning", "gates", "hooks"]

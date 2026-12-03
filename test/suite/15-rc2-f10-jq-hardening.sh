@@ -52,7 +52,7 @@ rc2_mk() { # rc2_mk <name> [root-secret] -> an armed instance with a bare remote
   rm -rf "$d" "$WORK/rc2-$1.git"
   mkdir -p "$d/.claude/hooks" "$d/.githooks" "$d/src" "$d/specs" "$d/docs"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Spec | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | thing | ACTIVE | |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0001 - thing\n\nStatus: ACTIVE\n\n## Goal\n\nx\n' > "$d/specs/0001-thing.md"
   [ -n "${2:-}" ] && printf '%s\n' "$2" > "$d/docs/root.txt"
@@ -225,7 +225,7 @@ rc2_mk_root() { # rc2_mk_root <name> <root-content> -> the rules adopted in the 
   git -C "$d" init -q; git -C "$d" symbolic-ref HEAD refs/heads/main
   git -C "$d" config user.email "tests@example.invalid"; git -C "$d" config user.name "Setlist Tests"
   git -C "$d" config commit.gpgsign false
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Spec | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   printf '%s\n' "$2" > "$d/docs/root.txt"
   cp "$ROOT/templates/git-hooks/pre-push" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" \
@@ -299,7 +299,7 @@ F10="$WORK/f10-completion"; rm -rf "$F10"
 mkdir -p "$F10/.claude/hooks" "$F10/.githooks" "$F10/src" "$F10/specs"
 git_init "$F10"
 git -C "$F10" config merge.ff false
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$F10/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$F10/.claude/sdd.json"
 printf '# Inventory\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n\n## Archive\n\n' > "$F10/specs/STATUS.md"
 printf 'x\n' > "$F10/src/a.txt"
 cp "$ROOT/templates/git-hooks/pre-push" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" \
@@ -349,7 +349,7 @@ f10_fixture() { # f10_fixture <dir> <record|page>
   rm -rf "$d"; mkdir -p "$d/.claude/hooks" "$d/.githooks" "$d/src" "$d/specs"
   git_init "$d"
   git -C "$d" config merge.ff false
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf '# Inventory\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n\n## Archive\n\n' > "$d/specs/STATUS.md"
   printf 'x\n' > "$d/src/a.txt"
   [[ "$shape" == "record" ]] && printf '{"setlist_status":1,"specs":{},"chores":{}}\n' > "$d/.claude/status.json"
@@ -713,7 +713,7 @@ jc_mk() { # jc_mk <name> -> an armed instance with a bare remote and a chore bra
   rm -rf "$d" "$WORK/jc-$1.git"
   mkdir -p "$d/.claude/hooks" "$d/.githooks" "$d/src" "$d/specs" "$d/docs"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Spec | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | thing | ACTIVE | |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0001 - thing\n\nStatus: ACTIVE\n\n## Goal\n\nx\n' > "$d/specs/0001-thing.md"
   printf 'base\n' > "$d/docs/base.txt"

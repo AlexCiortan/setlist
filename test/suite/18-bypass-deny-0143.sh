@@ -131,7 +131,7 @@ bds_allow m 'git log --grep=--no-verify'
 
 # --- the 2.8.0 leg's confirmed false denials, FIXED by the owner's ruling of 2026-09-16 ---
 # Spec 0147, fix round 1. The parser freeze of 2026-08-04 was lifted for these rows only
-# (F5, F6, F11, F12, F14 of dogfood/2026-09-16-plugin-2.8.0-hostile-leg.md), each measured
+# (F5, F6, F11, F12, F14 of the 2.8.0 hostile leg's private report), each measured
 # denying on the published v2.7.0 commit gate as well, so none was a 2.8.0 regression.
 # Written red-first against the pre-fix lexer. Every change is scoped so that what it does
 # not cover keeps today's deny, and the guards below the allows pin that direction.
@@ -512,11 +512,25 @@ else
 fi
 # --- the wiring (spec 0143 criteria 9 and 10) ----------------------------------
 BDS_TMPL="$(grep -v '^{{IF:' "$ROOT/templates/claude/settings.json.tmpl")"
-BDS_BASH="$(printf '%s' "$BDS_TMPL" | jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(" ")' 2>/dev/null)"
+BDS_BASH="$(printf '%s' "$BDS_TMPL" | jq -r '[.hooks.PreToolUse[] | select((.matcher | split("|") | index("Bash")) != null) | .hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(" ")' 2>/dev/null)"
 if [[ "$BDS_BASH" == "bypass-deny=300" ]]; then
   ok "successor wiring: the template runs bypass-deny.sh as its ONE Bash entry, timeout 300"
 else
   bad "successor wiring: the template runs bypass-deny.sh as its ONE Bash entry, timeout 300" "Bash entries: [$BDS_BASH]"
+fi
+# THE SESSIONSTART ENTRY, PINNED (spec 0212, item 7; the 2.15.0 ninth leg's F2, carried as test debt
+# since 0210's round 10). The Bash entry above was pinned and the SessionStart entry was not, so a
+# matcher added to it (the leg's payload: "matcher": "compact", which fires the re-grounding hook on
+# compaction alone) changed when the hook runs and no case saw it. One entry, no matcher (every
+# source), one command, the re-grounding hook at its timeout. Red by mutant: the payload applied to a
+# copy of the template reads differently.
+bds_ss() { printf '%s' "$1" | jq -r '[.hooks.SessionStart[] | (.matcher // "<every source>") + ":" + ([.hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(","))] | join(" ")' 2>/dev/null; }
+BDS_SS="$(bds_ss "$BDS_TMPL")"
+BDS_SS_MUT="$(bds_ss "$(printf '%s' "$BDS_TMPL" | jq '.hooks.SessionStart[0].matcher = "compact"' 2>/dev/null)")"
+if [[ "$BDS_SS" == "<every source>:regrounding-hook=60" && -n "$BDS_SS_MUT" && "$BDS_SS_MUT" != "$BDS_SS" ]]; then
+  ok "successor wiring: the template runs regrounding-hook.sh as its ONE SessionStart entry, on every source, timeout 60 (a matcher added reads differently)"
+else
+  bad "successor wiring: the template runs regrounding-hook.sh as its ONE SessionStart entry, on every source, timeout 60 (a matcher added reads differently)" "SessionStart entries: [$BDS_SS], the mutant: [$BDS_SS_MUT]"
 fi
 if grep -q '^| `hooks/bypass-deny.sh` | `.claude/hooks/bypass-deny.sh` | always, byte-verbatim' "$ROOT/templates/STAMP-TREE.md" \
    && grep -qE '^add hooks/bypass-deny\.sh +\.claude/hooks/bypass-deny\.sh$' "$ROOT/scripts/stamp.sh"; then
@@ -524,11 +538,13 @@ if grep -q '^| `hooks/bypass-deny.sh` | `.claude/hooks/bypass-deny.sh` | always,
 else
   bad "successor wiring: STAMP-TREE.md carries the row and scripts/stamp.sh the add line that executes it" "the mapping and the stamp disagree, or one is missing"
 fi
-if grep -qE '^STAMPED_HOOKS=".* bypass-deny( |")' "$SCRIPTS/refresh-instance.sh" \
-   && grep -qE '^[[:space:]]+bypass-deny\)[[:space:]]+ev=PreToolUse;[[:space:]]+tool=Bash' "$SCRIPTS/refresh-instance.sh"; then
-  ok "successor wiring: the refresh enumerates the hook and requires it on PreToolUse reaching Bash"
+# Since spec 0227 (E1) the event and the tools are the template's, read through the delivery library.
+SW_BD="$(bash -c '. "$1/scripts/setlist-delivery-lib.sh" && setlist_settings_wants "$1" bypass-deny' sw "$ROOT" 2>/dev/null)"
+if grep -qE '^STAMPED_HOOKS=".* bypass-deny( |")' "$SCRIPTS/refresh-instance.sh" && grep -qF 'setlist_settings_wants "$ROOT" "$h"' "$SCRIPTS/refresh-instance.sh" \
+   && [[ "${SW_BD%%|*}" == PreToolUse && "|${SW_BD#*|}|" == *"|Bash|"* ]]; then
+  ok "successor wiring: the refresh enumerates the hook and requires it where the template wires it, PreToolUse reaching Bash"
 else
-  bad "successor wiring: the refresh enumerates the hook and requires it on PreToolUse reaching Bash" "STAMPED_HOOKS or the event arm is missing"
+  bad "successor wiring: the refresh enumerates the hook and requires it where the template wires it, PreToolUse reaching Bash" "STAMPED_HOOKS, the template read, or the template's entry is missing: [$SW_BD]"
 fi
 # An instance stamped before this hook existed: the report names it missing AND
 # not wired, and --apply delivers the file and refuses to certify the wiring.
@@ -573,14 +589,14 @@ rh_instance() {
   for h in commit-gate close-gate; do
     printf '#!/usr/bin/env bash\n# the %s shipped through 2.7.0\nexit 0\n' "$h" > "$d/.claude/hooks/$h.sh"
   done
-  jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks) |=
+  jq '(.hooks.PreToolUse[] | select((.matcher | split("|") | index("Bash")) != null) | .hooks) |=
         ([{type:"command", timeout:300, command:"\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/commit-gate.sh"},
           {type:"command", timeout:300, command:"\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/close-gate.sh"}] + .)' \
     "$d/.claude/settings.json" > "$d/.claude/settings.json.n" && mv "$d/.claude/settings.json.n" "$d/.claude/settings.json"
   case "$shape" in
     v26)
       # A 2.6.x Bash group held the two gates and nothing else.
-      jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks) |= map(select((.command | test("bypass-deny")) | not))' \
+      jq '(.hooks.PreToolUse[] | select((.matcher | split("|") | index("Bash")) != null) | .hooks) |= map(select((.command | test("bypass-deny")) | not))' \
         "$d/.claude/settings.json" > "$d/.claude/settings.json.n" && mv "$d/.claude/settings.json.n" "$d/.claude/settings.json" ;;
     fork)
       mkdir -p "$d/.claude/hooks/local"

@@ -34,7 +34,7 @@ shape_build() { # shape_build <dir>
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm seed >/dev/null 2>&1
@@ -210,7 +210,7 @@ while IFS= read -r tsp; do
   cp "$ROOT/templates/git-hooks/"* "$tcd/.githooks/" 2>/dev/null
   cp "$ROOT/scripts/trunk-audit.sh" "$tcd/.claude/hooks/trunk-audit.sh"
   chmod +x "$tcd/.githooks/pre-commit" "$tcd/.githooks/pre-merge-commit" "$tcd/.githooks/pre-push"
-  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' "$tsp" > "$tcd/.claude/sdd.json"
+  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' "$tsp" > "$tcd/.claude/sdd.json"
   git -C "$tcd" add -A >/dev/null 2>&1; git -C "$tcd" commit -qm seed >/dev/null 2>&1
   git -C "$tcd" branch -M main
   git init -q --bare "$tcd.git"; git -C "$tcd" remote add origin "$tcd.git"
@@ -281,8 +281,8 @@ for adv_gate in scope-hook; do
     $adv_gate names no gate in setlistAdvisory"
   [[ "$adv_rsn" != "MISSING" && -n "$adv_rsn" ]] || ADV_BAD="$ADV_BAD
     $adv_gate carries no reason in setlistAdvisory"
-  # DESIGN P (spec 0151, measured PreToolUse additionalContext SEEN at CLI
-  # 2.1.274): the reason reaches the MODEL through additionalContext, carrying
+  # DESIGN P (spec 0151, measured PreToolUse additionalContext SEEN 2026-09-17,
+  # row H7 of the compatibility table): the reason reaches the MODEL through additionalContext, carrying
   # its code; systemMessage, measured not reaching the model, is gone; and
   # permissionDecisionReason, kept by the owner's ruling E-3 of 2026-09-17 as the
   # reason shown to the user beside a decision, left with the decision (spec 0181).
@@ -426,7 +426,7 @@ for rb_roles in '{"src":{"path":"src"}}' '{"src":null}' '{"src":[]}' '{"src":123
   printf '%s' "$rb_out" | jq -e '.setlistAdvisory.code == "SH-ROLES-SHAPE"' >/dev/null 2>&1 \
     || RB_BAD="$RB_BAD $rb_roles->[$(printf '%s' "$rb_out" | cut -c1-60)]"
 done
-printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src"}}' > "$RB/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src"}}' > "$RB/.claude/sdd.json"
 rb_ctl="$(jq -nc --arg p "$RB/src/b.py" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}' \
          | CLAUDE_PROJECT_DIR="$RB" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // empty' 2>/dev/null)"
 if [[ -z "$RB_BAD" && "$rb_ctl" == "SH-TRUNK-WRITE" ]]; then
@@ -450,7 +450,7 @@ rd_instance() { # rd_instance <dir> <roles-json-value>: an armed instance whose 
   local d="$1" roles="$2"
   rm -rf "$d"; mkdir -p "$d/src" "$d/docs" "$d/specs" "$d/.claude/hooks" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":%s,"tests":"tests"}}\n' "$roles" > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":%s,"tests":"tests"}}\n' "$roles" > "$d/.claude/sdd.json"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
      "$ROOT/templates/git-hooks/pre-push" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$d/.githooks/"
@@ -535,7 +535,7 @@ if shard_region advisory-flip; then
 #    are asserted, because the second is the entire reason the first is MINOR.
 SCP="$WORK/scope-case"; rm -rf "$SCP"; mkdir -p "$SCP/src" "$SCP/specs" "$SCP/.claude"
 git_init "$SCP"
-jq -n '{trunk:"main",scaffolded:true,gate_command:"true",roles:{src:"src",tests:"tests"}}' > "$SCP/.claude/sdd.json"
+jq -n '{trunk:"main",scaffolded:true,gate_command:"true",scans:{emdash:true},roles:{src:"src",tests:"tests"}}' > "$SCP/.claude/sdd.json"
 printf 'x\n' > "$SCP/src/app.js"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$SCP/specs/STATUS.md"
 git -C "$SCP" add -A >/dev/null 2>&1; git -C "$SCP" commit -qm seed >/dev/null 2>&1
@@ -585,7 +585,7 @@ if [[ -e "$SCP_PROBE/AA" ]]; then
     ok "scope case c: the trunk audit CATCHES what the case-variant spelling slipped past the scope gate"
   fi
 else
-  ok "scope case b: SKIPPED, this filesystem is case-SENSITIVE so the role-case hole cannot exist here"
+  skip "scope case b: SKIPPED, this filesystem is case-SENSITIVE so the role-case hole cannot exist here"
 fi
 
 # THE CASE-VARIANT TRUNK ALIAS (1.1.0 adversarial review, second run, BLOCKER).
@@ -639,7 +639,7 @@ if [[ -e "$CI_PROBE/AA" ]]; then
         "the commit was refused: $(grep -o 'SLH-[A-Z-]*' "$GHC2.out" | sort -u | tr '\n' ' ')"
   fi
 else
-  ok "git hooks r: SKIPPED, this filesystem is case-SENSITIVE so the trunk alias cannot exist here (the defect is macOS/NTFS only, and is asserted where it is reachable)"
+  skip "git hooks r: SKIPPED, this filesystem is case-SENSITIVE so the trunk alias cannot exist here (the defect is macOS/NTFS only, and is asserted where it is reachable)"
 fi
 
 # S6-9: the FIRST repair of the case alias covered the git hooks and the checkout
@@ -680,7 +680,7 @@ if [[ -e "$CI_PROBE/AA" ]]; then
         "the configured side of the comparison is still raw"
   fi
 else
-  ok "git hooks s: SKIPPED, case-SENSITIVE filesystem (asserted where the alias is reachable)"
+  skip "git hooks s: SKIPPED, case-SENSITIVE filesystem (asserted where the alias is reachable)"
 fi
 
 # BARE `--ff` IS THE SAME HOLE UNDER A NAME THE DOCUMENTATION LEFT OUT (1.1.0
@@ -749,57 +749,15 @@ esac
 # identical by item 35; the git-hook library is now the third copy of the same
 # rule and joins the same assertion. Since spec 0144 the close gate's copy is
 # gone, and the case compares the two copies that remain.
-LIB_QA_RE="$(grep -m1 -E '^[[:space:]]*SLH_QA_PASS1_AWK=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" \
-  | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
-AUD_QA_RE2="$(grep -m1 -E '^[[:space:]]*QA_PASS1_AWK=' "$SCRIPTS/trunk-audit.sh" | sed 's/^[[:space:]]*//')"
-if [[ -n "$LIB_QA_RE" && "$LIB_QA_RE" == "$AUD_QA_RE2" ]]; then
-  ok "git hooks k: the hook library's QA verdict program matches trunk-audit.sh byte for byte"
-else
-  bad "git hooks k: the hook library's QA verdict program matches trunk-audit.sh byte for byte" \
-      "lib has [$LIB_QA_RE] and trunk-audit has [$AUD_QA_RE2]"
-fi
+one_copy_in_lib "git hooks k: the QA verdict program is one copy, the hook library's, which the trunk audit sources (spec 0213; it was two copies asserted byte for byte)" SLH_QA_PASS1_AWK
 
 # THE QA VERDICT AND TEMPLATE STRIPPER LOCKSTEPS, moved here from shard 04's region
 # qa-verdict-structure in spec 0144. The layers are written independently and
 # asserted IDENTICAL, so a widening applied to one fails here rather than in the
 # field. close-gate.sh was the third copy of each until 2.8.0; the two that remain
 # are compared. claims-sweep.sh names both pins as the watchers of their claims.
-QA_LOCK_BAD=""
-QA_LOCK_REF=""
-for qa_lock_f in "$SCRIPTS/trunk-audit.sh" "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; do
-  qa_lock_v="$(grep -m1 -E '^[[:space:]]*(SLH_)?QA_PASS1_AWK=' "$qa_lock_f" | sed 's/^[[:space:]]*//; s/^SLH_//' || true)" # fail-open-ok: an empty value is the finding and is tested immediately below
-  if [[ -z "$qa_lock_v" ]]; then
-    QA_LOCK_BAD="$QA_LOCK_BAD $(basename "$qa_lock_f"):absent"
-  elif [[ -z "$QA_LOCK_REF" ]]; then
-    QA_LOCK_REF="$qa_lock_v"
-  elif [[ "$qa_lock_v" != "$QA_LOCK_REF" ]]; then
-    QA_LOCK_BAD="$QA_LOCK_BAD $(basename "$qa_lock_f"):differs"
-  fi
-done
-if [[ -z "$QA_LOCK_BAD" ]]; then
-  ok "qa verdict lockstep: both layers carry a byte-identical QA_PASS1_AWK"
-else
-  bad "qa verdict lockstep: both layers carry a byte-identical QA_PASS1_AWK" \
-      "these do not agree:$QA_LOCK_BAD"
-fi
-TF_LOCK_BAD=""
-TF_LOCK_REF=""
-for tf_lock_f in "$SCRIPTS/trunk-audit.sh" "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; do
-  tf_lock_v="$(grep -m1 -E '^[[:space:]]*(SLH_)?TEMPLATE_FENCE_AWK=' "$tf_lock_f" | sed 's/^[[:space:]]*//; s/^SLH_//' || true)" # fail-open-ok: an empty value is the finding and is tested immediately below
-  if [[ -z "$tf_lock_v" ]]; then
-    TF_LOCK_BAD="$TF_LOCK_BAD $(basename "$tf_lock_f"):absent"
-  elif [[ -z "$TF_LOCK_REF" ]]; then
-    TF_LOCK_REF="$tf_lock_v"
-  elif [[ "$tf_lock_v" != "$TF_LOCK_REF" ]]; then
-    TF_LOCK_BAD="$TF_LOCK_BAD $(basename "$tf_lock_f"):differs"
-  fi
-done
-if [[ -n "$TF_LOCK_REF" && -z "$TF_LOCK_BAD" ]]; then
-  ok "template stripper lockstep: both layers carry a byte-identical TEMPLATE_FENCE_AWK"
-else
-  bad "template stripper lockstep: both layers carry a byte-identical TEMPLATE_FENCE_AWK" \
-      "ref-empty=[${TF_LOCK_REF:0:1}] disagreements:$TF_LOCK_BAD"
-fi
+one_copy_in_lib "qa verdict lockstep: SLH_QA_PASS1_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_QA_PASS1_AWK
+one_copy_in_lib "template stripper lockstep: SLH_TEMPLATE_FENCE_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_TEMPLATE_FENCE_AWK
 
 # THE CHORE LOCKSTEP (F30's fix). The chore-completion rule now lives in the hook
 # library AND in trunk-audit.sh, which is the same two-copies-of-one-rule shape as
@@ -808,13 +766,7 @@ fi
 # the QA rule has this assertion is that nobody can hold three copies in their head.
 LIB_CHORE_RE="$(grep -m1 -E '^[[:space:]]*SLH_CHORE_DONE_RE=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" \
   | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
-AUDIT_CHORE_RE="$(grep -m1 -E "^[[:space:]]*CHORE_DONE_RE=" "$ROOT/scripts/trunk-audit.sh" | sed 's/^[[:space:]]*//')"
-if [[ -n "$LIB_CHORE_RE" && "$LIB_CHORE_RE" == "$AUDIT_CHORE_RE" ]]; then
-  ok "chore route a: the chore-completion rule matches trunk-audit.sh byte for byte"
-else
-  bad "chore route a: the chore-completion rule matches trunk-audit.sh byte for byte" \
-      "lib has [$LIB_CHORE_RE] and the audit has [$AUDIT_CHORE_RE]"
-fi
+one_copy_in_lib "chore route a: the chore-completion rule is one copy, the hook library's, which the trunk audit sources (spec 0213)" SLH_CHORE_DONE_RE
 
 # And the rule has to be the one the EDITION documents, not merely two matching
 # copies of something nobody wrote down. Part 5b's archive-line example is the
@@ -886,21 +838,7 @@ fi; shard_region_end
 if shard_region live-text-11; then
 LIB_LIVE_AWK="$(grep -m1 -E '^[[:space:]]*SLH_LIVE_TEXT_AWK=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" \
   | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
-LIVE_LOCK_BAD=""
-for live_lock_f in "$ROOT/scripts/trunk-audit.sh"; do
-  live_lock_v="$(grep -m1 -E '^[[:space:]]*SLH_LIVE_TEXT_AWK=' "$live_lock_f" | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
-  if [[ -z "$live_lock_v" ]]; then
-    LIVE_LOCK_BAD="$LIVE_LOCK_BAD $(basename "$live_lock_f"):absent"
-  elif [[ "$live_lock_v" != "$LIB_LIVE_AWK" ]]; then
-    LIVE_LOCK_BAD="$LIVE_LOCK_BAD $(basename "$live_lock_f"):differs"
-  fi
-done
-if [[ -n "$LIB_LIVE_AWK" && -z "$LIVE_LOCK_BAD" ]]; then
-  ok "live text a: SLH_LIVE_TEXT_AWK is byte-identical in the hook library and trunk-audit.sh"
-else
-  bad "live text a: SLH_LIVE_TEXT_AWK is byte-identical in the hook library and trunk-audit.sh" \
-      "lib-empty=[${LIB_LIVE_AWK:0:1}] disagreements:$LIVE_LOCK_BAD"
-fi
+one_copy_in_lib "live text a: SLH_LIVE_TEXT_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_LIVE_TEXT_AWK
 
 # FREEZE AMENDMENT 1 (V19-F6, 2026-08-26): a CONTAINER-PREFIXED table row is not
 # a record. The reader printed blockquote and list-item lines verbatim, prefix
@@ -1149,12 +1087,13 @@ DIAG_COUNT="$(grep -rcE "Architecture diagram:'.*awk 'NR == 1'" "$ROOT/templates
 # the readers that already exist: a new reader written in a shape this regex does
 # not match at all fails here rather than passing silently, which is the whole
 # reason it is not derived from the same grep it guards. 6 to 5 at spec 0144:
-# close-gate.sh's reader left with the file.
-if [[ -z "$DIAG_RAW" && "$DIAG_COUNT" -eq 5 ]]; then
-  ok "live text h: every Architecture-diagram field reader (5, across the two lockstep files) routes through the live-text rule"
+# close-gate.sh's reader left with the file. 5 to 4 at spec 0213: the audit sources the
+# library's slh_diagram_field_line instead of carrying its copy.
+if [[ -z "$DIAG_RAW" && "$DIAG_COUNT" -eq 4 ]]; then
+  ok "live text h: every Architecture-diagram field reader (4, in the library and the audit) routes through the live-text rule"
 else
   bad "live text h: every Architecture-diagram field reader routes through the live-text rule" \
-      "found $DIAG_COUNT reader(s) (expect 5); raw (unrouted): ${DIAG_RAW:-none}"
+      "found $DIAG_COUNT reader(s) (expect 4); raw (unrouted): ${DIAG_RAW:-none}"
 fi
 
 # Pin: the live-text program uses NO {n,m} interval. The git hooks run under
@@ -1307,7 +1246,7 @@ git -C "$SPE" init -q
 git -C "$SPE" config user.email t@example.invalid
 git -C "$SPE" config user.name T
 git -C "$SPE" config commit.gpgsign false
-printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src","tests":"tests"}}\n' > "$SPE/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SPE/.claude/sdd.json"
 printf 'x\n' > "$SPE/src/a.txt"
 git -C "$SPE" add -A >/dev/null; git -C "$SPE" commit -qm seed >/dev/null; git -C "$SPE" branch -M main
 ln -s ../src/a.txt "$SPE/docs/link.txt"
@@ -1347,13 +1286,13 @@ fi
 # spec 0159: the leaf is resolved with the same physical resolution the directory gets.
 # The symlink cases run where the fixture could make its links (spec 0179): a Windows account
 # without the right to create one (granted to administrators, or under Developer Mode) cannot.
-if [[ -L "$SPE/docs/link.txt" ]]; then spe_case "2, a symlinked leaf docs/link.txt -> src/a.txt" deny "$(spe_verdict "$SPE/docs/link.txt")"; else ok "scope predicate 2: SKIPPED BY NAME, $LINK_WHY"; fi
+if [[ -L "$SPE/docs/link.txt" ]]; then spe_case "2, a symlinked leaf docs/link.txt -> src/a.txt" deny "$(spe_verdict "$SPE/docs/link.txt")"; else skip "scope predicate 2: SKIPPED BY NAME, $LINK_WHY"; fi
 ln -s link.txt "$SPE/docs/link2.txt"
-if [[ -L "$SPE/docs/link2.txt" ]]; then spe_case "2b, a chain of two symlinked leaves docs/link2.txt -> link.txt -> src/a.txt" deny "$(spe_verdict "$SPE/docs/link2.txt")"; else ok "scope predicate 2b: SKIPPED BY NAME, $LINK_WHY"; fi
+if [[ -L "$SPE/docs/link2.txt" ]]; then spe_case "2b, a chain of two symlinked leaves docs/link2.txt -> link.txt -> src/a.txt" deny "$(spe_verdict "$SPE/docs/link2.txt")"; else skip "scope predicate 2b: SKIPPED BY NAME, $LINK_WHY"; fi
 ln -s ../docs/x.md "$SPE/docs/tolinkdoc.md"
 spe_case "2c, a symlinked leaf whose target is not a role path stays silent" allow "$(spe_verdict "$SPE/docs/tolinkdoc.md")"
 # 3. A symlinked role directory.
-if [[ -L "$SPE/lib" ]]; then spe_case "3, a symlinked role directory lib -> src" deny "$(spe_verdict "$SPE/lib/a.txt")"; else ok "scope predicate 3: SKIPPED BY NAME, $LINK_WHY"; fi
+if [[ -L "$SPE/lib" ]]; then spe_case "3, a symlinked role directory lib -> src" deny "$(spe_verdict "$SPE/lib/a.txt")"; else skip "scope predicate 3: SKIPPED BY NAME, $LINK_WHY"; fi
 # 4. A path git would have to quote: a space, a double quote, a backslash.
 spe_case "4, a path git quotes (space, quote, backslash)" deny "$(spe_verdict "$SPE/src/a b\"c\\d.txt")"
 # 5. A byte outside ASCII.
@@ -1362,7 +1301,7 @@ spe_case "5, a non-ASCII name under src" deny "$(spe_verdict "$SPE/src/$(printf 
 spe_case "6, docs/../src/a.txt" deny "$(spe_verdict "$SPE/docs/../src/a.txt")"
 # 7. A trailing slash on the role path as recorded.
 cp "$SPE/.claude/sdd.json" "$SPE/sdd.saved"
-printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src/","tests":"tests"}}\n' > "$SPE/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src/","tests":"tests"}}\n' > "$SPE/.claude/sdd.json"
 spe_case "7, roles.src recorded as \"src/\"" deny "$(spe_verdict "$SPE/src/a.txt")"
 cp "$SPE/sdd.saved" "$SPE/.claude/sdd.json"
 # 8. A relative file_path written from a subdirectory. A MISS pinned allow in 2.9.0 (spec 0151);
@@ -1387,7 +1326,7 @@ chmod a-w "$SPE" "$SPE/src"; perm_deny "$SPE" W; perm_deny "$SPE/src" W
 if perm_holds "$SPE" W && perm_holds "$SPE/src" W; then
   spe_case "10, with the project root unwritable the probe cannot run: SRC/a.txt is read case-exact" allow "$(spe_verdict "$SPE/SRC/a.txt")"
 else
-  ok "scope predicate 10: SKIPPED BY NAME, $PERM_WHY"
+  skip "scope predicate 10: SKIPPED BY NAME, $PERM_WHY"
 fi
 spe_case "10b, with the project root unwritable an exact role write is still warned" deny "$(spe_verdict "$SPE/src/a.txt")"
 perm_undeny "$SPE"; perm_undeny "$SPE/src"; chmod u+w "$SPE" "$SPE/src"
@@ -1410,8 +1349,8 @@ spe_capline() { # spe_capline <file_path> -> the advisory code it carries, or em
     | jq -r '.hookSpecificOutput.additionalContext // .setlistAdvisory.reason // empty' 2>/dev/null \
     | grep -o 'SH-[A-Z-]*' | head -n1
 }
-if [[ -L "$SPE/ch/l4" ]]; then spe_case "0164 F22 a: a chain inside the cap still names the role write" "SH-TRUNK-WRITE" "$(spe_capline "$SPE/ch/l4")"; else ok "scope predicate 0164 F22 a: SKIPPED BY NAME, $LINK_WHY"; fi
-if [[ -L "$SPE/ch/l20" ]]; then spe_case "0164 F22 b: a chain past the cap is REPORTED rather than silent" "SH-LINK-CAP" "$(spe_capline "$SPE/ch/l20")"; else ok "scope predicate 0164 F22 b: SKIPPED BY NAME, $LINK_WHY"; fi
+if [[ -L "$SPE/ch/l4" ]]; then spe_case "0164 F22 a: a chain inside the cap still names the role write" "SH-TRUNK-WRITE" "$(spe_capline "$SPE/ch/l4")"; else skip "scope predicate 0164 F22 a: SKIPPED BY NAME, $LINK_WHY"; fi
+if [[ -L "$SPE/ch/l20" ]]; then spe_case "0164 F22 b: a chain past the cap is REPORTED rather than silent" "SH-LINK-CAP" "$(spe_capline "$SPE/ch/l20")"; else skip "scope predicate 0164 F22 b: SKIPPED BY NAME, $LINK_WHY"; fi
 spe_case "0164 F22 c: an ordinary role write is unchanged" "SH-TRUNK-WRITE" "$(spe_capline "$SPE/src/a.txt")"
 
 # Spec 0171 (L2 F20 of the 2.10.0 second leg; sweep I2 of 0169; C-62). F20: the advisory code was
@@ -1423,7 +1362,7 @@ spe_case "0164 F22 c: an ordinary role write is unchanged" "SH-TRUNK-WRITE" "$(s
 # Red first on 553d9c4's hook (spec 0171, Progress).
 cp "$SPE/.claude/sdd.json" "$SPE/.claude/sdd.json.0171"
 spe_trunk_out() { # spe_trunk_out <trunk> -> the hook's JSON for a role write under that recorded trunk
-  jq -n --arg t "$1" '{trunk:$t,scaffolded:true,roles:{src:"src",tests:"tests"}}' > "$SPE/.claude/sdd.json"
+  jq -n --arg t "$1" '{trunk:$t,scaffolded:true,scans:{emdash:true},roles:{src:"src",tests:"tests"}}' > "$SPE/.claude/sdd.json"
   jq -nc --arg f "$SPE/src/new.txt" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
     | (cd "$SPE" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null)
 }
@@ -1464,21 +1403,16 @@ fi; shard_region_end
 # >>> SHARD-BEGIN close-review-lock-0175 cost=1
 if shard_region close-review-lock-0175; then
 CR_LOCK_BAD=""
-for cr_lock_name in SLH_CLOSE_REVIEW_AWK SLH_VERSION_AT_LEAST_AWK; do
-  cr_lock_a="$(grep -m1 "^$cr_lock_name=" "$SCRIPTS/trunk-audit.sh" || true)" # fail-open-ok: an empty value is the finding and is tested on the next line
-  cr_lock_l="$(grep -m1 "^$cr_lock_name=" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" || true)" # fail-open-ok: as above
-  if [[ -z "$cr_lock_a" || -z "$cr_lock_l" ]]; then CR_LOCK_BAD="$CR_LOCK_BAD $cr_lock_name:absent"
-  elif [[ "$cr_lock_a" != "$cr_lock_l" ]]; then CR_LOCK_BAD="$CR_LOCK_BAD $cr_lock_name:differs"; fi
-done
 # shellcheck disable=SC2016  # the dollar signs are the literal text searched for
-grep -qF 'awk -v v="$v" -v want="$2" "$SLH_VERSION_AT_LEAST_AWK"' "$SCRIPTS/trunk-audit.sh" || CR_LOCK_BAD="$CR_LOCK_BAD audit:rule_in_force-private"
+grep -qF 'slh_version_at_least "$v" "$2" || rc=$?' "$SCRIPTS/trunk-audit.sh" || CR_LOCK_BAD="$CR_LOCK_BAD audit:rule_in_force-private"
 # shellcheck disable=SC2016  # as above
-grep -qF 'awk -v v="$v" -v want="$2" "$SLH_VERSION_AT_LEAST_AWK"' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" || CR_LOCK_BAD="$CR_LOCK_BAD lib:slh_rule_in_force-private"
+grep -qF '  slh_version_at_least "$v" "$2"' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" || CR_LOCK_BAD="$CR_LOCK_BAD lib:slh_rule_in_force-private"
 if [[ -z "$CR_LOCK_BAD" ]]; then
-  ok "0175 cr lockstep: the close-review reader and the version comparison are byte-identical in both layers, and both date the rule through it"
+  ok "0175 cr lockstep: both layers date the close-review rule through the one shared version comparison"
 else
-  bad "0175 cr lockstep: the close-review reader and the version comparison are byte-identical in both layers, and both date the rule through it" "these do not agree:$CR_LOCK_BAD"
+  bad "0175 cr lockstep: both layers date the close-review rule through the one shared version comparison" "these do not agree:$CR_LOCK_BAD"
 fi
+one_copy_in_lib "0175 cr one copy: the close-review reader and the version comparison are the hook library's, which the trunk audit sources (spec 0213)" SLH_CLOSE_REVIEW_AWK SLH_VERSION_AT_LEAST_AWK
 fi; shard_region_end
 # <<< SHARD-END close-review-lock-0175
 
@@ -1554,7 +1488,7 @@ for nd_i in $(seq 1 17); do ln -s "$nd_prev" "$ND/lc/docs/l$nd_i" 2>/dev/null ||
 if [[ -L "$ND/lc/docs/l17" ]]; then
   run_hook "$HOOKS/scope-hook.sh" "$ND/lc" "$(edit_payload "$ND/lc/docs/l17")"; nd_case SH-LINK-CAP
 else
-  ok "0181 nd SH-LINK-CAP: SKIPPED BY NAME, $LINK_WHY"
+  skip "0181 nd SH-LINK-CAP: SKIPPED BY NAME, $LINK_WHY"
 fi
 # The silent control: off the trunk a role write prints nothing at all.
 git -C "$ND/ok" checkout -q -b spec/0001-x 2>/dev/null

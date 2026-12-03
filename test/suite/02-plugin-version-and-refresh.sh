@@ -21,6 +21,116 @@ SCRIPT_RC=0
 run_script() { # run_script <cmd> [args...]
   SCRIPT_OUT="$("$@" 2>&1)"
   SCRIPT_RC=$?
+  # Counted HERE, apart from audit_diff_run (spec 0220, fix round 5, the second leg's F8): the
+  # tally compares this count with the differential's, so a run_script that stopped calling it
+  # goes red in a shard as in a whole run, instead of reading as a region that ran no audit.
+  local __rs
+  for __rs in "$@"; do [[ "$__rs" != "$ROOT/scripts/trunk-audit.sh" ]] || { AUDIT_RS_N=$((AUDIT_RS_N + 1)); break; }; done
+  audit_diff_run "$SCRIPT_OUT" "$SCRIPT_RC" "$@"
+}
+
+# THE 0213 DIFFERENTIAL, HALF A (spec 0213, item 3). Every direct run of the trunk audit
+# through run_script is run a second time with the audit as it stood before it sourced the
+# hook library (test/fixtures/pre-0213-audit/, its PROVENANCE.md says why and for how long),
+# and the merged output and the exit status of the two runs must be the same bytes. The case
+# above it still reads the current run alone. One case per process reports the tally, beside
+# the suite-wiring case at the driver's end.
+AUDIT_VENDORED="$SUITE_ROOT/test/fixtures/pre-0213-audit/trunk-audit.sh"
+AUDIT_DIFF_N=0
+AUDIT_RS_N=0     # audit runs made through run_script, counted by run_script itself
+AUDIT_DIFF_BAD=""
+audit_diff_run() { # audit_diff_run <out> <rc> <cmd> [args...]: the same argv, the vendored audit in the current one's place
+  local want_out="$1" want_rc="$2" a hit=0 got got_rc
+  local args=()
+  shift 2
+  for a in "$@"; do
+    if [[ "$a" == "$ROOT/scripts/trunk-audit.sh" ]]; then args+=("$AUDIT_VENDORED"); hit=1; else args+=("$a"); fi
+  done
+  [[ "$hit" -eq 1 ]] || return 0
+  got="$("${args[@]}" 2>&1)"; got_rc=$?
+  # A process that died of exit 139 (a crash of bash itself, the class the guest runner shows) is
+  # not a reading of the audit, and neither is a vendored run that exits 0 printing no violation and
+  # no audited-commits line (the frozen half's SIGPIPE class, S6.2): the vendored run is taken once
+  # more, as the direct-call arm below takes it (spec 0237, the validator's C9), and a second loss is
+  # reported. The current run is the case's own, so a loss there is that case's red, never retried here.
+  if [[ "$got_rc" -eq 139 || ( "$got_rc" -eq 0 && "$got" != *VIOLATION* && "$got" != *audited* ) ]]; then
+    got="$("${args[@]}" 2>&1)"; got_rc=$?
+  fi
+  # The vendored copy keeps the diagram switch's early return that spec 0220's fix round 0 removed
+  # from today's library, so under load it can print bash's Broken-pipe line; that line is dropped
+  # from the VENDORED capture only (spec 0180, E-l), and today's side keeps every line it printed.
+  got="$(norm_frozen_sigpipe_str "$got")"
+  want_out="$(printf '%s\n' "$want_out" | sed -e "$AUDIT_ROW_F_SED")" # the declared delta of spec 0226: the since: line's row
+  got="$(norm_next_line_str "$got")"; want_out="$(norm_next_line_str "$want_out")" # the declared delta of the Next line: the remedy moved, no verdict
+  AUDIT_DIFF_N=$((AUDIT_DIFF_N + 1))
+  if [[ -z "$AUDIT_DIFF_BAD" ]] && [[ "$got" != "$want_out" || "$got_rc" -ne "$want_rc" ]]; then
+    # A difference that stands keeps its bytes (C9): both whole captures, in a directory outside $WORK, which
+    # the suite removes at its end, named in the detail with each side's byte count.
+    local keep vaud=no cb="?" vb="?"
+    keep="$(mktemp -d "${TMPDIR:-/tmp}/setlist-0213a-keep.XXXXXX" 2>/dev/null)" || keep="(not kept: mktemp failed)"
+    if [[ -d "$keep" ]]; then
+      printf '%s' "$want_out" > "$keep/current"; printf '%s' "$got" > "$keep/vendored"
+      cb="$(wc -c < "$keep/current" | tr -d ' ')"; vb="$(wc -c < "$keep/vendored" | tr -d ' ')"
+    fi
+    [[ "$got" != *audited* ]] || vaud=yes
+    AUDIT_DIFF_BAD="run $AUDIT_DIFF_N ($(printf '%s ' "${@:2}" | sed "s|$ROOT/||g; s|$WORK/||g" | cut -c1-200)): current rc $want_rc, vendored rc $got_rc; first difference: $(diff <(printf '%s\n' "$want_out") <(printf '%s\n' "$got") | sed -n '2,3p' | tr '\n' ' ' | cut -c1-300); kept in $keep (current $cb bytes, vendored $vb bytes, the vendored capture carries an audited-commits line: $vaud)"
+  fi
+  return 0
+}
+
+# THE RETAKE HIDES NO STANDING DIFFERENCE (spec 0237, the validator's C9): a stub in the vendored copy's place
+# that exits 0 printing nothing, every time, is taken twice and still reads as a difference. The tally and the
+# first difference are restored after, so the control is no audit run of the differential.
+ADF_A_STUB="$WORK/adf-a-stub.sh"; ADF_A_CALLS="$WORK/adf-a-stub.calls"
+printf '#!/usr/bin/env bash\nprintf x >> "%s"\nexit 0\n' "$ADF_A_CALLS" > "$ADF_A_STUB"
+ADF_A_SAVE=("$AUDIT_VENDORED" "$AUDIT_DIFF_N" "$AUDIT_DIFF_BAD"); AUDIT_VENDORED="$ADF_A_STUB"; AUDIT_DIFF_BAD=""
+TMPDIR="$WORK" audit_diff_run "VIOLATION abc1234  [SLH-MERGE-INCOMPLETE] stub" 1 bash "$ROOT/scripts/trunk-audit.sh" "$WORK/adf-a-none"
+ADF_A_READ="$AUDIT_DIFF_BAD"; ADF_A_N="$(wc -c < "$ADF_A_CALLS" 2>/dev/null | tr -d ' ')"
+AUDIT_VENDORED="${ADF_A_SAVE[0]}"; AUDIT_DIFF_N="${ADF_A_SAVE[1]}"; AUDIT_DIFF_BAD="${ADF_A_SAVE[2]}"
+if [[ "$ADF_A_N" == 2 && "$ADF_A_READ" == *"current rc 1, vendored rc 0"* && "$ADF_A_READ" == *"kept in "*"vendored 0 bytes"* ]]; then
+  ok "0213 differential half A control: a vendored run lost twice is taken once more and still reads as a difference, its bytes kept"
+else bad "0213 differential half A control: a vendored run lost twice is taken once more and still reads as a difference, its bytes kept" "stub calls ${ADF_A_N:-0}; read: ${ADF_A_READ:-no difference}"; fi
+
+# THE 0213 DIFFERENTIAL, THE DIRECT-CALL ARM (spec 0228, E2; S3.23, S5.4.3, S6.2). A case that runs the
+# audit itself, outside run_script, calls audit_direct: its own run is the current audit's, untouched (its
+# output and status are the case's), and the same argv is then run once more by the current audit and once
+# by the vendored one, merged output and status compared as half A compares them. A run is keyed by its
+# region and its ordinal there; AUDIT_DC_MOVED names, with the spec that moved it, each run whose verdict
+# moved on purpose since the vendored copy. A vendored run that exits 0 printing no violation and no
+# audited-commits line is a lost run (the frozen half's SIGPIPE class), taken once more (S6.2).
+# The declared-moved list, measured on 0228's bytes, each key with the spec that moved its verdict on purpose:
+#   owns-overlap-0174#11, #12   ov-j and ov-k, an overlap through @zzz and a non-ASCII slug, refused (spec 0220, PROVENANCE.md)
+#   frame-tip-0212#1 to #4      a baseline at the trunk's tip refused SLH-BASELINE-AT-TIP (spec 0220; spec 0226's row F8)
+#   version-down-0212#3 to #15, #17, #19
+#                               the version spellings spec 0220 added, whose verdict moves on purpose (PROVENANCE.md), and
+#                               #19 the trunk name bounded in the header (spec 0225, S3.27)
+#   printer-sites-0225#1        the header's instance path and roles bounded by the printer (spec 0225, sites a and b)
+#   merge-tree-0174#10, #12, #13
+#                               mt h (untracked, info, attributesfile): from git 2.43 the clean merge reads attributes from
+#                               the first parent alone, so an attribute outside the commits no longer reports the hand
+#                               resolution (spec 0235, M1 of spec 0233)
+AUDIT_DC_MOVED="owns-overlap-0174#11 owns-overlap-0174#12 frame-tip-0212#1 frame-tip-0212#2 frame-tip-0212#3 frame-tip-0212#4
+ version-down-0212#3 version-down-0212#4 version-down-0212#5 version-down-0212#6 version-down-0212#7 version-down-0212#8
+ version-down-0212#9 version-down-0212#10 version-down-0212#11 version-down-0212#12 version-down-0212#13 version-down-0212#14
+ version-down-0212#15 version-down-0212#17 version-down-0212#19 printer-sites-0225#1
+ merge-tree-0174#10 merge-tree-0174#12 merge-tree-0174#13"
+AUDIT_DC_MOVED="${AUDIT_DC_MOVED//$'\n'/ }"
+audit_direct() { # audit_direct <audit-args...>: the current audit run as a direct call runs it, then compared
+  local rc cur cur_rc ven ven_rc slot k
+  bash "$ROOT/scripts/trunk-audit.sh" "$@"; rc=$?
+  # Most calls sit inside $(...), a subshell, so the arm keeps its state in the driver's tally file.
+  k="$(grep -c "^[A-Z]* ${SHARD_OPEN:-none}#" "$AUDIT_DC_FILE" 2>/dev/null || true)"; slot="${SHARD_OPEN:-none}#$(( ${k:-0} + 1 ))"
+  case " $AUDIT_DC_MOVED " in *" $slot "*) printf 'SKIP %s\n' "$slot" >> "$AUDIT_DC_FILE"; return "$rc" ;; esac
+  cur="$(bash "$ROOT/scripts/trunk-audit.sh" "$@" 2>&1)"; cur_rc=$?
+  ven="$(bash "$AUDIT_VENDORED" "$@" 2>&1)"; ven_rc=$?
+  if [[ "$ven_rc" -eq 139 || ( "$ven_rc" -eq 0 && "$ven" != *VIOLATION* && "$ven" != *audited* ) ]]; then ven="$(bash "$AUDIT_VENDORED" "$@" 2>&1)"; ven_rc=$?; fi
+  ven="$(norm_frozen_sigpipe_str "$ven")"
+  cur="$(printf '%s\n' "$cur" | sed -e "$AUDIT_ROW_F_SED")"
+  cur="$(norm_next_line_str "$cur")"; ven="$(norm_next_line_str "$ven")" # the declared delta of the Next line
+  if [[ "$cur" != "$ven" || "$cur_rc" -ne "$ven_rc" ]]; then
+    printf 'BAD %s current rc %s, vendored rc %s; %s\n' "$slot" "$cur_rc" "$ven_rc" "$(diff <(printf '%s\n' "$cur") <(printf '%s\n' "$ven") | sed -n '2,3p' | tr '\n' ' ' | cut -c1-220)" >> "$AUDIT_DC_FILE"
+  else printf 'OK %s\n' "$slot" >> "$AUDIT_DC_FILE"; fi
+  return "$rc"
 }
 
 run_script_nojq() { # run_script_nojq <cmd> [args...]
@@ -93,7 +203,7 @@ instance_fixture() { # instance_fixture <dir> <recorded-version|none|broken> [wi
   # the same blind spot as the defect (B5) that made this check necessary. The
   # fixture and the checker were incomplete in exactly the same place.
   local gates=",
-      { \"matcher\": \"Bash\",
+      { \"matcher\": \"Bash|PowerShell\",
         \"hooks\": [ { \"type\": \"command\", $t6 \"command\": \"\\\"\$CLAUDE_PROJECT_DIR\\\"/.claude/hooks/bypass-deny.sh\" } ] }"
   cat > "$d/.claude/settings.json" <<SETTINGS
 {
@@ -330,7 +440,7 @@ instance_fixture "$INST" 1.0.0
 git_init "$INST"
 : > "$INST/.git/config.lock"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "refresh cfgfail: a failed config write refuses instead of claiming delivery" 1 "FAILED"
+expect_script "refresh cfgfail: a failed config write refuses instead of claiming delivery" 1 "cannot write this clone's git config"
 if printf '%s' "$SCRIPT_OUT" | grep -q "delivered the git-hook boundary"; then
   bad "refresh cfgfail2: a failed delivery does NOT claim it delivered the boundary" \
       "the summary announced the git-hook boundary delivered while core.hooksPath was never configured"
@@ -507,7 +617,7 @@ expect_script "stale b: the same plugin tree without a newer neighbour refreshes
 
 # z. every shell file parses
 SYNTAX_BAD=""
-for f in "$ROOT"/templates/hooks/*.sh "$ROOT"/scripts/*.sh "$ROOT"/test/*.sh; do
+for f in "$ROOT"/templates/hooks/*.sh "$ROOT"/scripts/*.sh "$SUITE_ROOT"/test/*.sh; do
   [[ -f "$f" ]] || continue
   bash -n "$f" 2>/dev/null || SYNTAX_BAD="$SYNTAX_BAD ${f#$ROOT/}"
 done
@@ -601,6 +711,31 @@ INST="$WORK/inst-wiring-ok"
 instance_fixture "$INST" 1.0.0 current
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
 expect_script "wiring g: current wiring refreshes completely and exits 0" 0 "refreshed the four stamped hooks"
+
+# The same current wiring read through a jq that receives its arguments as Git for Windows hands
+# them to a native program (spec 0237, part W): an argument that begins with one slash and names
+# no existing file or directory arrives as a Windows path under the install root, the prefix the
+# guest printed. A real path is passed as it is, since there the conversion keeps the place it
+# names. Red on every platform while the wiring check hands jq a slash-led value that is not a path.
+MSYS_JQ_DIR="$WORK/msys-jq"; mkdir -p "$MSYS_JQ_DIR"
+MSYS_JQ_REAL="$(command -v jq)"
+cat > "$MSYS_JQ_DIR/jq" <<SHIM
+#!/usr/bin/env bash
+a=()
+for x in "\$@"; do
+  case "\$x" in
+    //*) a+=("\$x") ;;
+    /*) if [[ -e "\$x" || -e "\$(dirname "\$x")" && "\$(dirname "\$x")" != / ]]; then a+=("\$x"); else a+=("C:/Program Files/Git\$x"); fi ;;
+    *) a+=("\$x") ;;
+  esac
+done
+exec "$MSYS_JQ_REAL" "\${a[@]}"
+SHIM
+chmod +x "$MSYS_JQ_DIR/jq"
+INST="$WORK/inst-wiring-msys"
+instance_fixture "$INST" 1.0.0 current
+run_script env PATH="$MSYS_JQ_DIR:$PATH" bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
+expect_script "wiring g2 (0237 W): current wiring read through a jq that gets slash-led values as Git for Windows passes them still refreshes completely and exits 0" 0 "refreshed the four stamped hooks"
 fi; shard_region_end
 # <<< SHARD-END plugin-version-02
 
@@ -647,6 +782,28 @@ if printf '%s' "$SCRIPT_OUT" | grep -q prettier; then
 else
   ok "wiring h2: the report does not name the project's own hook"
 fi
+
+# A SETTINGS FILE THAT TURNS EVERY HOOK OFF (spec 0220, fix round 8, the fifth leg's F5). With
+# `"disableAllHooks": true` Claude Code runs none of the file's hooks, and the check certified the
+# entries beside it as wired. d1: every stamped hook is named NOT WIRED, the key named, --apply exit 3.
+# d2, the control: the key false certifies as before.
+for DAH in true false; do
+  INST="$WORK/inst-disable-all-$DAH"
+  instance_fixture "$INST" 1.0.0 current
+  jq --argjson v "$DAH" '.disableAllHooks = $v' "$INST/.claude/settings.json" > "$INST/t" && mv "$INST/t" "$INST/.claude/settings.json"
+  run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
+  DAH_LIST="$(printf '%s' "$SCRIPT_OUT" | grep -A1 'NOT WIRED IN A WAY' | tail -n1)"
+  if [[ "$DAH" == true ]]; then
+    if [[ "$SCRIPT_RC" -eq 3 ]] && printf '%s' "$SCRIPT_OUT" | grep -q 'disableAllHooks' \
+       && grep -q 'bypass-deny.sh' <<< "$DAH_LIST" && grep -q 'scope-hook.sh' <<< "$DAH_LIST" && grep -q 'stop-hook.sh' <<< "$DAH_LIST"; then
+      ok "wiring d1: a settings file with disableAllHooks true reports every stamped hook NOT WIRED, names the key, and --apply exits 3"
+    else
+      bad "wiring d1: a settings file with disableAllHooks true reports every stamped hook NOT WIRED, names the key, and --apply exits 3" "rc=$SCRIPT_RC list=[$DAH_LIST]: $(printf '%s' "$SCRIPT_OUT" | grep -iE 'NOT WIRED|disableAll|refreshed' | head -3 | tr '\n' ' ' | cut -c1-260)"
+    fi
+  else
+    expect_script "wiring d2: the same file with disableAllHooks false certifies as before" 0 "refreshed the four stamped hooks"
+  fi
+done
 
 # THE HOOKS MUST BE WIRED AT ALL (1.0.7, B5/F5): the two-gate case that stood here
 # left with the gates in 2.8.0 (spec 0144). The same property for the hook that
@@ -806,7 +963,7 @@ case "${OSTYPE:-}" in
     fi
     expect_script "armed drive: this instance's own absolute path in the C:/ spelling stays WIRED" 0 "refreshed the four stamped hooks"
     rm -rf "$INST" ;;
-  *) printf 'SKIPPED  armed drive: the C:/ spelling exists only under MSYS or Cygwin (OSTYPE=%s)\n' "${OSTYPE:-unset}" ;;
+  *) skip "armed drive: SKIPPED BY NAME, the C:/ spelling exists only under MSYS or Cygwin (OSTYPE=${OSTYPE:-unset})" ;;
 esac
 
 # And an entry that is not a command hook does not run a command however its
@@ -1085,17 +1242,18 @@ else
       "key now '$(bl_id_of "$BLR2")': ${SCRIPT_OUT:-<empty>}"
 fi
 
-# d10: a SKIP state delivers no boundary, so it records no baseline about one.
+# d10: below the top the hook set arrives (spec 0227, E2), and the baseline follows the delivery (E5): the
+# trunk's tip, as at a first delivery in a main worktree; only the settings are skipped.
 BLS2="$WORK/inst-baseline-skip"; rm -rf "$BLS2"; mkdir -p "$BLS2"; git_init "$BLS2"
 instance_fixture "$BLS2/sub" 1.0.9 current
 git -C "$BLS2" add -A >/dev/null 2>&1
 git -C "$BLS2" commit -qm "the instance sits below this repository's top" >/dev/null 2>&1
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$BLS2/sub"
-if [[ "$(bl_id_of "$BLS2/sub")" == "none" ]]; then
-  ok "0157 refresh d10: an instance below the worktree top gets no boundary and no baseline"
+if [[ "$(bl_id_of "$BLS2/sub")" == "$(git -C "$BLS2" rev-parse main)" ]]; then
+  ok "0157 refresh d10: an instance below the worktree top gets the hook set and the baseline with it, the trunk's tip"
 else
-  bad "0157 refresh d10: an instance below the worktree top gets no boundary and no baseline" \
-      "it recorded '$(bl_id_of "$BLS2/sub")' while the boundary was skipped"
+  bad "0157 refresh d10: an instance below the worktree top gets the hook set and the baseline with it, the trunk's tip" \
+      "it recorded '$(bl_id_of "$BLS2/sub")', the trunk's tip is $(git -C "$BLS2" rev-parse main)"
 fi
 
 # d11: the write is VALIDATED by the same read-back that validates the version.
@@ -1105,6 +1263,23 @@ if grep -q 'audit.baseline' "$SCRIPTS/refresh-instance.sh" \
 else
   bad "0157 refresh d11: the rewritten sdd.json is read back for the baseline it claims to record, not only for the version" \
       "the validation expression does not name .audit.baseline, so a jq that wrote something else would pass"
+fi
+# d12 (spec 0235, row 45c): the gates read-back in the form the directory reads clean, the same decision in
+# other words. The old and the new expression give the same verdict on the inputs the check distinguishes
+# (three strings pass; a number in one refuses; a missing key refuses), and the refresh carries the new one.
+G45_OLD='([.[0].gates.commit, .[0].gates.close, .[0].gates.push] | map(type == "string") | all)'
+G45_NEW='all(.[0].gates.commit, .[0].gates.close, .[0].gates.push; type == "string")'
+G45_BAD=""
+for G45_CASE in 'true [{"gates":{"commit":"","close":"x","push":"y"}}]' 'false [{"gates":{"commit":"","close":1,"push":"y"}}]' 'false [{"gates":{"commit":"","close":"x"}}]'; do
+  G45_WANT="${G45_CASE%% *}"; G45_IN="${G45_CASE#* }"
+  G45_O="$(jq -c "$G45_OLD" <<< "$G45_IN" 2>&1)"; G45_N="$(jq -c "$G45_NEW" <<< "$G45_IN" 2>&1)"
+  [[ "$G45_O" == "$G45_WANT" && "$G45_N" == "$G45_WANT" ]] || G45_BAD="$G45_BAD [$G45_IN: old $G45_O, new $G45_N, want $G45_WANT]"
+done
+if [[ -z "$G45_BAD" ]] && grep -qF "$G45_NEW" "$SCRIPTS/refresh-instance.sh" && ! grep -qF "$G45_OLD" "$SCRIPTS/refresh-instance.sh"; then
+  ok "0235 refresh d12: the gates read-back gives the old verdicts in the new form (three strings pass, a number or a missing key refuses)"
+else
+  bad "0235 refresh d12: the gates read-back gives the old verdicts in the new form (three strings pass, a number or a missing key refuses)" \
+      "${G45_BAD:-the verdicts agree, but refresh-instance.sh does not carry the new form alone}"
 fi
 
 # --- SD12: the CODEOWNERS note tests COVERAGE, not one spelling --------------
@@ -1439,7 +1614,7 @@ cp -R "$SCRIPTS"/. "$FAKE_ROOT/scripts/"
 cp -R "$ROOT/templates"/. "$FAKE_ROOT/templates/"
 cp "$ROOT/.claude-plugin/plugin.json" "$FAKE_ROOT/.claude-plugin/plugin.json"
 sed -e "s/^\*\*Edition v[0-9]*\.[0-9]*.*/**Edition v9.9 (a fixture edition)**/" \
-    -e "s/^| Escalation | .*/| Escalation | bound to \`zzalias\` here | fixture |/" \
+    -e "s/^| Escalation | .*/| Escalation | bound here to the alias \`zzalias\` | fixture |/" \
     "$ROOT/setlist.md" > "$FAKE_ROOT/setlist.md"
 INST="$WORK/inst-drift-moved"
 instance_fixture "$INST" 1.0.0 current
@@ -1500,6 +1675,69 @@ fi
 # over. skills/model-ladder/SKILL.md carries two of them by design.
 expect_script "drift o: a multi-tier sentence is named as not compared, never silently skipped" 0 \
   "restate" "model-ladder"
+
+# THE NOTE'S INSTANCE PREFIX IS A LITERAL (spec 0235, row 18, 0228's D6): the multi-tier note names each
+# file relative to the instance. An instance path carrying regex characters (a dot, a plus, a bracket)
+# is removed as text, so the note reads the relative name and never the instance's own path.
+# Under msys and cygwin the case is SKIPPED BY NAME (spec 0237, the validator's C10 and C11): the runtime leaves
+# a path argument carrying a square bracket unconverted, so the native jq cannot open the fixture's own
+# .claude/sdd.json and the refresh refuses before the note; the next intake's row "a native reader handed a
+# POSIX path carrying [ or ]" carries it with the guest's reproduction. The bracket stays on every other host.
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    skip "drift t: SKIPPED BY NAME, the MSYS runtime leaves a bracketed path argument unconverted, so the native jq cannot open the fixture's own .claude/sdd.json (OSTYPE=${OSTYPE}; the next intake's row, spec 0237 C10)" ;;
+  *)
+  DP_INST="$WORK/drift.p+[x]"; rm -rf "$DP_INST"
+  instance_fixture "$DP_INST" 1.0.0 current
+  rm -rf "$DP_INST/.claude/skills"
+  cp -R "$ROOT/skills" "$DP_INST/.claude/skills"
+  run_script bash "$SCRIPTS/refresh-instance.sh" "$DP_INST"
+  DP_NOTE="$(printf '%s\n' "$SCRIPT_OUT" | grep -A1 'name more than one tier' | tail -n 1)"
+  if grep -q '\.claude/skills/model-ladder' <<< "$DP_NOTE" && ! grep -qF "$DP_INST" <<< "$DP_NOTE"; then
+    ok "drift t: the multi-tier note removes an instance prefix carrying regex characters as text"
+  else
+    bad "drift t: the multi-tier note removes an instance prefix carrying regex characters as text" \
+        "the note read: $(cut -c1-300 <<< "$DP_NOTE")"
+  fi
+    ;;
+esac
+
+# A BINDING CELL IS READ BY ITS ALIAS WORD (spec 0235, row 28, 0229's reproduction). A backticked token in a
+# Binding cell is a tier's alias only where the text before it ends in the word "alias" or "via"; a backticked
+# name in the cell's prose about another tier is not the tier's binding. Case u: a root whose Escalation cell
+# names `opus` in prose still reports the escalation tier beside /model opus. Case v: the four cells of today read
+# the same aliases under the rule as under the old reading of every backticked token.
+B28_ROOT="$WORK/fake-root-row28"; rm -rf "$B28_ROOT"
+mkdir -p "$B28_ROOT/scripts" "$B28_ROOT/templates" "$B28_ROOT/.claude-plugin"
+cp -R "$SCRIPTS"/. "$B28_ROOT/scripts/"; cp -R "$ROOT/templates"/. "$B28_ROOT/templates/"
+cp "$ROOT/.claude-plugin/plugin.json" "$B28_ROOT/.claude-plugin/plugin.json"
+sed -e '/^| Escalation | /s/the family above Opus/the family above `opus`/' "$ROOT/setlist.md" > "$B28_ROOT/setlist.md"
+B28_INST="$WORK/inst-drift-row28"
+instance_fixture "$B28_INST" 1.0.0 current
+mkdir -p "$B28_INST/.claude/skills/house-style"
+printf '# House style\n\nSession zero runs on the escalation tier of the model ladder (`/model opus`).\n' \
+  > "$B28_INST/.claude/skills/house-style/SKILL.md"
+if ! grep -q '^| Escalation | .*the family above `opus`' "$B28_ROOT/setlist.md"; then
+  bad "drift u: a backticked opus in the Escalation cell prose is not read as the tier binding" "the fixture edition carries no backticked opus in the Escalation cell"
+else
+  run_script bash "$B28_ROOT/scripts/refresh-instance.sh" "$B28_INST"
+  expect_script "drift u: a backticked opus in the Escalation cell prose is not read as the tier binding" 0 \
+    ".claude/skills/house-style/SKILL.md:3" "[SLH-BINDING-DRIFT]" "escalation"
+fi
+B28_OLD="$(awk -F'|' '
+  /^\| Tier \| Binding \|/ { f = 1; next }
+  f && /^\|[[:space:]]*---/ { next }
+  f && /^\|/ { t = $2; gsub(/^[ \t]+|[ \t]+$/, "", t); n = split($3, p, "`"); printf "%s:", tolower(t)
+               for (i = 2; i <= n; i += 2) printf " %s", p[i]; printf ";" }
+  f && !/^\|/ { f = 0 }
+' "$ROOT/setlist.md" | sed -e 's/;$//' -e 's/;/; /g')"
+run_script bash "$SCRIPTS/refresh-instance.sh" "$B28_INST"
+B28_NOW="$(printf '%s\n' "$SCRIPT_OUT" | sed -n 's/.*and Part 2 binds the tiers as: //p' | head -n 1)"
+if [[ -n "$B28_OLD" && "$B28_NOW" == "$B28_OLD" ]]; then
+  ok "drift v: the four Binding cells read the same aliases by the alias word as by every backticked token ($B28_NOW)"
+else
+  bad "drift v: the four Binding cells read the same aliases by the alias word as by every backticked token" "old [$B28_OLD] now [$B28_NOW]"
+fi
 
 fi; shard_region_end
 # <<< SHARD-END edition-drift-0153
@@ -1587,7 +1825,7 @@ fi; shard_region_end
 
 # =============================================================================
 # THE EDITION IN THREE FILES (spec 0191). The edition is setlist.md (the core),
-# setlist-operations.md (Parts 7 to 10, Appendices A to C) and
+# setlist-operations.md (Parts 7 to 10, Appendices A to D) and
 # setlist-changelog.md (the Changelog). The upgrade skill reads the delta where
 # the Changelog now lives and writes all three into an upgrading instance (Q1:
 # the skill's replace step is the one writer, not the refresh); validate counts

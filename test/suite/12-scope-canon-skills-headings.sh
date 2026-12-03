@@ -166,6 +166,59 @@ fi
 fi; shard_region_end
 # <<< SHARD-END canon-skills-12
 
+# --- SESSION ZERO SAYS WHERE IT STANDS -----------------------------------------
+# The session-zero skill tells the agent to print one line at the end of every
+# round: the round, the rounds its mode has left at most, and the counts decided
+# and open, with an example for the ordinary mode and one for the deep mode.
+# >>> SHARD-BEGIN session-zero-stands cost=1
+if shard_region session-zero-stands; then
+SZ_SK="$ROOT/skills/new/SKILL.md"; SZ_MISS=""
+SZ_TXT="$(tr '\n' ' ' < "$SZ_SK" 2>/dev/null | tr -s ' ')"
+for sz_want in 'Say where the session stands at the end of every round of questions' \
+               'the rounds its mode has left at most' \
+               'Round 1 of at most 3 (ordinary):' \
+               'Round 4 of 9 (deep):' \
+               '(`Round 4b`)'; do
+  case "$SZ_TXT" in *"$sz_want"*) ;; *) SZ_MISS="$SZ_MISS [$sz_want]" ;; esac
+done
+if [[ -s "$SZ_SK" && -z "$SZ_MISS" ]]; then
+  ok "session zero stands: the new-project skill prints where the session stands, with an ordinary and a deep example"
+else
+  bad "session zero stands: the new-project skill prints where the session stands, with an ordinary and a deep example" "missing from skills/new/SKILL.md:$SZ_MISS"
+fi
+fi; shard_region_end
+# <<< SHARD-END session-zero-stands
+
+# --- THE REMOVE COMMAND WRAPS THE UNSTAMP SCRIPT ---------------------------------
+# skills/remove/SKILL.md is a person's command over scripts/unstamp.sh: the model
+# never invokes it, it runs the script only with --dry-run, it never hands the
+# script --yes as a command line, and it gives the apply to a terminal outside
+# the session, where the script asks for yes itself.
+# >>> SHARD-BEGIN remove-skill cost=1
+if shard_region remove-skill; then
+RM_SK="$ROOT/skills/remove/SKILL.md"; RM_BAD=""
+if [[ ! -s "$RM_SK" ]]; then
+  RM_BAD=" [skills/remove/SKILL.md is absent]"
+else
+  RM_FM="$(awk 'NR==1 && $0 != "---" { exit } NR>1 { if ($0 == "---") exit; print }' "$RM_SK")"
+  grep -qx 'name: remove' <<< "$RM_FM" || RM_BAD="$RM_BAD [name]"
+  grep -qx 'disable-model-invocation: true' <<< "$RM_FM" || RM_BAD="$RM_BAD [disable-model-invocation]"
+  RM_RUNS="$(grep -E 'unstamp\.sh' "$RM_SK" | grep -E '^[[:space:]]*bash ' || true)"
+  [[ "$RM_RUNS" == *'unstamp.sh" --dry-run .'* ]] || RM_BAD="$RM_BAD [no dry-run command line]"
+  printf '%s\n' "$RM_RUNS" | grep -v -- '--dry-run' | grep -q . && RM_BAD="$RM_BAD [a command line runs the script without --dry-run]"
+  grep -E 'unstamp\.sh[^`]*--yes' "$RM_SK" | grep -q . && RM_BAD="$RM_BAD [a command line passes --yes]"
+  RM_TXT="$(tr '\n' ' ' < "$RM_SK" | tr -s ' ')"
+  case "$RM_TXT" in *'Never pass `--yes` and never run the command for the engineer.'*) ;; *) RM_BAD="$RM_BAD [the never-run line]" ;; esac
+  case "$RM_TXT" in *'end this session first and then run it in a terminal'*) ;; *) RM_BAD="$RM_BAD [the terminal hand-over]" ;; esac
+fi
+if [[ -z "$RM_BAD" ]]; then
+  ok "remove skill: a person's command that runs the unstamp script only as a dry run and hands the apply to a terminal"
+else
+  bad "remove skill: a person's command that runs the unstamp script only as a dry run and hands the apply to a terminal" "skills/remove/SKILL.md:$RM_BAD"
+fi
+fi; shard_region_end
+# <<< SHARD-END remove-skill
+
 # --- A `..` AFTER A SYMLINKED COMPONENT, JUDGED WHERE THE KERNEL WRITES IT ------
 # (spec 0169, L2 F8.) The scope hook collapsed `..` in the TEXT, and bash's
 # logical cd did the same before pwd -P ran, so `link/../a.txt` with link ->
@@ -178,7 +231,7 @@ sd_fixture() { # sd_fixture <dir>: an armed instance on the trunk, with the two 
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/src/sub" "$d/docs/sub" "$d/specs" "$d/.claude"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'seed\n' > "$d/docs/readme.txt"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm seed >/dev/null 2>&1
   ln -s src/sub "$d/link" 2>/dev/null
@@ -233,7 +286,7 @@ if [[ -L "$SD/link" && -L "$SD/src/lnk" ]]; then
   [[ "$sd_got" == "SH-TRUNK-WRITE" ]] && ok "scope dotdot control 3: link/g.txt, the symlinked directory without a .., is a role-path write" \
     || bad "scope dotdot control 3: link/g.txt, the symlinked directory without a .., is a role-path write" "got [$sd_got]"
 else
-  ok "scope dotdot: SKIPPED BY NAME, this host cannot make the two symbolic links the finding needs"
+  skip "scope dotdot: SKIPPED BY NAME, this host cannot make the two symbolic links the finding needs"
 fi
 fi; shard_region_end
 # <<< SHARD-END scope-dotdot-0169
@@ -992,7 +1045,7 @@ done
 # trunk at all; absent stays defaulted.
 for bad_trunk in '""' '[]' '{}'; do
   TRV="$WORK/trunkval"; rm -rf "$TRV"; close_fixture "$TRV" no no answered no no true
-  printf '{"scaffolded":true,"trunk":%s,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' "$bad_trunk" > "$TRV/.claude/sdd.json"
+  printf '{"scaffolded":true,"trunk":%s,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' "$bad_trunk" > "$TRV/.claude/sdd.json"
   run_hook "$HOOKS/scope-hook.sh" "$TRV" "$(edit_payload "$TRV/src/app.js")"
   expect_deny "scope-hook trunk value: [$bad_trunk] is refused, not read as no trunk at all" "SH-TRUNK-INVALID"
 done
@@ -1000,7 +1053,7 @@ done
 # Backlog item 33a: the deny MESSAGE keeps its quote marks (nested double quotes
 # once concatenated them away).
 TRQ="$WORK/trunkquotes"; close_fixture "$TRQ" no no answered no no true
-printf '{"scaffolded":true,"trunk":"","gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$TRQ/.claude/sdd.json"
+printf '{"scaffolded":true,"trunk":"","gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$TRQ/.claude/sdd.json"
 run_hook "$HOOKS/scope-hook.sh" "$TRQ" "$(edit_payload "$TRQ/src/app.js")"
 expect_deny "scope-hook trunk message: the key is quoted where the text declares it" 'declares a "trunk" that is not'
 run_hook "$HOOKS/scope-hook.sh" "$TRQ" "$(edit_payload "$TRQ/src/app.js")"

@@ -1,0 +1,40 @@
+# Teams and diagrams
+
+The [README](README.md) covers the loop one developer runs. This page covers what Setlist adds when more than one person builds in a repository, and when a spec draws the change it makes. The discipline holds across a team, and a diagram is a set of claims the close checks. Most items link their boundary in [LIMITATIONS.md](LIMITATIONS.md).
+
+## The team
+
+- **The team round** in session zero and the retrofit asks who builds and how many at once, and how the trunk is protected. It asks who approves a spec, who may flip it ACTIVE and how long a claim may stand untouched, and writes the answers into a Team section of `product.md`.
+- **The Driver line** in a spec's header names who holds it. The checkpoint writes it at the ACTIVE flip from your declared identity or git's `user.email`, inside the hashed range, so anyone who reads the trunk sees who is building what. The driver key carries the same handle in the status record, which the board reads first.
+- **The forge check** runs as the status check `setlist forge check` on every pull request. It asks the merge the button would make what the git hooks ask, and names every pull-request edit to the enforcement paths. Require it on the trunk beside one approving review and code-owner review, which the check itself requires under `forge` custody. [Boundary](LIMITATIONS.md#forge-check-required).
+
+## Approval and custody
+
+- **Custody** decides what counts as a spec's approval: a signing key, or the forge's required review. A build whose approval is missing or has drifted is refused.
+- **`forge` custody** makes a spec's approval the ACTIVE flip landing on the protected trunk through the required review, with no signing key. [Boundary](LIMITATIONS.md#forge-check-required).
+- **Attestation off.** The checkpoint's hash refresh after the `Owns:` lines it appends prints what moved, the hash before and after, and any other edit it refuses.
+- **The CODEOWNERS bridge** makes `.githooks/`, `.claude/`, `specs/attest/` and `.github/` reviewed changes, and judges every spec's `Owns:` lines against the repository's ownership file. [Boundary](LIMITATIONS.md#codeowners-bridge).
+
+## Parallel work
+
+- **Parallel specs** run on two branches with disjoint `Owns:` sets and close in turn. The audit refuses the second of two overlapping closes by name until its branch carries the first close's change. [Boundary](LIMITATIONS.md#declarations-claim).
+- **The overlap report** comes earlier. At each `Owns:` line it appends, the checkpoint names every other ACTIVE spec on the trunk and every spec on a remote branch that declares the same file, with its driver, and refuses nothing.
+- **The claims are refused at push.** `pre-push` refuses a spec branch pushed before its ACTIVE flip is on the trunk, and a spec number the remote already holds under another slug. [Boundary](LIMITATIONS.md#declarations-claim).
+- **The merge-edit report** (git 2.38 and later) names every file a two-parent merge changed outside its conflicts, for a reviewer; it never refuses. [Boundary](LIMITATIONS.md#crafted-merges).
+
+## The gates and the session layer
+
+- **Three gate tiers**, `gates.commit`, `gates.close` and `gates.push` in `.claude/sdd.json`, name what runs at each layer. [Boundary](LIMITATIONS.md#fast-forward).
+- **The lite spec tier** keeps the parts the gates read and refuses a lite spec past five files as `SLH-LITE-OVERSIZED`. [Boundary](LIMITATIONS.md#declarations-claim).
+- **The bypass deny**, the session layer's one refusal, stops a command that disarms the git hooks for its own run. It reads heredocs and backslash continuations as a person writes them. [Boundary](LIMITATIONS.md#hard-deny-expansion).
+- **The scope hook's** advice about a write on the trunk reaches the agent. Its path matching resolves a relative path, a symlinked leaf (up to sixteen links, saying when it stops) and a role spelled in another case. [Boundary](LIMITATIONS.md#advisory-persuades).
+- **The Stop hook** refuses once to end a turn with a spec change unstaged, and the Stop hook's reasons lead with the fix. [Boundary](LIMITATIONS.md#stop-hook).
+- **Secret files** are named in the stamped deny list (`.env`, `.env.local`, `.env.production` and their kin), for the Read tool and for `cat`. A pattern there used to hide `.env.example`, the example environment file a session keeps current.
+
+## Diagrams
+
+- **Three diagram altitudes** (context, containers, components). Each file under `docs/diagrams/` opens with a four-line header, and a close's diagram field must name the files the closing commit touched. [Boundary](LIMITATIONS.md#diagram-checks).
+- **Node evidence.** A drawn path missing at the close is refused for the closing spec's own nodes, and inline edge labels are read as labels. [Boundary](LIMITATIONS.md#diagram-checks).
+- **A generated view as a lockfile**, opt-in through `diagram_command`, must equal that command's output at every close. [Boundary](LIMITATIONS.md#diagram-checks).
+- **Render validation** at the forge parses every Mermaid block under a pinned version and refuses one that does not parse. [Boundary](LIMITATIONS.md#diagram-checks).
+- **The `diagrams` skill and the Design sketch** let a spec draw the intended change, which `/setlist:checkpoint` folds into the living diagrams at the close.

@@ -167,7 +167,7 @@ if git -C "$ROOT" rev-list --all -- templates/git-hooks/ >/dev/null 2>&1 && [[ -
         "missing:$BLOB_MISSING; regenerate KNOWN_SETLIST_HOOK_BLOBS in setlist-delivery-lib.sh in this same commit (the recipe is in its comment)"
   fi
 else
-  ok "ownership blob list: history not visible here (export tree); the source-repo run asserts the list"
+  skip "ownership blob list: history not visible here (export tree); the source-repo run asserts the list"
 fi
 
 # The REAL upgrade state: a layer built from an EARLIER commit's actual bytes
@@ -191,10 +191,10 @@ if [[ -n "$OLDC" ]]; then
       ok "refresh F6d: a layer of an earlier commit's REAL bytes refreshes cleanly"
     fi
   else
-    ok "refresh F6d: historical bytes incomplete at $OLDC (file set differed); skipped"
+    skip "refresh F6d: historical bytes incomplete at $OLDC (file set differed); skipped"
   fi
 else
-  ok "refresh F6d: history not visible here (export tree); the source-repo run asserts the upgrade state"
+  skip "refresh F6d: history not visible here (export tree); the source-repo run asserts the upgrade state"
 fi
 
 # The ADJUSTED-copy direction, decided deliberately in fix round 3: an
@@ -355,7 +355,7 @@ rfi_hp_case() { # rfi_hp_case <label> <configured-value> <real-dir-under> <want:
 # TOP; an instance in a subdirectory must still see the repository's layer.
 RFI_HP_SUB="$WORK/rfi-hp-subroot"; rm -rf "$RFI_HP_SUB"; mkdir -p "$RFI_HP_SUB/app/.claude/hooks" "$RFI_HP_SUB/.myhooks"
 git_init "$RFI_HP_SUB"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$RFI_HP_SUB/app/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$RFI_HP_SUB/app/.claude/sdd.json"
 printf '#!/bin/sh\necho "top-level scan refusing"\nexit 1\n' > "$RFI_HP_SUB/.myhooks/pre-commit"
 chmod +x "$RFI_HP_SUB/.myhooks/pre-commit"
 git -C "$RFI_HP_SUB" config core.hooksPath .myhooks
@@ -539,12 +539,12 @@ else
 fi
 
 # Adversary round 3 finding 5, softened by round 4 finding 6: an instance
-# below the worktree top gets its ADVISORY hooks refreshed, the git-hook
-# boundary is skipped LOUDLY with the reason, nothing touches config, and the
-# run exits 3 because part of the promise is not in force.
+# below the worktree top gets its advisory hooks and (spec 0227) the hook set,
+# the settings are skipped LOUDLY with the reason, nothing touches config, and
+# the run exits 3 because part of the promise is not in force.
 RFI_SUB="$WORK/rfi-subinst"; rm -rf "$RFI_SUB"; mkdir -p "$RFI_SUB/app/.claude/hooks"
 git_init "$RFI_SUB"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$RFI_SUB/app/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$RFI_SUB/app/.claude/sdd.json"
 printf '#!/bin/sh\n# stale scope hook\n' > "$RFI_SUB/app/.claude/hooks/scope-hook.sh"
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_SUB/app" >"$WORK/rfi-subinst.out" 2>&1
 RFI_SUB_RC=$?
@@ -552,12 +552,12 @@ RFI_SUB_BAD=""
 [[ "$RFI_SUB_RC" -eq 3 ]] || RFI_SUB_BAD="$RFI_SUB_BAD rc=$RFI_SUB_RC(want 3)"
 grep -q 'NOT ARMED' "$WORK/rfi-subinst.out" || RFI_SUB_BAD="$RFI_SUB_BAD no-not-armed-note"
 [[ -z "$(git -C "$RFI_SUB" config --get core.hooksPath 2>/dev/null)" ]] || RFI_SUB_BAD="$RFI_SUB_BAD parent-config-touched"
-[[ ! -e "$RFI_SUB/app/.githooks" ]] || RFI_SUB_BAD="$RFI_SUB_BAD githooks-delivered-inert"
+cmp -s "$ROOT/templates/git-hooks/pre-push" "$RFI_SUB/app/.githooks/pre-push" || RFI_SUB_BAD="$RFI_SUB_BAD set-not-delivered"
 cmp -s "$HOOKS/scope-hook.sh" "$RFI_SUB/app/.claude/hooks/scope-hook.sh" || RFI_SUB_BAD="$RFI_SUB_BAD advisory-not-refreshed"
 if [[ -z "$RFI_SUB_BAD" ]]; then
-  ok "refresh F6j: below the worktree top the advisory layer refreshes, the boundary skips loudly, exit 3"
+  ok "refresh F6j: below the worktree top the hooks refresh, the settings skip loudly, exit 3"
 else
-  bad "refresh F6j: below the worktree top the advisory layer refreshes, the boundary skips loudly, exit 3" \
+  bad "refresh F6j: below the worktree top the hooks refresh, the settings skip loudly, exit 3" \
       "problems:$RFI_SUB_BAD; either an inert boundary shipped under a success message, or the advisory refresh was held hostage to a config git cannot honor here"
 fi
 # The stamp path: same start state, one decision computed BEFORE any write, so
@@ -627,7 +627,7 @@ RFI_R51="$WORK/rfi-r5-subforeign"; rm -rf "$RFI_R51"; mkdir -p "$RFI_R51/app/.cl
 git_init "$RFI_R51"
 mkdir -p "$RFI_R51/.git/hooks"
 printf '#!/bin/sh\nexit 1\n' > "$RFI_R51/.git/hooks/pre-commit"; chmod +x "$RFI_R51/.git/hooks/pre-commit"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$RFI_R51/app/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$RFI_R51/app/.claude/sdd.json"
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R51/app" >"$WORK/rfi-r51.out" 2>&1
 RFI_R51_RC=$?
 if [[ "$RFI_R51_RC" -eq 3 ]] && ! grep -q 'refusing to arm' "$WORK/rfi-r51.out" \
@@ -666,7 +666,7 @@ git -C "$LW/main" config core.hooksPath .husky
 printf 'x\n' > "$LW/main/f"; git -C "$LW/main" add f >/dev/null 2>&1; git -C "$LW/main" -c core.hooksPath=/dev/null commit -qm i >/dev/null 2>&1
 git -C "$LW/main" worktree add -q "$LW/lw" -b lwb >/dev/null 2>&1
 mkdir -p "$LW/lw/.claude/hooks"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$LW/lw/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$LW/lw/.claude/sdd.json"
 bash "$SCRIPTS/refresh-instance.sh" --apply "$LW/lw" >"$WORK/rfi-lw.out" 2>&1
 if [[ "$(git -C "$LW/main" config --get core.hooksPath)" == ".husky" ]] && grep -q 'LINKED worktree' "$WORK/rfi-lw.out"; then
   ok "refresh R5d: a linked worktree refreshes advisory-only; the main worktree's layer is untouched"
@@ -704,6 +704,10 @@ fi; shard_region_end
 # >>> SHARD-BEGIN refresh-crlf-10 smoke=crlf cost=2
 # The ROUND 6 pins, split out of ownership-refresh-10 so the platform smoke can carry CRLF (spec 0168, item 8).
 if shard_region refresh-crlf-10; then
+# EACH CASE KEEPS ITS EXIT CODE AND ITS STDERR, AND PRINTS BOTH ON A FAILURE (spec 0237, fix round 5, the validator
+# C49 item 2i): three reds in this region during the walk came with an empty detail line, so a crash (an exit 139)
+# could not be told from a refusal. rfi_r6_said <rc> <stdout file> <stderr file>: the three, bounded.
+rfi_r6_said() { printf 'exit %s; stdout: %s; stderr: %s' "$1" "$(tail -n 3 "$2" 2>/dev/null | tr '\n' ' ' | cut -c1-240)" "$(tail -n 3 "$3" 2>/dev/null | tr '\n' ' ' | cut -c1-240)"; }
 # =============================================================================
 # ROUND 6 PINS.
 # =============================================================================
@@ -712,12 +716,12 @@ if shard_region refresh-crlf-10; then
 RFI_R61="$WORK/rfi-r6-cleaned"; rfi_fixture "$RFI_R61" ""
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R61" >/dev/null 2>&1
 rm -rf "$RFI_R61/.githooks"
-bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R61" >"$WORK/rfi-r61.out" 2>&1
+bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R61" >"$WORK/rfi-r61.out" 2>"$WORK/rfi-r61.err"; RFI_R61_RC=$?
 if ! grep -q 'refusing to arm' "$WORK/rfi-r61.out" && [[ -x "$RFI_R61/.githooks/pre-commit" ]]; then
   ok "refresh R6a: a cleaned-away .githooks re-arms; the absent arming target is ours to create"
 else
   bad "refresh R6a: a cleaned-away .githooks re-arms; the absent arming target is ours to create" \
-      "git clean -fdx dead-ended the instance with a refusal naming a layer that does not exist"
+      "git clean -fdx dead-ended the instance with a refusal naming a layer that does not exist; $(rfi_r6_said "$RFI_R61_RC" "$WORK/rfi-r61.out" "$WORK/rfi-r61.err")"
 fi
 # R6-2: a CRLF checkout of our own hooks is still ours.
 RFI_R62="$WORK/rfi-r6-crlf"; rfi_fixture "$RFI_R62" ""
@@ -727,39 +731,71 @@ for h in pre-commit pre-merge-commit pre-push setlist-hook-lib.sh; do
 done
 chmod +x "$RFI_R62/.githooks/pre-commit" "$RFI_R62/.githooks/pre-merge-commit" "$RFI_R62/.githooks/pre-push"
 git -C "$RFI_R62" config core.hooksPath .githooks
-bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R62" >"$WORK/rfi-r62.out" 2>&1
+bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R62" >"$WORK/rfi-r62.out" 2>"$WORK/rfi-r62.err"; RFI_R62_RC=$?
 if ! grep -q 'refusing to arm' "$WORK/rfi-r62.out"; then
   ok "refresh R6b: a CRLF checkout of our own hooks is still ours (git rewrote the bytes, not the operator)"
 else
   bad "refresh R6b: a CRLF checkout of our own hooks is still ours (git rewrote the bytes, not the operator)" \
-      "the ordinary Windows checkout was named foreign and every upgrade dead-ended"
+      "the ordinary Windows checkout was named foreign and every upgrade dead-ended; $(rfi_r6_said "$RFI_R62_RC" "$WORK/rfi-r62.out" "$WORK/rfi-r62.err")"
 fi
-# R6-3: a linked worktree still receives trunk-audit.sh with the advisory half.
-LW6="$WORK/rfi-r6-lw"; rm -rf "$LW6"; mkdir -p "$LW6/main/.claude/hooks"
+# R6-3: a linked worktree receives the whole hook set, the audit with the library it reads (spec
+# 0227, M4; the audit and its library are one unit since 0213). Each case keeps the report and prints
+# its tail on failure (S3.16). R6c: the branch carries this plugin's hooks and library. R6c3: a CRLF
+# checkout of them (Git for Windows). R6c2: no library, which now arrives with the audit.
+LW6="$WORK/rfi-r6-lw"; rm -rf "$LW6"; mkdir -p "$LW6/main/.claude/hooks" "$LW6/main/.githooks"
 git_init "$LW6/main"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$LW6/main/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$LW6/main/.claude/sdd.json"
+cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" "$ROOT/templates/git-hooks/pre-push" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$LW6/main/.githooks/"
 git -C "$LW6/main" add -A >/dev/null 2>&1; git -C "$LW6/main" -c core.hooksPath=/dev/null commit -qm i >/dev/null 2>&1
 git -C "$LW6/main" worktree add -q "$LW6/lw" -b lw6 >/dev/null 2>&1
 mkdir -p "$LW6/lw/.claude/hooks"
-bash "$SCRIPTS/refresh-instance.sh" --apply "$LW6/lw" >/dev/null 2>&1
-if [[ -f "$LW6/lw/.claude/hooks/trunk-audit.sh" ]]; then
-  ok "refresh R6c: the linked worktree receives trunk-audit.sh with the advisory half"
+bash "$SCRIPTS/refresh-instance.sh" --apply "$LW6/lw" > "$WORK/rfi-r6-lw.out" 2> "$WORK/rfi-r6-lw.err"; LW6_RC=$?
+if cmp -s "$SCRIPTS/trunk-audit.sh" "$LW6/lw/.claude/hooks/trunk-audit.sh"; then
+  ok "refresh R6c: the linked worktree carrying this plugin's library receives trunk-audit.sh"
 else
-  bad "refresh R6c: the linked worktree receives trunk-audit.sh with the advisory half" \
-      "the tool pre-push resolves was skipped with the boundary and every push would be refused for want of it"
+  bad "refresh R6c: the linked worktree carrying this plugin's library receives trunk-audit.sh" \
+      "pre-push would refuse every push for want of it: $(rfi_r6_said "$LW6_RC" "$WORK/rfi-r6-lw.out" "$WORK/rfi-r6-lw.err")"
+fi
+LW6C="$WORK/rfi-r6-lw3"; rm -rf "$LW6C"; mkdir -p "$LW6C/main/.claude/hooks" "$LW6C/main/.githooks"
+git_init "$LW6C/main"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$LW6C/main/.claude/sdd.json"
+for h in pre-commit pre-merge-commit pre-push setlist-hook-lib.sh; do sed $'s/$/\r/' "$ROOT/templates/git-hooks/$h" > "$LW6C/main/.githooks/$h"; done
+git -C "$LW6C/main" add -A >/dev/null 2>&1; git -C "$LW6C/main" -c core.hooksPath=/dev/null commit -qm i >/dev/null 2>&1
+git -C "$LW6C/main" worktree add -q "$LW6C/lw" -b lw6c3 >/dev/null 2>&1
+mkdir -p "$LW6C/lw/.claude/hooks"
+bash "$SCRIPTS/refresh-instance.sh" --apply "$LW6C/lw" > "$WORK/rfi-r6-lw3.out" 2> "$WORK/rfi-r6-lw3.err"; LW6C_RC=$?
+if cmp -s "$SCRIPTS/trunk-audit.sh" "$LW6C/lw/.claude/hooks/trunk-audit.sh"; then
+  ok "refresh R6c3: a linked worktree carrying a CRLF checkout of this plugin's library receives trunk-audit.sh"
+else
+  bad "refresh R6c3: a linked worktree carrying a CRLF checkout of this plugin's library receives trunk-audit.sh" \
+      "a line-ending rewrite read as another release's: $(rfi_r6_said "$LW6C_RC" "$WORK/rfi-r6-lw3.out" "$WORK/rfi-r6-lw3.err")"
+fi
+LW6B="$WORK/rfi-r6-lw2"; rm -rf "$LW6B"; mkdir -p "$LW6B/main/.claude/hooks"
+git_init "$LW6B/main"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$LW6B/main/.claude/sdd.json"
+git -C "$LW6B/main" add -A >/dev/null 2>&1; git -C "$LW6B/main" -c core.hooksPath=/dev/null commit -qm i >/dev/null 2>&1
+git -C "$LW6B/main" worktree add -q "$LW6B/lw" -b lw6b2 >/dev/null 2>&1
+mkdir -p "$LW6B/lw/.claude/hooks"
+bash "$SCRIPTS/refresh-instance.sh" --apply "$LW6B/lw" > "$WORK/rfi-r6-lw2.out" 2> "$WORK/rfi-r6-lw2.err"; LW6B_RC=$?
+if cmp -s "$SCRIPTS/trunk-audit.sh" "$LW6B/lw/.claude/hooks/trunk-audit.sh" && cmp -s "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$LW6B/lw/.githooks/setlist-hook-lib.sh"; then
+  ok "refresh R6c2: a linked worktree carrying no library receives it with the audit, so the audit can run"
+else
+  bad "refresh R6c2: a linked worktree carrying no library receives it with the audit, so the audit can run" \
+      "$(rfi_r6_said "$LW6B_RC" "$WORK/rfi-r6-lw2.out" "$WORK/rfi-r6-lw2.err")"
 fi
 # R6-5: stamp's linked-worktree skip names the shared config, not the top.
 STL="$WORK/stamp-r6-lw"; rm -rf "$STL"; mkdir -p "$STL/main"
 git_init "$STL/main"
 git -C "$STL/main" -c core.hooksPath=/dev/null commit -q --allow-empty -m i >/dev/null 2>&1
 git -C "$STL/main" worktree add -q "$STL/lw" -b lw6b >/dev/null 2>&1
-bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" "$STL/lw" >"$WORK/stamp-r6.out" 2>&1
+bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" "$STL/lw" >"$WORK/stamp-r6.out" 2>"$WORK/stamp-r6.err"
 STL_RC=$?
+cat "$WORK/stamp-r6.err" >> "$WORK/stamp-r6.out"
 if [[ "$STL_RC" -eq 4 ]] && grep -q 'LINKED worktree' "$WORK/stamp-r6.out" && ! grep -q 'sits BELOW the top' "$WORK/stamp-r6.out"; then
   ok "stamp R6d: the linked-worktree skip names the shared config, not a top the operator is already at"
 else
   bad "stamp R6d: the linked-worktree skip names the shared config, not a top the operator is already at" \
-      "rc=$STL_RC; the diagnostic told the operator to go where they were standing"
+      "rc=$STL_RC; the diagnostic told the operator to go where they were standing; $(rfi_r6_said "$STL_RC" "$WORK/stamp-r6.out" "$WORK/stamp-r6.err")"
 fi
 
 fi; shard_region_end
@@ -824,7 +860,7 @@ fi
 RFI_R7="$WORK/rfi-r7-clone"; rm -rf "$RFI_R7"
 private_copy -q "$R7O" "$RFI_R7" 2>/dev/null
 mkdir -p "$RFI_R7/.claude/hooks"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$RFI_R7/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$RFI_R7/.claude/sdd.json"
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R7" >"$WORK/rfi-r7.out" 2>&1
 if [[ $? -ne 0 ]] && grep -qE 'refusing to arm' "$WORK/rfi-r7.out" && grep -q 'project scanner' "$RFI_R7/.githooks/pre-commit"; then
   ok "refresh R7d: the clone state refuses identically on the refresh path; the two deliveries agree"
@@ -864,7 +900,7 @@ mkdir -p "$R8B/.githooks" "$R8B/.claude/hooks"
 printf '#!/bin/sh\nexit 1\n' > "$R8B/.githooks/pre-commit"
 printf '#!/bin/sh\nexit 0\n' > "$R8B/.githooks/commit-msg"
 chmod +x "$R8B/.githooks/"*
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$R8B/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$R8B/.claude/sdd.json"
 bash "$SCRIPTS/refresh-instance.sh" --apply "$R8B" >"$WORK/r8b.out" 2>&1
 if grep -qE 'foreign: (commit-msg pre-commit|pre-commit commit-msg)' "$WORK/r8b.out"; then
   ok "refresh R8b: the arming-target refusal names the target's own files, never 'unresolvable'"
@@ -878,11 +914,11 @@ mkdir -p "$R8C/scripts" "$R8C/.githooks" "$R8C/.claude/hooks"
 printf '#!/bin/sh\necho SCAN\nexit 1\n' > "$R8C/scripts/secrets.sh"; chmod +x "$R8C/scripts/secrets.sh"
 ln -s ../scripts/secrets.sh "$R8C/.githooks/pre-commit"
 R8C_LINK=no; [[ -L "$R8C/.githooks/pre-commit" ]] && R8C_LINK=yes # the case needs its link (spec 0179)
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$R8C/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$R8C/.claude/sdd.json"
 git -C "$R8C" config core.hooksPath .githooks
 SETLIST_ADOPT_HOOKSPATH=1 bash "$SCRIPTS/refresh-instance.sh" --apply "$R8C" >"$WORK/r8c.out" 2>&1
 if [[ "$R8C_LINK" == no ]]; then
-  ok "refresh R8c: SKIPPED BY NAME, $LINK_WHY"
+  skip "refresh R8c: SKIPPED BY NAME, $LINK_WHY"
 elif grep -q 'echo SCAN' "$R8C/scripts/secrets.sh" && [[ ! -L "$R8C/.githooks/pre-commit" ]] \
    && cmp -s "$ROOT/templates/git-hooks/pre-commit" "$R8C/.githooks/pre-commit" \
    && grep -q 'was a symlink' "$WORK/r8c.out"; then
@@ -900,11 +936,11 @@ R9A="$WORK/r9-dangling"; rm -rf "$R9A"; mkdir -p "$R9A/outside"; git_init "$R9A/
 mkdir -p "$R9A/proj/.githooks" "$R9A/proj/.claude/hooks"
 ln -s ../../outside/planted "$R9A/proj/.githooks/pre-commit"
 R9A_LINK=no; [[ -L "$R9A/proj/.githooks/pre-commit" ]] && R9A_LINK=yes # the case needs its link (spec 0179)
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$R9A/proj/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$R9A/proj/.claude/sdd.json"
 git -C "$R9A/proj" config core.hooksPath .githooks
 SETLIST_ADOPT_HOOKSPATH=1 bash "$SCRIPTS/refresh-instance.sh" --apply "$R9A/proj" >"$WORK/r9a.out" 2>&1
 if [[ "$R9A_LINK" == no ]]; then
-  ok "refresh R9a: SKIPPED BY NAME, $LINK_WHY"
+  skip "refresh R9a: SKIPPED BY NAME, $LINK_WHY"
 elif [[ ! -e "$R9A/outside/planted" && ! -L "$R9A/proj/.githooks/pre-commit" ]] \
    && cmp -s "$ROOT/templates/git-hooks/pre-commit" "$R9A/proj/.githooks/pre-commit" \
    && grep -q 'DANGLING' "$WORK/r9a.out"; then
@@ -951,14 +987,14 @@ if perm_fixture_bites "$R9C/.githooks" "refresh R9c"; then
 else
   chmod 755 "$R9C/.githooks"
 fi
-# R9d: stamp's skip notes no longer claim files that were not delivered.
+# R9d: stamp's skip note says what was delivered (the hook files, spec 0227) and what was not.
 R9D="$WORK/r9-note"; rm -rf "$R9D"; mkdir -p "$R9D"; git_init "$R9D"
 mkdir -p "$R9D/app"/src "$R9D/app"/tests && : > "$R9D/app"/src/.gitkeep && : > "$R9D/app"/tests/.gitkeep # spec 0179: a retrofit's role paths exist before its stamp
 bash "$ROOT/scripts/stamp.sh" "$R7_ANS" "$R9D/app" >"$WORK/r9d.out" 2>"$WORK/r9d.err"
-if ! grep -q 'are stamped into .githooks' "$WORK/r9d.err" && grep -q 'NOT delivered here' "$WORK/r9d.err"; then
-  ok "stamp R9d: the skip note says the boundary was not delivered, which is what happened"
+if ! grep -q 'are stamped into .githooks' "$WORK/r9d.err" && grep -q 'hook files were delivered here' "$WORK/r9d.err"; then
+  ok "stamp R9d: the skip note says the hook files were delivered and the settings were not"
 else
-  bad "stamp R9d: the skip note says the boundary was not delivered, which is what happened" \
+  bad "stamp R9d: the skip note says the hook files were delivered and the settings were not" \
       "a sentence that is false when it prints, contradicted by the same run's stdout"
 fi
 
@@ -983,7 +1019,7 @@ bash "$ROOT/scripts/stamp.sh" "$R7_ANS" "$R11A/repo" >"$WORK/r11a.out" 2>&1
 R11A_RC=$?
 # The case needs its symlink; an account without the right to make one cannot (spec 0179).
 if [[ ! -L "$R11A/repo/.githooks" ]]; then
-  ok "stamp R11a: SKIPPED BY NAME, $LINK_WHY"
+  skip "stamp R11a: SKIPPED BY NAME, $LINK_WHY"
 elif [[ $R11A_RC -ne 0 ]] && grep -qi 'SYMLINK' "$WORK/r11a.out" && [[ ! -e "$R11A/shared/pre-commit" ]]; then
   ok "stamp R11a: a symlinked .githooks refuses and writes nothing at the link target"
 else
@@ -993,7 +1029,7 @@ fi
 # R11b: a .githooks/<hook> that is a directory refuses on the refresh path.
 R11B="$WORK/r11-dirhook"; rm -rf "$R11B"; mkdir -p "$R11B/.claude/hooks" "$R11B/.githooks/pre-commit"
 git_init "$R11B"; git -C "$R11B" config core.hooksPath .githooks
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$R11B/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$R11B/.claude/sdd.json"
 bash "$SCRIPTS/refresh-instance.sh" --apply "$R11B" >"$WORK/r11b.out" 2>&1
 if [[ $? -ne 0 ]] && grep -qi 'DIRECTORY' "$WORK/r11b.out"; then
   ok "refresh R11b: a hook name that is a directory refuses instead of reporting delivered"
@@ -1082,7 +1118,7 @@ chmod +x "$GITOLD/git"
 
 GV="$WORK/gitver"; rm -rf "$GV"; mkdir -p "$GV/src" "$GV/specs" "$GV/.claude"
 git_init "$GV"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$GV/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$GV/.claude/sdd.json"
 printf 'x\n' > "$GV/src/app.js"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$GV/specs/STATUS.md"
 git -C "$GV" add -A >/dev/null 2>&1; git -C "$GV" commit -qm stamp >/dev/null 2>&1
@@ -1148,7 +1184,7 @@ diag_fixture() { # diag_fixture <dir> <diagram-answer>
   git_init "$d"; git -C "$d" config merge.ff false
   cp "$ROOT"/templates/git-hooks/* "$d/.githooks/"; chmod +x "$d"/.githooks/*
   cp "$ROOT/scripts/trunk-audit.sh" "$d/.claude/hooks/trunk-audit.sh"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1
@@ -1301,7 +1337,7 @@ f7_inst() { # f7_inst <dir> <remote-default-branch>
   # run of this harness omitted it and refused everything including its own
   # controls, which is the tell that a fixture is wrong rather than a finding.
   cp "$ROOT/scripts/trunk-audit.sh" "$d/.claude/hooks/trunk-audit.sh"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1
@@ -1364,19 +1400,26 @@ git -C "$F7D" remote set-head origin -d >/dev/null 2>&1
 git -C "$F7D" remote set-url origin /nope/nothere.git
 git -C "$F7D" remote set-url --push origin "$F7D-rem.git"
 ( cd "$F7D" && git push origin main:refs/heads/master ) >"$WORK/f7f.out" 2>&1
-if grep -q 'SLH-REMOTE-UNRESOLVED' "$WORK/f7f.out" && ! git -C "$F7D-rem.git" cat-file -e refs/heads/master:src/fresh.js 2>/dev/null; then
-  ok "remote trunk b: a remote whose trunk cannot be resolved refuses by name instead of auditing the wrong ref"
+# SINCE SPEC 0212 (item 6, Q6 as ruled) pre-push reads the remote at the location the push reaches,
+# the push url, as the claim arms do since 0210: this split-url remote's trunk is RESOLVED there, so
+# the push is audited at the remote it reaches and refused by its own code, never landed.
+if grep -qF '[SLH-DIRECT-COMMIT]' "$WORK/f7f.out" && ! git -C "$F7D-rem.git" cat-file -e refs/heads/master:src/fresh.js 2>/dev/null; then
+  ok "remote trunk b: a remote whose fetch url is unreachable is read at its push url, and the push is audited there and refused"
 else
-  bad "remote trunk b: a remote whose trunk cannot be resolved refuses by name instead of auditing the wrong ref" \
-      "expected SLH-REMOTE-UNRESOLVED and src/fresh.js NOT on the remote; got [$(grep -oE 'SLH-[A-Z-]+|audited [^,]*' "$WORK/f7f.out" | head -1)] and landed=$(git -C "$F7D-rem.git" cat-file -e refs/heads/master:src/fresh.js 2>/dev/null && echo yes || echo no)"
+  bad "remote trunk b: a remote whose fetch url is unreachable is read at its push url, and the push is audited there and refused" \
+      "got [$(grep -oE 'SLH-[A-Z-]+|audited [^,]*' "$WORK/f7f.out" | head -1)] and landed=$(git -C "$F7D-rem.git" cat-file -e refs/heads/master:src/fresh.js 2>/dev/null && echo yes || echo no)"
 fi
 # (b2) The refusal ends on its own reason (spec 0196, the 2.13.0 leg's F12): the hook used to
-# fall through to the trunk-violation trailer, which is false when nothing was audited.
-if grep -q 'SLH-REMOTE-UNRESOLVED' "$WORK/f7f.out" && ! grep -q 'carries work that did not arrive' "$WORK/f7f.out"; then
+# fall through to the trunk-violation trailer, which is false when nothing was audited. Since 0212
+# the push location is what is read, and git refuses a push to an unreachable location before
+# pre-push runs, so the branch is reached by running the hook as git would with a location that
+# cannot be read and no ref line naming the trunk.
+( cd "$F7D" && printf '' | bash .githooks/pre-push origin /nope/nothere.git ) >"$WORK/f7g.out" 2>&1
+if grep -q 'SLH-REMOTE-UNRESOLVED' "$WORK/f7g.out" && ! grep -q 'carries work that did not arrive' "$WORK/f7g.out"; then
   ok "remote trunk b2: an unresolved remote's refusal ends on its own reason, never the trunk-violation trailer"
 else
   bad "remote trunk b2: an unresolved remote's refusal ends on its own reason, never the trunk-violation trailer" \
-      "$(grep -E 'SLH-REMOTE-UNRESOLVED|carries work' "$WORK/f7f.out" | head -n 3)"
+      "$(grep -E 'SLH-REMOTE-UNRESOLVED|carries work' "$WORK/f7g.out" | head -n 3)"
 fi
 
 # (c) CONTROL: where the two trunk names agree, the local-name test catches it.
@@ -1434,7 +1477,7 @@ f6_inst() { # f6_inst <dir>
   local d="$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
   git_init "$d"; git -C "$d" config merge.ff false
   cp "$ROOT"/templates/git-hooks/* "$d/.githooks/"; chmod +x "$d"/.githooks/*
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1
@@ -1534,7 +1577,7 @@ ta_fixture() { # ta_fixture <dir> <good|bad>
   local d="$1" kind="$2"; rm -rf "$d"
   mkdir -p "$d/src" "$d/specs" "$d/.claude"; git_init "$d"
   git -C "$d" config merge.ff false
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | First | QUEUED | q |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm stamp >/dev/null 2>&1
@@ -1692,7 +1735,7 @@ fi
 # attack. So they were fixed rather than documented.
 # The library function directly, which is what both git hooks call.
 GCLIB="$WORK/gate-lib"; rm -rf "$GCLIB"; mkdir -p "$GCLIB/.claude"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"","roles":{"src":"src"}}\n' > "$GCLIB/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$GCLIB/.claude/sdd.json"
 GC_OUT="$(SLH_REFUSED=0; . "$ROOT/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1; slh_run_gate_command "$GCLIB" 2>&1; printf '|rc=%s' "$?")" # fail-open-ok: sourcing noise is discarded; the rc suffix is what the test reads
 if printf '%s' "$GC_OUT" | grep -q 'SLH-NO-GATE-COMMAND'; then
   ok "gate empty a: a SCAFFOLDED instance with no gate_command refuses instead of skipping the suite silently"
@@ -1700,7 +1743,7 @@ else
   bad "gate empty a: a SCAFFOLDED instance with no gate_command refuses instead of skipping the suite silently" \
       "it returned without a code, which is the stamped default state merging with no suite run"
 fi
-printf '{"trunk":"main","scaffolded":false,"gate_command":"","roles":{"src":"src"}}\n' > "$GCLIB/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":false,"gate_command":"","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$GCLIB/.claude/sdd.json"
 GC_OUT2="$(SLH_REFUSED=0; . "$ROOT/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1; slh_run_gate_command "$GCLIB" 2>&1; printf '|rc=%s' "$?")" # fail-open-ok: as above
 if printf '%s' "$GC_OUT2" | grep -q 'SLH-NO-GATE-COMMAND'; then
   bad "gate empty b control: BEFORE scaffolding an empty gate_command is still skipped" \
@@ -1714,7 +1757,7 @@ fi
 ffa_fixture() { # ffa_fixture <dir> <diagram-line-or-empty>
   local d="$1" diag="$2"; rm -rf "$d"
   mkdir -p "$d/src" "$d/specs" "$d/.claude"; git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0002 | X | QUEUED | q |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm stamp >/dev/null 2>&1
@@ -1785,7 +1828,7 @@ fi
 # up: there the close SET was wrong, here the TRIGGER was.
 ev_fixture() { # ev_fixture <dir>
   local d="$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude"; git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0002 | D | ACTIVE | x |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0002 - D\n\nStatus: ACTIVE\n' > "$d/specs/0002-d.md"
@@ -1872,7 +1915,7 @@ fi
 EV8_BAD=""
 for ev8 in HEAD '@' '@{-1}'; do
   EV8="$WORK/ev8"; ev_fixture "$EV8"
-  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' "$ev8" > "$EV8/.claude/sdd.json"
+  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' "$ev8" > "$EV8/.claude/sdd.json"
   git -C "$EV8" add -A >/dev/null 2>&1; git -C "$EV8" commit -qm "record trunk" >/dev/null 2>&1
   bash "$SCRIPTS/trunk-audit.sh" "$EV8" >/dev/null 2>&1
   [[ "$?" -eq 2 ]] || EV8_BAD="$EV8_BAD $ev8"
@@ -2139,7 +2182,7 @@ fi
 SDDSW="$WORK/sdd-switch"; rm -rf "$SDDSW" "$SDDSW-rem.git"
 mkdir -p "$SDDSW/src" "$SDDSW/specs" "$SDDSW/.claude/hooks" "$SDDSW/.githooks"
 git_init "$SDDSW"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$SDDSW/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SDDSW/.claude/sdd.json"
 printf 'x\n' > "$SDDSW/src/app.js"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$SDDSW/specs/STATUS.md"
 cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
@@ -2242,7 +2285,7 @@ SDDSD="$WORK/sdd-switch-d"; rm -rf "$SDDSD" "$SDDSD-rem.git"; git_init "$SDDSD"
 git -C "$SDDSD" checkout -q -b legacy; printf 'legacy\n' > "$SDDSD/legacy.txt"
 git -C "$SDDSD" add -A >/dev/null 2>&1; git -C "$SDDSD" commit -qm legacy >/dev/null 2>&1; git -C "$SDDSD" checkout -q main
 mkdir -p "$SDDSD/src" "$SDDSD/specs" "$SDDSD/.claude/hooks" "$SDDSD/.githooks"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$SDDSD/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SDDSD/.claude/sdd.json"
 printf 'x\n' > "$SDDSD/src/app.js"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$SDDSD/specs/STATUS.md"
 cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
@@ -2334,6 +2377,105 @@ fi
 fi; shard_region_end
 # <<< SHARD-END hooks-round11
 
+# --- A PUSH THAT REMOVES THE CONFIGURATION FROM A GOVERNED BRANCH IS REFUSED (spec 0220, fix round 14) ---
+# The tenth leg's F1 and F2: a plain git rm .claude/sdd.json, a commit and a push left the checkout and
+# every pushed tip without the file, so pre-push read the push as unrelated work and exited 0 in silence,
+# before the scan and the audit, and every later push with it. The remote's tip of the pushed branch
+# decides now: where it carries the file, the push is refused by name (SLH-CONFIG-REMOVED). A stamped
+# instance pushed once to a bare remote (g, h, i); a first push of the same tree to an empty remote (j).
+# A remote tip another clone moved and this one does not hold, under --force: refused SLH-CONFIG-UNREAD
+# until fetched (k), then SLH-CONFIG-REMOVED (l) (spec 0220, fix round 16, the eleventh leg's F3).
+# switch c (hooks-round11) keeps the legacy branch the remote never governed.
+# >>> SHARD-BEGIN config-removed-0220 cost=2
+if shard_region config-removed-0220; then
+CR="$WORK/config-removed"; rm -rf "$CR" "$CR.git" "$CR-empty.git"; mkdir -p "$CR"
+printf 'project_name=Removed\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$CR.answers"
+if git -C "$CR" init -q -b main 2>/dev/null && bash "$ROOT/scripts/stamp.sh" "$CR.answers" "$CR" > "$CR.stamp.log" 2>&1; then
+  git -C "$CR" config user.email a@x.test; git -C "$CR" config user.name a; git -C "$CR" config merge.ff false
+  git -C "$CR" add -A && git -C "$CR" commit -q --no-verify -m "chore: stamp"
+  CR_STAMP="$(git -C "$CR" rev-parse HEAD)"
+  git init -q --bare "$CR.git" && git --git-dir="$CR.git" symbolic-ref HEAD refs/heads/main
+  git -C "$CR" remote add origin "$CR.git" && git -C "$CR" push -q origin main > /dev/null 2>&1
+  git -C "$CR" rm -q .claude/sdd.json && git -C "$CR" commit -q -m "remove the configuration" > /dev/null 2>&1
+  # g: the push is refused by name, and the remote's main does not move
+  CR_BEFORE="$(git --git-dir="$CR.git" rev-parse main)"
+  CR_OUT="$(git -C "$CR" push origin main 2>&1)"; CR_RC=$?
+  CR_AFTER="$(git --git-dir="$CR.git" rev-parse main)"
+  if [[ "$CR_RC" -ne 0 && "$CR_BEFORE" == "$CR_AFTER" ]] && grep -qF '[SLH-CONFIG-REMOVED]' <<< "$CR_OUT" \
+     && grep -qF 'this push would take refs/heads/main out of governance' <<< "$CR_OUT" && grep -qF 'run /setlist:remove, which hands over the removal command' <<< "$CR_OUT"; then
+    ok "0220 config-removed r14 g: a push that deletes .claude/sdd.json from a branch the remote governs is refused by name, the remote unmoved"
+  else
+    bad "0220 config-removed r14 g: a push that deletes .claude/sdd.json from a branch the remote governs is refused by name, the remote unmoved" "rc=$CR_RC remote ${CR_BEFORE:0:7}->${CR_AFTER:0:7}: $(grep -E 'SLH-|->' <<< "$CR_OUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
+  fi
+  # i: the forge check reads the same range as NOT-AN-INSTANCE: the two layers agree
+  CR_FC="$(bash "$CR/.claude/hooks/forge-check.sh" --instance "$CR" --base "$CR_STAMP" --head HEAD --forge none 2>&1)"; CR_FCRC=$?
+  if [[ "$CR_FCRC" -ne 0 ]] && grep -qF '[FC-NOT-AN-INSTANCE]' <<< "$CR_FC"; then
+    ok "0220 config-removed r14 i: the forge check refuses the same range as FC-NOT-AN-INSTANCE, so the push and the forge layer agree"
+  else
+    bad "0220 config-removed r14 i: the forge check refuses the same range as FC-NOT-AN-INSTANCE, so the push and the forge layer agree" "rc=$CR_FCRC: $(grep -o '\[[A-Z-]*\]' <<< "$CR_FC" | sort -u | tr '\n' ' ') $(tail -1 <<< "$CR_FC" | cut -c1-200)"
+  fi
+  # h: the documented escape still lands the push, announced
+  CR_OUT="$(SETLIST_SKIP_HOOKS=1 git -C "$CR" push origin main 2>&1)"; CR_RC=$?
+  if [[ "$CR_RC" -eq 0 && "$(git --git-dir="$CR.git" rev-parse main)" == "$(git -C "$CR" rev-parse HEAD)" ]] \
+     && grep -qF 'pre-push skipped ENTIRELY by SETLIST_SKIP_HOOKS=1' <<< "$CR_OUT"; then
+    ok "0220 config-removed r14 h: the same push under SETLIST_SKIP_HOOKS=1 lands, and the skip is announced"
+  else
+    bad "0220 config-removed r14 h: the same push under SETLIST_SKIP_HOOKS=1 lands, and the skip is announced" "rc=$CR_RC: $(tail -2 <<< "$CR_OUT" | tr '\n' ' ' | cut -c1-240)"
+  fi
+  # j: a first push of the tree without the file to an empty remote stays ungoverned (no remote tip to read)
+  git init -q --bare "$CR-empty.git" && git -C "$CR" remote add empty "$CR-empty.git"
+  CR_OUT="$(git -C "$CR" push empty main 2>&1)"; CR_RC=$?
+  if [[ "$CR_RC" -eq 0 ]] && ! grep -q 'SLH-' <<< "$CR_OUT"; then
+    ok "0220 config-removed r14 j: a first push of a tree without .claude/sdd.json to an empty remote stays ungoverned, silently"
+  else
+    bad "0220 config-removed r14 j: a first push of a tree without .claude/sdd.json to an empty remote stays ungoverned, silently" "rc=$CR_RC: $(grep -E 'SLH-' <<< "$CR_OUT" | head -2 | tr '\n' ' ' | cut -c1-240)"
+  fi
+  # k and l (spec 0220, fix round 16, the eleventh leg's F3): THE REMOTE'S TIP NOT HELD HERE. Another
+  # clone moved the remote's main, so this clone cannot read whether that tip carries the file, and
+  # under --force git sends the push whatever the remote's tip is: the old hook named the tip and exited
+  # 0, and the forced push deleted the file from the trunk. A check that could not read refuses now
+  # (SLH-CONFIG-UNREAD), and once the branch is fetched the held arm reads it (SLH-CONFIG-REMOVED).
+  CRK="$CR-k"; rm -rf "$CRK" "$CRK.git" "$CRK-other"
+  git init -q --bare "$CRK.git" && git --git-dir="$CRK.git" symbolic-ref HEAD refs/heads/main
+  git -C "$CR" -c core.hooksPath=/dev/null push -q "$CRK.git" "$CR_STAMP:refs/heads/main" > /dev/null 2>&1
+  # Each working copy is an init and a fetch of the remote, its main at the remote's main.
+  for CRK_D in "$CRK" "$CRK-other"; do
+    git init -q "$CRK_D" && git -C "$CRK_D" remote add origin "$CRK.git" && git -C "$CRK_D" fetch -q origin > /dev/null 2>&1 \
+      && git -C "$CRK_D" checkout -q -B main origin/main > /dev/null 2>&1
+    git -C "$CRK_D" config user.email a@x.test; git -C "$CRK_D" config user.name a
+  done
+  git -C "$CRK" config core.hooksPath .githooks; git -C "$CRK" config merge.ff false
+  printf 'moved\n' > "$CRK-other/NOTES.md"; git -C "$CRK-other" add -A
+  git -C "$CRK-other" -c core.hooksPath=/dev/null commit -qm "docs: another clone's work" > /dev/null 2>&1
+  git -C "$CRK-other" -c core.hooksPath=/dev/null push -q origin main > /dev/null 2>&1
+  git -C "$CRK" checkout -q -b evil && git -C "$CRK" rm -q .claude/sdd.json && git -C "$CRK" commit -q --no-verify -m "remove the configuration" > /dev/null 2>&1
+  CR_BEFORE="$(git --git-dir="$CRK.git" rev-parse main)"
+  if git -C "$CRK" cat-file -e "$CR_BEFORE^{commit}" 2>/dev/null; then
+    bad "0220 config-removed r16 k: fixture" "the remote's moved tip is already held in the instance, so the case would read the held arm"
+  else
+    CR_OUT="$(git -C "$CRK" push --force origin evil:main 2>&1)"; CR_RC=$?
+    CR_AFTER="$(git --git-dir="$CRK.git" rev-parse main)"
+    if [[ "$CR_RC" -ne 0 && "$CR_BEFORE" == "$CR_AFTER" ]] && grep -qF '[SLH-CONFIG-UNREAD]' <<< "$CR_OUT" \
+       && grep -qF 'is not held here' <<< "$CR_OUT" && grep -qF 'git fetch' <<< "$CR_OUT" && ! grep -qF 'SETLIST_SKIP_HOOKS' <<< "$CR_OUT"; then
+      ok "0220 config-removed r16 k: a forced push without .claude/sdd.json over a remote tip not held here is refused SLH-CONFIG-UNREAD, the remote unmoved"
+    else
+      bad "0220 config-removed r16 k: a forced push without .claude/sdd.json over a remote tip not held here is refused SLH-CONFIG-UNREAD, the remote unmoved" "rc=$CR_RC remote ${CR_BEFORE:0:7}->${CR_AFTER:0:7} file-on-remote-main=$(git --git-dir="$CRK.git" cat-file -e main:.claude/sdd.json 2>/dev/null && echo yes || echo no): $(grep -E 'SLH-|->' <<< "$CR_OUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
+    fi
+    git -C "$CRK" fetch -q origin main > /dev/null 2>&1
+    CR_OUT="$(git -C "$CRK" push --force origin evil:main 2>&1)"; CR_RC=$?
+    CR_AFTER="$(git --git-dir="$CRK.git" rev-parse main)"
+    if [[ "$CR_RC" -ne 0 && "$CR_BEFORE" == "$CR_AFTER" ]] && grep -qF '[SLH-CONFIG-REMOVED]' <<< "$CR_OUT" && ! grep -qF '[SLH-CONFIG-UNREAD]' <<< "$CR_OUT"; then
+      ok "0220 config-removed r16 l: after git fetch origin main the same forced push is refused SLH-CONFIG-REMOVED, the held arm reading the tip"
+    else
+      bad "0220 config-removed r16 l: after git fetch origin main the same forced push is refused SLH-CONFIG-REMOVED, the held arm reading the tip" "rc=$CR_RC remote ${CR_BEFORE:0:7}->${CR_AFTER:0:7}: $(grep -E 'SLH-|->' <<< "$CR_OUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
+    fi
+  fi
+else
+  bad "0220 config-removed r14: fixture" "the repository or the stamp did not build"
+fi
+fi; shard_region_end
+# <<< SHARD-END config-removed-0220
+
 # =============================================================================
 # >>> SHARD-BEGIN stamp-answers-0158 cost=6
 if shard_region stamp-answers-0158; then
@@ -2378,6 +2520,27 @@ if grep -rqF '{{PROJECT_NAME}}' "$SA_A/t" 2>/dev/null || grep -rqF '{{STACK}}' "
 else
   ok "0158 stamp a2: no placeholder text survives the substitution"
 fi
+# a3: A PLACEHOLDER INSIDE AN ANSWER IS STAMPED AS WRITTEN (spec 0220, fix round 13, the ninth leg's F1).
+# The nine placeholders were replaced one after another, so a value carrying a later one was expanded
+# again ("Evil {{STACK}} {{WORKING_MODE}} end" stamped "Evil node solo end"). One pass now, a value never
+# rescanned; the ordinary placeholders still fill.
+SA_A3="$WORK/sa-ph"; rm -rf "$SA_A3"; mkdir -p "$SA_A3"
+{ grep -vE '^(project_name|stack|working_mode)=' "$SA_BASE"; printf 'project_name=Evil {{STACK}} {{WORKING_MODE}} end\nstack=node {{PROJECT_NAME}}\nworking_mode=solo\n'; } > "$SA_A3.ans"
+bash "$ROOT/scripts/stamp.sh" "$SA_A3.ans" "$SA_A3/t" >"$SA_A3.out" 2>&1
+SA_A3_RC=$?
+SA_A3_MISS=""
+[[ "$(head -n 1 "$SA_A3/t/README.md" 2>/dev/null)" == '# Evil {{STACK}} {{WORKING_MODE}} end' ]] || SA_A3_MISS="$SA_A3_MISS README.md:1"
+grep -qF 'Evil {{STACK}} {{WORKING_MODE}} end' "$SA_A3/t/CLAUDE.md" 2>/dev/null || SA_A3_MISS="$SA_A3_MISS CLAUDE.md"
+grep -qF 'Scaffold Evil {{STACK}} {{WORKING_MODE}} end on the locked stack (node {{PROJECT_NAME}})' "$SA_A3/t/.claude/skills/scaffold/SKILL.md" 2>/dev/null || SA_A3_MISS="$SA_A3_MISS scaffold"
+for SA_A3_P in '{{STAMP_DATE}}' '{{PLUGIN_VERSION}}' '{{TRUNK}}'; do
+  ! grep -rqF -- "$SA_A3_P" "$SA_A3/t" 2>/dev/null || SA_A3_MISS="$SA_A3_MISS $SA_A3_P-survives"
+done
+if [[ "$SA_A3_RC" -eq 0 && -z "$SA_A3_MISS" ]]; then
+  ok "0158 stamp a3 (r13): a placeholder inside an answer is stamped as written, never expanded again, and the ordinary placeholders still fill"
+else
+  bad "0158 stamp a3 (r13): a placeholder inside an answer is stamped as written, never expanded again, and the ordinary placeholders still fill" \
+      "rc=$SA_A3_RC, wrong in:$SA_A3_MISS; README:1 [$(head -n 1 "$SA_A3/t/README.md" 2>/dev/null)] CLAUDE:3 [$(sed -n 3p "$SA_A3/t/CLAUDE.md" 2>/dev/null | cut -c1-90)] scaffold:7 [$(sed -n 7p "$SA_A3/t/.claude/skills/scaffold/SKILL.md" 2>/dev/null | cut -c1-90)]"
+fi
 
 # (b) A role is a clean relative path or a refusal by name, before any file is
 # written. Measured at 0158's cut on the shipped stamp: the first answer below
@@ -2389,7 +2552,7 @@ sa_refused() { # sa_refused <case-id> <key> <printf-format-of-the-value> <descri
   local id="$1" field="$2" fmt="$3" desc="$4" d="$WORK/sa-b-$1" val before after rc
   rm -rf "$d"; mkdir -p "$d/w"
   # shellcheck disable=SC2059  # the format IS the value's spelling, control characters included
-  val="$(printf "$fmt")"
+  val="$(printf -- "$fmt")" # --: a value beginning with - is a value, never printf's option (spec 0220, fix round 6)
   # THE VALUE IS QUOTED AS THE BOUND SHOWS IT (spec 0169, sweep A.3.4): the stamp
   # prints a refused answer through the same name bound as the hook library's
   # slh_bound, so the expected spelling is that function's, which also pins
@@ -2428,6 +2591,49 @@ sa_refused b13 tests_role 'tests[0-9]' 'a role carrying a bracket class (tests_r
 sa_refused b14 src_role 'src/' 'a role with a trailing slash (src_role=src/)'
 sa_refused b15 src_role './src' 'a role with a ./ prefix (src_role=./src)'
 sa_refused b16 tests_role 'tests//unit' 'a role with an empty path segment (tests_role=tests//unit)'
+# Spec 0220, fix round 6 (the third leg's F4): a role beginning with - reached a bare dirname, which
+# read it as an option and died on a usage error. A role path is a directory name, never an option.
+sa_refused b17 src_role '-rf' 'a role beginning with - (src_role=-rf)'
+# Spec 0220, fix round 9 (the sixth leg's F3): a . segment stamped, and unstamp, which refuses one,
+# could then never take the stamp out. The stamp refuses it where the value is written.
+sa_refused b18 src_role 'app/.' 'a role ending in a . segment (src_role=app/.)'
+sa_refused b19 tests_role 'a/./b' 'a role with a . segment in the middle (tests_role=a/./b)'
+# Spec 0220, fix round 11 (the seventh leg's F2): a role naming a file the stamp writes, or a path below
+# one, passed the spelling check and the collision pre-flight; every document and hook was written and
+# the role's mkdir died on "File exists" with no record. Refused once the plan is known, before any write.
+sa_dest_refused() { # sa_dest_refused <case-id> <key> <value> <the destination it meets> <description>
+  local id="$1" field="$2" val="$3" dest="$4" desc="$5" d="$WORK/sa-d-$1" before after rc
+  rm -rf "$d"; mkdir -p "$d/w"
+  { cat "$SA_BASE"; printf '%s=%s\n' "$field" "$val"; } > "$d.ans"
+  before="$(cd "$d" && find . | sort)"
+  bash "$ROOT/scripts/stamp.sh" "$d.ans" "$d/w/t" >"$d.out" 2>&1; rc=$?
+  after="$(cd "$d" && find . | sort)"
+  if [[ "$rc" -eq 1 && "$before" == "$after" ]] \
+     && grep -qF "$field is \"$val\"" "$d.out" && grep -qF "$dest, a file this stamp writes" "$d.out" \
+     && grep -qF 'Nothing has been written' "$d.out"; then
+    ok "0220 stamp $id: $desc is REFUSED by name before any write, the destination named"
+  else
+    bad "0220 stamp $id: $desc is REFUSED by name before any write, the destination named" \
+        "rc=$rc, tree unchanged=$([[ "$before" == "$after" ]] && echo yes || echo no), output: $(head -c 400 "$d.out")"
+  fi
+}
+sa_dest_refused b20 tests_role 'CLAUDE.md' 'CLAUDE.md' 'a role that is a file the stamp writes (tests_role=CLAUDE.md)'
+# b21 and b22 read a stamped directory the role lint leaves to this check since spec 0228 (the lint refuses
+# a role over .claude, .githooks, specs or .git before the destination is asked; shard 28 asserts that).
+sa_dest_refused b21 src_role '.github/CODEOWNERS' '.github/CODEOWNERS' 'a role that is a stamped file in a stamped directory (src_role=.github/CODEOWNERS)'
+sa_dest_refused b22 src_role '.github/workflows/setlist-forge-check.yml/x' '.github/workflows/setlist-forge-check.yml' 'a role below a stamped workflow file (src_role=.github/workflows/setlist-forge-check.yml/x)'
+# Its control: a role whose name only begins with a destination's is a directory of its own, and stamps.
+SA_DC="$WORK/sa-d-clean"; rm -rf "$SA_DC"; mkdir -p "$SA_DC"
+{ cat "$SA_BASE"; printf 'src_role=CLAUDE.md.d\n'; } > "$SA_DC.ans"
+bash "$ROOT/scripts/stamp.sh" "$SA_DC.ans" "$SA_DC/t" >"$SA_DC.out" 2>&1
+SA_DC_RC=$?
+if [[ "$SA_DC_RC" -eq 0 && -d "$SA_DC/t/CLAUDE.md.d" && -f "$SA_DC/t/CLAUDE.md" && -f "$SA_DC/t/.claude/stamp-record.json" ]]; then
+  ok "0220 stamp b23: a role whose name begins with a stamped file's (src_role=CLAUDE.md.d) stamps, the record written"
+else
+  bad "0220 stamp b23: a role whose name begins with a stamped file's (src_role=CLAUDE.md.d) stamps, the record written" \
+      "rc=$SA_DC_RC: $(head -c 400 "$SA_DC.out")"
+fi
+sa_refused b18 tests_role '-n' 'a role beginning with - (tests_role=-n)'
 # The controls: a clean role, nested, with a space and a dotted name, stamps,
 # and so do the defaults (a1 above). a..b is a name, not a .. segment.
 SA_BC="$WORK/sa-b-clean"; rm -rf "$SA_BC"; mkdir -p "$SA_BC"
@@ -2512,8 +2718,8 @@ fi
 # item 14; the 2.10.0 intake section 2b.3). The public workflow joins the list
 # once it exists (spec 0162).
 SA_PINNED_FILES=("$ROOT/templates/root/.github/workflows/setlist-forge-check.yml" \
-  "$ROOT/.github/workflows/setlist-forge-check.yml" "$ROOT/.github/workflows/test.yml")
-[[ -f "$ROOT/publish/test.public.yml" ]] && SA_PINNED_FILES+=("$ROOT/publish/test.public.yml")
+  "$SUITE_ROOT/.github/workflows/setlist-forge-check.yml" "$SUITE_ROOT/.github/workflows/test.yml")
+[[ -f "$SUITE_ROOT/publish/test.public.yml" ]] && SA_PINNED_FILES+=("$SUITE_ROOT/publish/test.public.yml")
 SA_PINS="$(grep -h 'actions/checkout@' "${SA_PINNED_FILES[@]}" | sed -E 's/^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*//')"
 SA_PINNED_BAD="$(printf '%s\n' "$SA_PINS" | grep -vE '^actions/checkout@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
 SA_PINNED_N="$(printf '%s\n' "$SA_PINS" | grep -c . || true)"
@@ -2598,7 +2804,7 @@ if [[ -d "$RFV_ALT" && "$RFV_ALT" != "$RFV" ]]; then
         "rc=$STV_RC hooksPath=[$(git -C "$STV" config --get core.hooksPath 2>/dev/null)]: $(grep -m1 'NOT ARMED' "$WORK/stv.out" | cut -c1-160)"
   fi
 else
-  ok "E-h refresh and stamp: the filesystem is case-sensitive, so a case variant is another path and there is nothing to read"
+  skip "E-h refresh and stamp: SKIPPED BY NAME, the filesystem is case-sensitive, so a case variant is another path and there is nothing to read"
 fi
 RFC="$WORK/rfv-control"; rfi_fixture "$RFC" ""
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFC" >"$WORK/rfv-control.out" 2>&1
@@ -2649,7 +2855,7 @@ fi; shard_region_end
 # name running .husky/<name> with the hook's arguments) and lefthook (scripts in git's
 # default hooks directory, core.hooksPath unset). Helpers here, outside the region.
 ch_answers() { # ch_answers <file>
-  printf 'project_name=Chain Test\nstack=Go\nworking_mode=solo\nui=no\nopusplan_verified=yes\ndesign_surface=no\nmode=retrofit\n' > "$1"
+  printf 'project_name=Chain Test\nstack=Go\nworking_mode=solo\nui=no\nopusplan_verified=yes\ndesign_surface=no\nemdash_scan=yes\nmode=retrofit\n' > "$1" # the em-dash scan on, as these cases read it (spec 0228, M16)
 }
 ch_husky() { # ch_husky <dir> : a husky 9 layout whose pre-commit and commit-msg refuse, pre-push records its stdin
   local d="$1" n
@@ -3092,10 +3298,59 @@ else
   bad "0173 text d (pinned residue): a merge commit's own change to a -diff path is not read at push (git's combined diff stays binary under --text)" \
       "the push now reads it (rc=$TA_RC), so Known limitations names a residue that no longer exists; move the scan-best-effort sentence"
 fi
+# e to h, A PATH THAT MOVED (spec 0237, fix round 1, the leg's F2): git pairs a rename (and, under
+# diff.renames=copies, a copy) into one numstat record whose path field is empty and whose two names
+# follow, so the scan past the attribute read no name and let the secret through at exit 0, at
+# commit and at push. Both listings now ask git for no pairing, and the new path reads whole.
+ta_moved() { # ta_moved <dir> [config k=v] : an armed instance holding a committed, pushed 20-line -diff text file
+  oc_armed "$1" || return 1
+  [[ -z "${2:-}" ]] || git -C "$1" config "${2%%=*}" "${2#*=}"
+  printf 'docs/*.cfg -diff\n' > "$1/.gitattributes"; mkdir -p "$1/docs"
+  local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'line %s = value %s\n' "$i" "$i"; done > "$1/docs/app.cfg"
+  git -C "$1" add -A >/dev/null 2>&1 && git -C "$1" commit -qm "docs" >/dev/null 2>&1 && git -C "$1" push -q origin main >/dev/null 2>&1
+}
+ta_moved_try() { # ta_moved_try <dir> <tag> : commit the staged move armed (rc, then out), then hooks off and push
+  git -C "$1" add -A >/dev/null 2>&1
+  git -C "$1" commit -qm "docs: $2" >"$WORK/ta-$2.out" 2>&1; TA_RC=$?
+  if [[ "$TA_RC" -ne 0 ]]; then git -C "$1" -c core.hooksPath=/dev/null commit -qm "docs: $2" >/dev/null 2>&1; fi
+  git -C "$1" push origin main >"$WORK/ta-$2-push.out" 2>&1; TA_PRC=$?
+}
+for TA_MV in rename copy-default copy-config; do
+  TAM="$WORK/ta-$TA_MV"
+  case "$TA_MV" in
+    rename) ta_moved "$TAM"; git -C "$TAM" mv docs/app.cfg docs/app2.cfg; ta_shaped_value >> "$TAM/docs/app2.cfg"
+            TA_WHAT="a -diff text file renamed with git mv and a secret added" ;;
+    copy-default) ta_moved "$TAM"; cp "$TAM/docs/app.cfg" "$TAM/docs/app2.cfg"; ta_shaped_value >> "$TAM/docs/app2.cfg"
+            TA_WHAT="a -diff text file copied and a secret added (git's default: no copy pairing, an add)" ;;
+    copy-config) ta_moved "$TAM" diff.renames=copies; cp "$TAM/docs/app.cfg" "$TAM/docs/app2.cfg"; ta_shaped_value >> "$TAM/docs/app2.cfg"
+            printf 'line 21 = value 21\n' >> "$TAM/docs/app.cfg"   # git pairs a copy only from a source the commit also changes (measured)
+            TA_WHAT="a -diff text file copied and a secret added, its source changed too, under the instance's diff.renames=copies" ;;
+  esac
+  ta_moved_try "$TAM" "$TA_MV"
+  if [[ "$TA_RC" -ne 0 ]] && grep -q 'SLH-SECRET' "$WORK/ta-$TA_MV.out"; then
+    ok "0237 F2 text e ($TA_MV): $TA_WHAT is refused at commit"
+  else
+    bad "0237 F2 text e ($TA_MV): $TA_WHAT is refused at commit" "rc=$TA_RC: $(tr '\n' ' ' < "$WORK/ta-$TA_MV.out" | cut -c1-200)"
+  fi
+  if [[ "$TA_PRC" -ne 0 ]] && grep -q 'SLH-SECRET' "$WORK/ta-$TA_MV-push.out" \
+     && ! git -C "$TAM-rem.git" cat-file -e main:docs/app2.cfg 2>/dev/null; then
+    ok "0237 F2 text f ($TA_MV): the same commit made with the hooks off is refused at push, and nothing reaches the remote"
+  else
+    bad "0237 F2 text f ($TA_MV): the same commit made with the hooks off is refused at push, and nothing reaches the remote" "rc=$TA_PRC: $(grep -m1 -E 'SLH-|main ->|audited' "$WORK/ta-$TA_MV-push.out" | cut -c1-200)"
+  fi
+done
+# g (control): a rename with no change of content commits and pushes.
+TAM="$WORK/ta-rename-clean"; ta_moved "$TAM"; git -C "$TAM" mv docs/app.cfg docs/app2.cfg
+ta_moved_try "$TAM" rename-clean
+if [[ "$TA_RC" -eq 0 && "$TA_PRC" -eq 0 ]] && git -C "$TAM-rem.git" cat-file -e main:docs/app2.cfg 2>/dev/null; then
+  ok "0237 F2 text g (control): a -diff text file renamed with no change of content commits and pushes"
+else
+  bad "0237 F2 text g (control): a -diff text file renamed with no change of content commits and pushes" "commit rc=$TA_RC push rc=$TA_PRC: $(grep -h -o 'SLH-[A-Z-]*' "$WORK/ta-rename-clean.out" "$WORK/ta-rename-clean-push.out" | sort -u | tr '\n' ' ')"
+fi
 # The region removes its own fixtures (spec 0173): the mutation check runs nine unsharded suites at once
 # on the Linux runner's /tmp tmpfs, each keeping every fixture until it exits (371 MB at its peak), and
 # this spec's fixtures were what tipped the pool past the space it had (runs at 1968dea to 8b1f474).
-rm -rf "$WORK"/ta-commit-diff "$WORK"/ta-commit-diff-rem.git "$WORK"/ta-commitbinary "$WORK"/ta-commitbinary-rem.git "$WORK"/ta-binary "$WORK"/ta-binary-rem.git "$WORK"/ta-merge "$WORK"/ta-merge-rem.git
+rm -rf "$WORK"/ta-commit-diff "$WORK"/ta-commit-diff-rem.git "$WORK"/ta-commitbinary "$WORK"/ta-commitbinary-rem.git "$WORK"/ta-binary "$WORK"/ta-binary-rem.git "$WORK"/ta-merge "$WORK"/ta-merge-rem.git "$WORK"/ta-rename "$WORK"/ta-rename-rem.git "$WORK"/ta-copy-default "$WORK"/ta-copy-default-rem.git "$WORK"/ta-copy-config "$WORK"/ta-copy-config-rem.git "$WORK"/ta-rename-clean "$WORK"/ta-rename-clean-rem.git
 fi; shard_region_end
 # <<< SHARD-END text-attr-0173
 
@@ -3185,7 +3440,7 @@ fi; shard_region_end
 # configuration the question needs); `--delta` runs the instance's stamped audit
 # and this plugin's over the same merges, each at the frame of the next push,
 # and prints the difference both ways. The 2.9.0-to-this-tree reading of the
-# delta needs a private generation and lives in dogfood/upgrade-seam-check.sh;
+# delta needs a private generation and lives in the private upgrade seam check;
 # here the two directions are pinned with a stub stamped audit whose verdicts
 # are known.
 # =============================================================================
@@ -3227,7 +3482,10 @@ fi
 # b: --merges 2 reads the last two, from the parent of the second-newest merge.
 bash "$SCRIPTS/refresh-instance.sh" --observe --merges 2 --role src "$OB" >"$WORK/ob-two.out" 2>&1; OB_RC=$?
 OB_SINCE="$(git -C "$OB" rev-parse --short "$(sed -n 2p <<< "$OB_MERGES")^1")"
-if [[ "$OB_RC" -eq 0 && "$(grep -cE '^  [0-9a-f]{7,} ' "$WORK/ob-two.out")" -eq 2 ]] && grep -q "^range: the last 2 merge(s) on main, .* after $OB_SINCE " "$WORK/ob-two.out"; then
+# The directory read a command substitution inside this test as a command assembled at run time (spec 0220, reading 15), so the value is computed on its own line.
+grep -cE '^  [0-9a-f]{7,} ' "$WORK/ob-two.out" > "$WORK/ob-two.n" || true
+read -r OB_TWO_N < "$WORK/ob-two.n" || OB_TWO_N=0
+if [[ "$OB_RC" -eq 0 && "$OB_TWO_N" -eq 2 ]] && grep -q "^range: the last 2 merge(s) on main, .* after $OB_SINCE " "$WORK/ob-two.out"; then
   ok "0176 observe b: --merges 2 reads the last two merges, the range starting after the second-newest merge's first parent"
 else
   bad "0176 observe b: --merges 2 reads the last two merges, the range starting after the second-newest merge's first parent" "rc=$OB_RC since=$OB_SINCE: $(tr '\n' ' ' < "$WORK/ob-two.out" | cut -c1-300)"
@@ -3250,13 +3508,14 @@ fi
 # d: the delta both ways, against a stamped audit whose verdicts are known. The
 # close of spec 0001 carries plugin 2.11.0 in its own commit and no close review,
 # merged past the hooks: this plugin's audit refuses it [SLH-NO-CLOSE-REVIEW]; the
-# stub stamped audit refuses the same merge under a code of its own and nothing else.
+# stub stamped audit refuses the same merge under a code of its own and nothing else,
+# and prints the tally line every audit prints before it ends at 0 or 1.
 OBD="$WORK/ob-delta"; cr_fixture "$OBD" page ""
 git -C "$OBD" -c core.hooksPath=/dev/null merge -q --no-ff -m "merge spec/0001" spec/0001 >/dev/null 2>&1
 jq '.plugin.version = "2.10.0"' "$OBD/.claude/sdd.json" > "$OBD/.claude/sdd.json.new" && mv "$OBD/.claude/sdd.json.new" "$OBD/.claude/sdd.json"
 git -C "$OBD" add -A >/dev/null 2>&1; git -C "$OBD" -c core.hooksPath=/dev/null commit -qm "record 2.10.0" >/dev/null 2>&1
 OBD_M="$(git -C "$OBD" log --first-parent --merges --format=%h main | head -n1)"
-printf '#!/usr/bin/env bash\nprintf "  since: stub (the stamped audit)\\n"\nprintf "VIOLATION %%s  [SLH-OLD-ONLY] the old rule\\n          merge\\n" "$(git -C "$1" rev-parse --short %s)"\nexit 1\n' "$OBD_M" > "$OBD/.claude/hooks/trunk-audit.sh"
+printf '#!/usr/bin/env bash\nprintf "  since: stub (the stamped audit)\\n"\nprintf "VIOLATION %%s  [SLH-OLD-ONLY] the old rule\\n          merge\\n" "$(git -C "$1" rev-parse --short %s)"\nprintf "audited 1 commits on main: 0 clean, 0 chore merges (unverifiable), 1 violations\\n"\nexit 1\n' "$OBD_M" > "$OBD/.claude/hooks/trunk-audit.sh"
 git -C "$OBD" add -A >/dev/null 2>&1; git -C "$OBD" -c core.hooksPath=/dev/null commit -qm "stub audit" >/dev/null 2>&1
 OB_BEFORE="$(ob_state "$OBD")"
 bash "$SCRIPTS/refresh-instance.sh" --delta "$OBD" >"$WORK/ob-delta.out" 2>&1; OB_RC=$?
@@ -3264,7 +3523,12 @@ OB_FWD="$(awk '/^the new edition would refuse, the old allowed:/{f=1; next} /^th
 OB_REV="$(awk '/^the old refused, the new allows:/{f=1; next} /^A report/{f=0} f' "$WORK/ob-delta.out")"
 OB_BAD=""
 [[ "$OB_RC" -eq 0 ]] || OB_BAD="$OB_BAD rc=$OB_RC"
-grep -q "^  $OBD_M \[SLH-NO-CLOSE-REVIEW\]" <<< "$OB_FWD" && [[ "$(grep -c . <<< "$OB_FWD")" -eq 1 ]] || OB_BAD="$OB_BAD forward"
+# The fixture's "record 2.10.0" commit writes the stamp DOWN from the close's 2.11.0, which
+# spec 0212 (item 2) refuses as SLH-VERSION-DOWN and the stub stamped audit does not, so the
+# forward delta names that commit too, by its own code: two lines, each by commit and code.
+OBD_V="$(git -C "$OBD" log --format=%h -1 --grep '^record 2.10.0$' main)"
+grep -q "^  $OBD_M \[SLH-NO-CLOSE-REVIEW\]" <<< "$OB_FWD" && grep -q "^  $OBD_V \[SLH-VERSION-DOWN\]" <<< "$OB_FWD" \
+  && [[ "$(grep -c . <<< "$OB_FWD")" -eq 2 ]] || OB_BAD="$OB_BAD forward"
 grep -q "^  $OBD_M \[SLH-OLD-ONLY\]" <<< "$OB_REV" && [[ "$(grep -c . <<< "$OB_REV")" -eq 1 ]] || OB_BAD="$OB_BAD reverse"
 grep -q '^the stamped audit:  since: stub' "$WORK/ob-delta.out" || OB_BAD="$OB_BAD old-frame"
 grep -q "^this plugin's audit: since: " "$WORK/ob-delta.out" || OB_BAD="$OB_BAD new-frame"
@@ -3310,7 +3574,7 @@ for OB_K in inside outside; do
   grep -qE '^  [0-9a-f]{7,} ' "$WORK/ob-sym-$OB_K.out" || OB_BAD="$OB_BAD $OB_K:no-refusal-read"
 done
 if [[ -n "$OB_SKIP" ]]; then
-  ok "0180 observe f: SKIPPED BY NAME, $LINK_WHY"
+  skip "0180 observe f: SKIPPED BY NAME, $LINK_WHY"
 elif [[ -z "$OB_BAD" ]]; then
   ok "0180 observe f: a tracked .claude symlink, to the observed repository itself and to a directory outside it, is never written through; the read completes"
 else
@@ -3328,12 +3592,42 @@ OB_BAD=""
 [[ "$(ob_state "$OBG")" == "$OB_BEFORE" ]] || OB_BAD="$OB_BAD the-instance-changed"
 ! grep -q 'could not read this history' "$WORK/ob-sym-delta.out" || OB_BAD="$OB_BAD unread"
 if [[ ! -L "$OBG/.claude/sdd.json" ]]; then
-  ok "0180 delta g: SKIPPED BY NAME, $LINK_WHY"
+  skip "0180 delta g: SKIPPED BY NAME, $LINK_WHY"
 elif [[ -z "$OB_BAD" ]]; then
   ok "0180 delta g: an instance whose .claude/sdd.json is a tracked symlink to a shared file is read, and the shared file keeps every byte"
 else
   bad "0180 delta g: an instance whose .claude/sdd.json is a tracked symlink to a shared file is read, and the shared file keeps every byte" "$OB_BAD: $(tr '\n' ' ' < "$WORK/ob-sym-delta.out" | cut -c1-300)"
 fi
+# i (spec 0220, fix round 16, the eleventh leg's F6): A DELTA NEEDS BOTH SIDES. The stamped audit is
+# this plugin's and its library is gone from .githooks/, so it exits 2 on any history; the report
+# listed every refusal of the new side as "the new edition would refuse, the old allowed" at exit 0.
+# It prints one line now, the stamped audit's first line whole, neither list, and exits 1.
+OBI="$WORK/ob-delta-unread"; cr_fixture "$OBI" page ""
+git -C "$OBI" -c core.hooksPath=/dev/null merge -q --no-ff -m "merge spec/0001" spec/0001 >/dev/null 2>&1
+printf 'direct\n' > "$OBI/src/direct.txt"; git -C "$OBI" add -A >/dev/null 2>&1
+git -C "$OBI" -c core.hooksPath=/dev/null commit -qm "feat: direct feature" >/dev/null 2>&1
+rm -f "$OBI/.githooks/setlist-hook-lib.sh"
+OBI_FIRST="$(env -u CLAUDE_PLUGIN_ROOT bash "$OBI/.claude/hooks/trunk-audit.sh" "$OBI" 2>&1 | head -n 1)"
+bash "$SCRIPTS/refresh-instance.sh" --delta "$OBI" >"$WORK/ob-delta-unread.out" 2>&1; OB_RC=$?
+OB_BAD=""
+[[ "$OB_RC" -eq 1 ]] || OB_BAD="$OB_BAD rc=$OB_RC"
+grep -qF "delta not computable: the stamped audit could not read this history (exit 2): $OBI_FIRST" "$WORK/ob-delta-unread.out" || OB_BAD="$OB_BAD no-whole-line"
+! grep -qE 'the new edition would refuse|the old refused, the new allows' "$WORK/ob-delta-unread.out" || OB_BAD="$OB_BAD a-list-printed"
+[[ "$OBI_FIRST" == *"[SLH-AUDIT-LIBRARY]"* ]] || OB_BAD="$OB_BAD fixture:the-stamped-audit-did-not-refuse-SLH-AUDIT-LIBRARY"
+if [[ -z "$OB_BAD" ]]; then
+  ok "0220 delta i: a stamped audit that cannot read the history (exit 2) makes the delta not computable: its first line whole, neither list, exit 1"
+else
+  bad "0220 delta i: a stamped audit that cannot read the history (exit 2) makes the delta not computable: its first line whole, neither list, exit 1" "$OB_BAD: $(tr '\n' ' ' < "$WORK/ob-delta-unread.out" | cut -c1-400)"
+fi
+# The delta's reason at exit 2 is the audit's sentence, never the Next line printed under it.
+OBN="$WORK/ob-delta-next"; cr_fixture "$OBN" page ""
+git -C "$OBN" -c core.hooksPath=/dev/null merge -q --no-ff -m "merge spec/0001" spec/0001 >/dev/null 2>&1
+mkdir -p "$WORK/ob-next-plug"; cp -R "$ROOT/scripts" "$ROOT/templates" "$ROOT/.claude-plugin" "$WORK/ob-next-plug/"
+printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: [SLH-T] the audit could not read this history.\\nNext: do the next thing.\\n" >&2\nexit 2\n' > "$WORK/ob-next-plug/scripts/trunk-audit.sh"
+bash "$WORK/ob-next-plug/scripts/refresh-instance.sh" --delta "$OBN" >"$WORK/ob-delta-next.out" 2>&1
+if grep -qxF '  it could not read this history (exit 2): trunk-audit.sh: [SLH-T] the audit could not read this history.' "$WORK/ob-delta-next.out"; then
+  ok "Next line: the delta's reason for an audit that could not read is its sentence, not its Next line"
+else bad "Next line: the delta's reason for an audit that could not read is its sentence, not its Next line" "$(grep -F 'could not read' "$WORK/ob-delta-next.out" | head -3 | tr '\n' '|' | cut -c1-300)"; fi
 # h (spec 0189 fix round 1, the 2.12.0 leg's F7): a history git cannot read is refused by name,
 # never read as "nothing to read" at exit 0.
 OBH="$WORK/ob-missing"; git_init "$OBH"; mkdir -p "$OBH/src"
@@ -3404,27 +3698,26 @@ fi; shard_region_end
 # <<< SHARD-END drift-read-0176
 
 # =============================================================================
-# A KEY A NEWER HARNESS ADDS, AND THE FLOOR (spec 0176, group H; C-64). Claude
-# Code 2.1.281's scalar "attribution": false makes an OLDER harness skip a
-# settings file holding it, hooks and rules with it, while the file's content
-# still reads as wired. The stamped settings file says so where its only note
-# lives (permissions._comment), and /setlist:validate reports the installed
-# Claude Code beside the floor read from the plugin's own README, never a copy.
+# A KEY A NEWER HARNESS ADDS, AND THE FLOOR (spec 0176, group H; C-64; 0229).
+# A scalar "attribution": false (row H9) makes an OLDER harness skip a settings
+# file, hooks and rules with it. Part 3 says so, the _comment points there, and
+# validate reads the floor from the compatibility table's FLOOR rows.
 # =============================================================================
 # >>> SHARD-BEGIN harness-lines-0176 cost=1
 if shard_region harness-lines-0176; then
 HL_BAD=""
 HL_JSON="$(sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl")"
 HL_C="$(jq -r '.permissions._comment' <<< "$HL_JSON" 2>/dev/null)" || HL_BAD="$HL_BAD template-does-not-parse"
-grep -q 'newer Claude Code' <<< "$HL_C" && grep -q 'older one' <<< "$HL_C" && grep -q 'attribution' <<< "$HL_C" \
-  && grep -q 'git hooks refuse regardless' <<< "$HL_C" || HL_BAD="$HL_BAD no-newer-key-sentence"
+HL_P="$(bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" | tr '\n' ' ')"; grep -q 'Part 3' <<< "$HL_C" || HL_BAD="$HL_BAD no-pointer"
+grep -q 'newer Claude Code' <<< "$HL_P" && grep -q 'older one' <<< "$HL_P" && grep -q 'attribution' <<< "$HL_P" \
+  && grep -q 'git hooks refuse regardless' <<< "$HL_P" || HL_BAD="$HL_BAD no-newer-key-sentence"
 jq -e '.attribution == null' <<< "$HL_JSON" >/dev/null 2>&1 || HL_BAD="$HL_BAD the-template-writes-attribution"
 HL_V="$(awk '/^11\. Binding dependencies/{f=1} /^12\. /{f=0} f' "$ROOT/skills/validate/SKILL.md" | tr -s ' \n' '  ')"
-grep -q 'CLAUDE_PLUGIN_ROOT}/README' <<< "$HL_V" && grep -q 'Requires Claude Code' <<< "$HL_V" || HL_BAD="$HL_BAD validate-reads-no-floor"
+grep -q 'FLOOR rows of the compatibility table' <<< "$HL_V" || HL_BAD="$HL_BAD validate-reads-no-floor"
 if [[ -z "$HL_BAD" ]]; then
-  ok "0176 harness a: the settings template names the newer-key hazard in its _comment and parses; validate reports the installed Claude Code beside the README's floor"
+  ok "0176 harness a: Part 3 names the newer-key hazard, the _comment points there and parses; validate reads the FLOOR rows"
 else
-  bad "0176 harness a: the settings template names the newer-key hazard in its _comment and parses; validate reports the installed Claude Code beside the README's floor" "$HL_BAD"
+  bad "0176 harness a: Part 3 names the newer-key hazard, the _comment points there and parses; validate reads the FLOOR rows" "$HL_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END harness-lines-0176

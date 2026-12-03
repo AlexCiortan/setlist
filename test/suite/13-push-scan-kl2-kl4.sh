@@ -33,7 +33,7 @@ sp_mk() { # sp_mk <name> -> an armed instance with a bare remote, prints its pat
   rm -rf "$d" "$WORK/sp-$1.git"
   mkdir -p "$d/.claude/hooks" "$d/.githooks" "$d/src" "$d/specs" "$d/docs"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Spec | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   cp "$ROOT/templates/git-hooks/pre-push" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" \
      "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" "$d/.githooks/"
@@ -182,9 +182,9 @@ kl4_fixture() { # kl4_fixture <dir> [scan_exclusions-json]
   mkdir -p "$d/src" "$d/vendor/dep" "$d/specs" "$d/.claude/hooks" "$d/.githooks"
   git_init "$d"
   if [[ -n "$ex" ]]; then
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"},"scan_exclusions":%s}\n' "$ex" > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"},"scan_exclusions":%s}\n' "$ex" > "$d/.claude/sdd.json"
   else
-    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   fi
   printf 'x\n' > "$d/src/app.js"
   printf 'v\n' > "$d/vendor/dep/lib.js"
@@ -374,7 +374,7 @@ NEW: $new"
         "the feature is supposed to be invisible until asked for, and it is not:$KL4_DIFF_BAD"
   fi
 else
-  ok "KL4 default-unchanged: pre-feature hook blobs not present here (export tree); the source-repo run asserts the differential"
+  skip "KL4 default-unchanged: pre-feature hook blobs not present here (export tree); the source-repo run asserts the differential"
 fi
 fi; shard_region_end
 # <<< SHARD-END kl4-scope-13
@@ -646,6 +646,33 @@ if kl4_push "$KL4_TA" main; then
       "it pushed, so the exclusion set is scoping a check it was never given"
 else
   ok "KL4 negative/trunk-audit: a glob covering the role paths changes NOTHING about the trunk audit"
+fi
+
+# WHICH COPY THE PUSH-TIME SCAN READS (spec 0220, fix round 8, the fifth leg's F1). The trunk audit
+# reads each pushed tip's own .claude/sdd.json (spec 0212); from a checkout that carries the file,
+# the content scans read the CHECKOUT's, uncommitted edits included. Pinned both ways so the public
+# sentence and the bytes say the same thing; the scan of each range under its own tip's set is
+# turned by spec 0226 (rows B6 and B7 of scripts/trunk-table.md): each range is scanned under its own
+# tip's set. c1: no exclusion, SLH-SECRET refuses; c2: an uncommitted exclusion in the checkout scopes
+# nothing at push, so the same refusal; in both the pushed commit's own scan_exclusions is [].
+KL4W="$WORK/kl4-checkout-reading"; kl4_fixture "$KL4W" '[]'
+printf '%s\n' "$KL4_SHAPED" >> "$KL4W/src/app.js"
+git -C "$KL4W" add -A >/dev/null 2>&1
+git -C "$KL4W" -c core.hooksPath=/dev/null commit -qm "a secret-shaped line" >/dev/null 2>&1
+KL4W_OWN="$(git -C "$KL4W" show work:.claude/sdd.json 2>/dev/null | jq -c '.scan_exclusions' 2>/dev/null)"
+if ! kl4_push "$KL4W" work && printf '%s' "$KL4_ERR" | grep -q 'SLH-SECRET' && [[ "$KL4W_OWN" == "[]" ]] \
+   && ! git -C "$KL4W-rem.git" rev-parse -q --verify refs/heads/work >/dev/null 2>&1; then
+  ok "KL4 checkout reading c1: with no exclusion anywhere, the push is refused SLH-SECRET and the branch does not land"
+else
+  bad "KL4 checkout reading c1: with no exclusion anywhere, the push is refused SLH-SECRET and the branch does not land" "own=$KL4W_OWN stderr: $KL4_ERR"
+fi
+jq '.scan_exclusions = ["src/app.js"]' "$KL4W/.claude/sdd.json" > "$KL4W/.claude/sdd.json.new" && mv "$KL4W/.claude/sdd.json.new" "$KL4W/.claude/sdd.json"
+KL4W_OWN="$(git -C "$KL4W" show work:.claude/sdd.json 2>/dev/null | jq -c '.scan_exclusions' 2>/dev/null)"
+if ! kl4_push "$KL4W" work && printf '%s' "$KL4_ERR" | grep -q 'SLH-SECRET' && ! printf '%s' "$KL4_ERR" | grep -q 'SLH-SCAN-EXCLUDED' && [[ "$KL4W_OWN" == "[]" ]] \
+   && ! git -C "$KL4W-rem.git" rev-parse -q --verify refs/heads/work >/dev/null 2>&1; then
+  ok "KL4 checkout reading c2: an uncommitted exclusion in the checkout scopes nothing at push: the pushed commit's own set is empty, so SLH-SECRET refuses and the branch does not land"
+else
+  bad "KL4 checkout reading c2: an uncommitted exclusion in the checkout scopes nothing at push: the pushed commit's own set is empty, so SLH-SECRET refuses and the branch does not land" "own=$KL4W_OWN stderr: $KL4_ERR"
 fi
 
 fi; shard_region_end

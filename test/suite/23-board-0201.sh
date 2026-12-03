@@ -405,12 +405,23 @@ if shard_region board-stale-0201; then
 BS="$WORK/board-stale-0201"
 mkdir -p "$BS"
 BS_OK=1
-bd_instance "$BS/inst" || BS_OK=0
-bd_bare "$BS/remote.git" && git -C "$BS/inst" remote add origin "$BS/remote.git" || BS_OK=0
+# Each setup step keeps its name and its output (spec 0239, intake row 42): one failed step turned both cases below red
+# with "setup=0" and no step named; now the detail names the step and its last output.
+BS_FAILED=""
+bs_step() { # bs_step <name> <command...>: runs one setup step into its own log; a failure is named with that log's tail
+  local name="$1" log="$BS/step-$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-').log"; shift
+  local rc=0
+  "$@" > "$log" 2>&1 || rc=$?
+  [[ "$rc" -ne 0 ]] || return 0
+  BS_OK=0; BS_FAILED="$BS_FAILED [$name, rc $rc: $(tail -c 200 "$log" 2>/dev/null | tr '\n' '|')]"; return 1
+}
+bs_step "the instance" bd_instance "$BS/inst"
+bs_step "the bare remote" bd_bare "$BS/remote.git" && bs_step "the remote added" git -C "$BS/inst" remote add origin "$BS/remote.git"
 BS_OLD="$(( $(date +%s) - 10 * 86400 )) +0000"
-bd_cut "$BS/inst" 0002 old ACTIVE a@x.test
-GIT_COMMITTER_DATE="$BS_OLD" GIT_AUTHOR_DATE="$BS_OLD" bd_commit "$BS/inst" "docs(0002): flip, ten days ago" || BS_OK=0
-git -C "$BS/inst" branch spec/0002-old && git -C "$BS/inst" push -q --atomic origin main spec/0002-old > "$BS/p.log" 2>&1 || BS_OK=0
+bs_step "the spec cut" bd_cut "$BS/inst" 0002 old ACTIVE a@x.test
+bs_step "the flip staged" git -C "$BS/inst" add -A \
+  && bs_step "the flip commit, ten days ago" env GIT_COMMITTER_DATE="$BS_OLD" GIT_AUTHOR_DATE="$BS_OLD" git -C "$BS/inst" commit -qm "docs(0002): flip, ten days ago"
+bs_step "the spec branch" git -C "$BS/inst" branch spec/0002-old && bs_step "the push" git -C "$BS/inst" push -q --atomic origin main spec/0002-old
 bs_run() { # bs_run <stale_days json or "absent"> <out>
   if [[ "$1" == absent ]]; then jq 'del(.stale_days)' "$BS/inst/.claude/sdd.json" > "$BS/sdd.new"
   else jq --argjson v "$1" '.stale_days = $v' "$BS/inst/.claude/sdd.json" > "$BS/sdd.new"; fi
@@ -427,14 +438,14 @@ if [[ "$BS_OK" -eq 1 ]] && grep -q "$BS_LINE (more than 7)" "$BS/absent.out" && 
   ok "0201 stale claims: a ten-day claim is stale with its driver against the default 7 and against 5, not against 30, and a malformed stale_days reads as 7 and says so"
 else
   bad "0201 stale claims: a ten-day claim is stale with its driver against the default 7 and against 5, not against 30, and a malformed stale_days reads as 7 and says so" \
-      "setup=$BS_OK absent=$(grep -c '  - stale:' "$BS/absent.out") five=$(grep -c '  - stale:' "$BS/five.out") thirty=$(grep -c '  - stale:' "$BS/thirty.out") bad=$(grep -m1 'stale after' "$BS/bad.out")"
+      "setup=$BS_OK${BS_FAILED:+ (failed:$BS_FAILED)} absent=$(grep -c '  - stale:' "$BS/absent.out") five=$(grep -c '  - stale:' "$BS/five.out") thirty=$(grep -c '  - stale:' "$BS/thirty.out") bad=$(grep -m1 'stale after' "$BS/bad.out")"
 fi
 # "00" is no more a positive number of days than "0" (spec 0205, the 2.14.0 leg's F9): it read as stale
 # after 00 days and made every claim stale.
 if [[ "$BS_OK" -eq 1 ]] && grep -q 'stale_days reads "00", not a positive whole number of days, so 7' "$BS/zeros.out" && grep -q "$BS_LINE (more than 7)" "$BS/zeros.out"; then
   ok "0205 F9 stale claims: stale_days \"00\" reads as not a positive number and falls back to 7"
 else
-  bad "0205 F9 stale claims: stale_days \"00\" reads as not a positive number and falls back to 7" "$(grep -m1 'stale after' "$BS/zeros.out")"
+  bad "0205 F9 stale claims: stale_days \"00\" reads as not a positive number and falls back to 7" "setup=$BS_OK${BS_FAILED:+ (failed:$BS_FAILED)} $(grep -m1 'stale after' "$BS/zeros.out")"
 fi
 
 fi; shard_region_end
@@ -450,7 +461,7 @@ if shard_region two-clones-0201; then
 # pre-push, and the empty claim branch pushed beside it passes pre-push. Clone B's
 # flip push is refused (the race; the remote's end of its range was never
 # fetched). The board, read from EITHER clone, names the collision by name.
-TC_FX="$ROOT/test/fixtures/two-clones"
+TC_FX="$SUITE_ROOT/test/fixtures/two-clones"
 TC="$WORK/two-clones-0201"
 mkdir -p "$TC"
 TC_OK=1
@@ -490,7 +501,10 @@ TC_BN=0; git -C "$TC/B" push origin spec/0002-beta > "$TC/B.push2.log" 2>&1 || T
 TC_B_TAKEN="$(git --git-dir="$TC/remote.git" rev-parse --verify -q refs/heads/spec/0002-beta 2>/dev/null)"
 jq '.plugin.version = "2.14.0"' "$TC/B/.claude/sdd.json" > "$TC/B/s.new" && mv "$TC/B/s.new" "$TC/B/.claude/sdd.json" \
   && bd_commit "$TC/B" "chore: B's branch before the upgrade" \
-  && git -C "$TC/B" push -q origin spec/0002-beta > "$TC/B.push3.log" 2>&1 || TC_OK=0
+  && git -C "$TC/B" -c core.hooksPath=/dev/null push -q origin spec/0002-beta > "$TC/B.push3.log" 2>&1 || TC_OK=0
+# (landed around the hooks: since spec 0226 a branch that writes its own stamp down below its fork point's
+#  is still asked at push, row C4 of scripts/trunk-table.md, so the pre-upgrade claim lands as a clone
+#  without the hooks lands it)
 
 # a. The two regression locks, through the stamped hooks unchanged.
 if [[ "$TC_OK" -eq 1 && "$TC_AF" -eq 0 && "$TC_AP" -eq 0 && "$TC_BF" -eq 0 ]] \
@@ -586,7 +600,7 @@ git -C "$CF/B" checkout -q -b spec/0002-beta && bd_cut "$CF/B" 0002 beta ACTIVE 
   && bd_commit "$CF/B" "docs(0002): flipped on the branch" || CF_OK=0
 CF_BA=0; git -C "$CF/B" push origin spec/0002-beta > "$CF/Ba.log" 2>&1 || CF_BA=$?
 if [[ "$CF_OK" -eq 1 && "$CF_BA" -ne 0 ]] && grep -q 'SLH-CLAIM-NOT-ON-TRUNK' "$CF/Ba.log" \
-   && grep -q 'Land the ACTIVE flip on the trunk first' "$CF/Ba.log" \
+   && grep -qE '^Next: run /setlist:checkpoint, which (makes|lands) the ACTIVE flip on the trunk' "$CF/Ba.log" \
    && ! git --git-dir="$CF/remote.git" rev-parse --verify -q refs/heads/spec/0002-beta >/dev/null; then
   ok "0207 flip a: a spec branch pushed while the trunk does not carry its spec at ACTIVE is refused SLH-CLAIM-NOT-ON-TRUNK, with the remedy, and does not land"
 else
@@ -838,7 +852,7 @@ git -C "$CN/B" checkout -q -b spec/0002-beta && bd_cut "$CN/B" 0002 beta ACTIVE 
 CN_BA=0; git -C "$CN/B" push origin spec/0002-beta > "$CN/Ba.log" 2>&1 || CN_BA=$?
 if [[ "$CN_OK" -eq 1 && "$CN_BA" -ne 0 ]] && grep -q 'SLH-CLAIM-NUMBER-TAKEN' "$CN/Ba.log" \
    && grep -q '"specs/0002-beta.md" (the remote holds it as "specs/0002-alpha.md" on the trunk)' "$CN/Ba.log" \
-   && grep -q 'board.sh --next' "$CN/Ba.log" && ! grep -q 'SLH-CLAIM-NOT-ON-TRUNK' "$CN/Ba.log" \
+   && grep -q '^Next: renumber this spec through /setlist:checkpoint' "$CN/Ba.log" && ! grep -q 'SLH-CLAIM-NOT-ON-TRUNK' "$CN/Ba.log" \
    && ! git --git-dir="$CN/remote.git" rev-parse --verify -q refs/heads/spec/0002-beta >/dev/null; then
   ok "0207 number a: from the second clone, a spec branch whose number the remote trunk holds under another slug is refused SLH-CLAIM-NUMBER-TAKEN, with the renumber remedy"
 else
@@ -851,7 +865,9 @@ fi
 git -C "$CN/B" checkout -q main && git -C "$CN/B" checkout -q -b spec/0004-beta \
   && jq '.plugin.version = "2.14.0"' "$CN/B/.claude/sdd.json" > "$CN/B/s.new" && mv "$CN/B/s.new" "$CN/B/.claude/sdd.json" \
   && bd_cut "$CN/B" 0004 beta ACTIVE b@x.test && bd_commit "$CN/B" "docs(0004): beta, before the upgrade" \
-  && git -C "$CN/B" push -q origin spec/0004-beta > "$CN/Bb.log" 2>&1 || CN_OK=0
+  && git -C "$CN/B" -c core.hooksPath=/dev/null push -q origin spec/0004-beta > "$CN/Bb.log" 2>&1 || CN_OK=0
+#    (landed around the hooks: since spec 0226 its stamp written down below its fork point's is asked
+#     at push, row C4, so the pre-upgrade branch lands as a clone without the hooks lands it)
 CN_MAIN0="$(git --git-dir="$CN/remote.git" rev-parse main)"
 bd_cut "$CN/A" 0004 alpha ACTIVE a@x.test && bd_commit "$CN/A" "docs(0004): flip" && git -C "$CN/A" branch spec/0004-alpha || CN_OK=0
 CN_AB=0; git -C "$CN/A" push --atomic origin main spec/0004-alpha > "$CN/Ab.log" 2>&1 || CN_AB=$?
@@ -1286,3 +1302,84 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END round5-0210
+
+# --- THE TRUNK AUDIT READS THE TRUNK BY NAME (spec 0212, item 6; the 2.16.0 intake's 1.1, ruling PP-04) ---
+# pre-push audited a pushed ref as a trunk when it matched refs/remotes/<remote>/HEAD, cached (git
+# never refreshes it) or read live only when the cache was empty, and measured the remote's emptiness
+# on that cache-empty path alone. The claim arms read the declared trunk by name since 0210's round 13;
+# the audit's name match now reads the same, and the remote is read live once per push.
+# >>> SHARD-BEGIN trunk-by-name-0212 cost=4
+if shard_region trunk-by-name-0212; then
+tn_setup() { # tn_setup <dir> : an instance at 2.15.0 pushed to a bare remote carrying main and develop
+  ck_instance "$1/inst" 2.15.0 || return 1
+  bd_bare "$1/remote.git" && git -C "$1/inst" remote add origin "$1/remote.git" || return 1
+  git -C "$1/inst" push -q origin main > /dev/null 2>&1 && git -C "$1/inst" push -q origin main:develop > /dev/null 2>&1 || return 1
+  git -C "$1/inst" fetch -q origin && git -C "$1/inst" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+tn_direct() { # tn_direct <inst> <branch> : an unspecced role-path commit on <branch>, past the hooks
+  git -C "$1" checkout -q "$2" 2>/dev/null || git -C "$1" checkout -q -b "$2" main || return 1
+  mkdir -p "$1/src" && printf 'direct %s\n' "$2" >> "$1/src/direct.js"
+  git -C "$1" add -A && git -C "$1" commit -q --no-verify -m "feat: direct on $2"
+}
+TN="$WORK/trunk-by-name"
+# r1: a stale origin/HEAD naming develop; a push of an unspecced commit to develop is not the trunk's
+if tn_setup "$TN-r1" && git -C "$TN-r1/inst" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop && tn_direct "$TN-r1/inst" develop; then
+  TN_OUT="$(git -C "$TN-r1/inst" push origin develop 2>&1)"; TN_RC=$?
+  # No ref of this push is the trunk: develop's unspecced commit is not walked as the trunk's. Since
+  # spec 0220's fix round 18 (the twelfth leg's F7) the hook says so and audits no local trunk in its
+  # place; until then it fell back to the local main (clean here, "audited 0 commits on main").
+  if [[ "$TN_RC" -eq 0 ]] && ! grep -qF '[SLH-DIRECT-COMMIT]' <<< "$TN_OUT" && grep -qF 'no pushed ref is the trunk "main"' <<< "$TN_OUT"; then
+    ok "0212 trunk by name r1: a stale origin/HEAD no longer makes a push to develop the audited trunk (the declared trunk is main)"
+  else
+    bad "0212 trunk by name r1: a stale origin/HEAD no longer makes a push to develop the audited trunk (the declared trunk is main)" "rc=$TN_RC: $(grep -E 'SLH-|trunk audit|audited' <<< "$TN_OUT" | head -3 | tr '\n' ' ' | cut -c1-260)"
+  fi
+else bad "0212 trunk by name r1: fixture" "the fixture did not build"; fi
+# r2: the same stale cache; a push to the declared trunk is audited and refused
+if tn_setup "$TN-r2" && git -C "$TN-r2/inst" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop && tn_direct "$TN-r2/inst" main; then
+  TN_OUT="$(git -C "$TN-r2/inst" push origin main 2>&1)"; TN_RC=$?
+  if [[ "$TN_RC" -ne 0 ]] && grep -qF '[SLH-DIRECT-COMMIT]' <<< "$TN_OUT"; then
+    ok "0212 trunk by name r2: with the cache naming develop, a push to the declared trunk is audited and refused"
+  else
+    bad "0212 trunk by name r2: with the cache naming develop, a push to the declared trunk is audited and refused" "rc=$TN_RC: $(grep -E 'SLH-|audited' <<< "$TN_OUT" | head -3 | tr '\n' ' ' | cut -c1-260)"
+  fi
+else bad "0212 trunk by name r2: fixture" "the fixture did not build"; fi
+# r3: a local trunk named "trunk" tracking origin/main: the push to main is the trunk's, audited
+if tn_setup "$TN-r3"; then
+  TI="$TN-r3/inst"
+  jq '.trunk = "trunk"' "$TI/.claude/sdd.json" > "$TI/s.new" && mv "$TI/s.new" "$TI/.claude/sdd.json"
+  # Only the CLAIM_TRUNK arm (the trunk's upstream, branch.trunk.merge) may name main here (spec 0220,
+  # fix round 7, the fourth leg's F2): the bare remote's OWN HEAD names develop, so the live
+  # REMOTE_TRUNK is not main, and the commit is pushed detached as HEAD:main, so the local-trunk
+  # fallback audits a clean trunk and cannot reach it. Staling only the cached origin/HEAD left the
+  # live HEAD on main, and the case stayed green with the arm deleted.
+  if git -C "$TI" add -A && git -C "$TI" commit -q --no-verify -m "chore: the trunk is named trunk here" \
+    && git -C "$TI" push -q --no-verify origin main > /dev/null 2>&1 && git -C "$TI" branch -q trunk main \
+    && git -C "$TI" config branch.trunk.remote origin && git -C "$TI" config branch.trunk.merge refs/heads/main \
+    && git -C "$TI" checkout -q --detach trunk && mkdir -p "$TI/src" && printf 'direct detached\n' >> "$TI/src/direct.js" \
+    && git -C "$TI" add -A && git -C "$TI" commit -q --no-verify -m "feat: direct, detached above trunk" \
+    && git --git-dir="$TN-r3/remote.git" symbolic-ref HEAD refs/heads/develop \
+    && git -C "$TI" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop; then
+    TN_OUT="$(git -C "$TI" push origin HEAD:main 2>&1)"; TN_RC=$?
+  else TN_OUT="the fixture did not build"; TN_RC=0; fi
+  if [[ "$TN_RC" -ne 0 ]] && grep -qF '[SLH-DIRECT-COMMIT]' <<< "$TN_OUT"; then
+    ok "0212 trunk by name r3: a local trunk tracking origin/main under another name is audited when pushed to main"
+  else
+    bad "0212 trunk by name r3: a local trunk tracking origin/main under another name is audited when pushed to main" "rc=$TN_RC: $(grep -E 'SLH-|audited' <<< "$TN_OUT" | head -3 | tr '\n' ' ' | cut -c1-260)"
+  fi
+else bad "0212 trunk by name r3: fixture" "the fixture did not build"; fi
+# r4: a clone whose cache names a trunk, pushing to an EMPTY remote: the emptiness is read live
+if ck_instance "$TN-r4/inst" 2.15.0 && bd_bare "$TN-r4/empty.git"; then
+  TI="$TN-r4/inst"
+  git -C "$TI" remote add origin "$TN-r4/empty.git" && git -C "$TI" update-ref refs/remotes/origin/main main \
+    && git -C "$TI" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git -C "$TI" branch -q feature/x main
+  # feature/x carries a commit of its own: a branch AT the trunk's tip is the trunk under another name (spec 0226, row D4)
+  git -C "$TI" checkout -q feature/x && printf 'x\n' > "$TI/x.md" && git -C "$TI" add x.md && git -C "$TI" -c core.hooksPath=/dev/null commit -qm "x" && git -C "$TI" checkout -q main
+  TN_OUT="$(git -C "$TI" push origin feature/x 2>&1)"; TN_RC=$?
+  if grep -qF '[SLH-REF-NOT-AUDITED]' <<< "$TN_OUT" && grep -q 'is empty' <<< "$TN_OUT"; then
+    ok "0212 trunk by name r4: a push to an empty remote is named unaudited although a cache names a trunk"
+  else
+    bad "0212 trunk by name r4: a push to an empty remote is named unaudited although a cache names a trunk" "rc=$TN_RC: $(grep -E 'SLH-|report' <<< "$TN_OUT" | head -3 | tr '\n' ' ' | cut -c1-260)"
+  fi
+else bad "0212 trunk by name r4: fixture" "the fixture did not build"; fi
+fi; shard_region_end
+# <<< SHARD-END trunk-by-name-0212

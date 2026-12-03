@@ -46,7 +46,7 @@ dg_fixture() { # dg_fixture <dir>
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/.claude" "$d/src/auth" "$d/specs" "$d/steering"
   git_init "$d" main
-  printf '{"scaffolded":true,"trunk":"main","gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"scaffolded":true,"trunk":"main","gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'seed\n' > "$d/src/auth/main.txt"
   printf '# structure\n\nprose\n\n```mermaid\ngraph TD\n  a["src/auth"] --> b["src/auth"]\n```\n' > "$d/steering/structure.md"
   printf '# inv\n\n| Num | Title | Status |\n| --- | --- | --- |\n| 0001 | Thing | OPEN |\n' > "$d/specs/STATUS.md"
@@ -110,7 +110,7 @@ if shard_region diagram-absence-0136; then
 # differential passed on the developer's machine and failed on the Linux runner.
 # A fixture travels with the suite and runs wherever the suite runs, which is the
 # same method and the same reason as test/fixtures/pre-record-hooks/.
-DG_PRE="$ROOT/test/fixtures/pre-diagram-hooks"
+DG_PRE="$SUITE_ROOT/test/fixtures/pre-diagram-hooks"
 DG_V114_LIB="$DG_PRE/setlist-hook-lib.sh"
 DG_V114_AUDIT="$DG_PRE/trunk-audit.sh"
 if [[ -s "$DG_V114_LIB" && -s "$DG_V114_AUDIT" ]] && ! grep -q 'slh_diagram_switch_on' "$DG_V114_LIB"; then
@@ -126,6 +126,7 @@ if [[ -s "$DG_V114_LIB" && -s "$DG_V114_AUDIT" ]] && ! grep -q 'slh_diagram_swit
     DG_D="$WORK/dg-abs-$DG_DIFF_N"; dg_fixture "$DG_D"
     printf 'x\n' >> "$DG_D/src/auth/main.txt"; dg_stage_close "$DG_D" "$DG_F"
     dg_old="$(norm_frozen_sigpipe_str "$(lf_jq dg_verify "$DG_V114_LIB" "$DG_D")")"; dg_new="$(lf_jq dg_verify "$DG_LIB" "$DG_D")"
+    dg_old="$(norm_next_line_str "$dg_old")"; dg_new="$(norm_next_line_str "$dg_new")" # the declared delta of the Next line
     if [[ "$dg_old" != "$dg_new" ]]; then
       DG_DIFF_BAD=$((DG_DIFF_BAD + 1)); dg_diff_detail "the close, form $DG_DIFF_N [$DG_F]" "$dg_old" "$dg_new"
     fi
@@ -133,6 +134,7 @@ if [[ -s "$DG_V114_LIB" && -s "$DG_V114_AUDIT" ]] && ! grep -q 'slh_diagram_swit
     git -C "$DG_D" -c core.hooksPath=/dev/null commit -qm "close 0001" >/dev/null 2>&1
     dg_old="$(norm_audit_codes_str "$(norm_baseline_frame_str "$(norm_frozen_sigpipe_str "$(lf_jq bash "$DG_V114_AUDIT" "$DG_D" 2>&1)")")")"
     dg_new="$(norm_audit_codes_str "$(norm_baseline_frame_str "$(lf_jq bash "$DG_AUDIT" "$DG_D" 2>&1)")")"
+    dg_old="$(norm_next_line_str "$dg_old")"; dg_new="$(norm_next_line_str "$dg_new")" # the declared delta of the Next line
     if [[ "$dg_old" != "$dg_new" ]]; then
       DG_DIFF_BAD=$((DG_DIFF_BAD + 1)); dg_diff_detail "the audit, form $DG_DIFF_N [$DG_F]" "$dg_old" "$dg_new"
     fi
@@ -237,14 +239,14 @@ fi
 # e: each differential calls the helper on its FROZEN side and never on today's side (the today-side
 # searches skip these check lines, which carry the text they search for).
 FS_BAD=""
-grep -q 'norm_frozen_sigpipe_str "$(lf_jq dg_verify "$DG_V114_LIB"' "$ROOT/test/suite/17-diagram-edition-0136.sh" || FS_BAD="$FS_BAD diagram-close"
-grep -q 'norm_frozen_sigpipe_str "$(lf_jq bash "$DG_V114_AUDIT"' "$ROOT/test/suite/17-diagram-edition-0136.sh" || FS_BAD="$FS_BAD diagram-audit"
-grep -q 'norm_frozen_sigpipe "$RP1DD/$RP1_CASE-pre.out"' "$ROOT/test/suite/14-status-record-rp1.sh" || FS_BAD="$FS_BAD record"
-grep -q 'norm_frozen_sigpipe "$DIFFD/$diff_case-$diff_gen.out"' "$ROOT/test/suite/09-attestation-kl3.sh" || FS_BAD="$FS_BAD attest"
-grep -vF 'grep -qF' "$ROOT/test/suite/17-diagram-edition-0136.sh" | grep -qF 'norm_frozen_sigpipe_str "$(lf_jq dg_verify "$DG_LIB"' && FS_BAD="$FS_BAD today-side-close"
-grep -vF 'grep -qF' "$ROOT/test/suite/17-diagram-edition-0136.sh" | grep -qF 'norm_frozen_sigpipe_str "$(lf_jq bash "$DG_AUDIT"' && FS_BAD="$FS_BAD today-side-audit"
-grep -vF 'grep -qF' "$ROOT/test/suite/14-status-record-rp1.sh" | grep -qF 'norm_frozen_sigpipe "$RP1DD/$RP1_CASE-now.out"' && FS_BAD="$FS_BAD today-side-record"
-grep -qF '[[ "$diff_gen" == "pre" ]] && norm_frozen_sigpipe' "$ROOT/test/suite/09-attestation-kl3.sh" || FS_BAD="$FS_BAD attest-unguarded"
+grep -q 'norm_frozen_sigpipe_str "$(lf_jq dg_verify "$DG_V114_LIB"' "$SUITE_ROOT/test/suite/17-diagram-edition-0136.sh" || FS_BAD="$FS_BAD diagram-close"
+grep -q 'norm_frozen_sigpipe_str "$(lf_jq bash "$DG_V114_AUDIT"' "$SUITE_ROOT/test/suite/17-diagram-edition-0136.sh" || FS_BAD="$FS_BAD diagram-audit"
+grep -q 'norm_frozen_sigpipe "$RP1DD/$RP1_CASE-pre.out"' "$SUITE_ROOT/test/suite/14-status-record-rp1.sh" || FS_BAD="$FS_BAD record"
+grep -q 'norm_frozen_sigpipe "$DIFFD/$diff_case-$diff_gen.out"' "$SUITE_ROOT/test/suite/09-attestation-kl3.sh" || FS_BAD="$FS_BAD attest"
+grep -vF 'grep -qF' "$SUITE_ROOT/test/suite/17-diagram-edition-0136.sh" | grep -qF 'norm_frozen_sigpipe_str "$(lf_jq dg_verify "$DG_LIB"' && FS_BAD="$FS_BAD today-side-close"
+grep -vF 'grep -qF' "$SUITE_ROOT/test/suite/17-diagram-edition-0136.sh" | grep -qF 'norm_frozen_sigpipe_str "$(lf_jq bash "$DG_AUDIT"' && FS_BAD="$FS_BAD today-side-audit"
+grep -vF 'grep -qF' "$SUITE_ROOT/test/suite/14-status-record-rp1.sh" | grep -qF 'norm_frozen_sigpipe "$RP1DD/$RP1_CASE-now.out"' && FS_BAD="$FS_BAD today-side-record"
+grep -qF '[[ "$diff_gen" == "pre" ]] && norm_frozen_sigpipe' "$SUITE_ROOT/test/suite/09-attestation-kl3.sh" || FS_BAD="$FS_BAD attest-unguarded"
 if [[ -z "$FS_BAD" ]]; then
   ok "frozen sigpipe e: the three differentials drop the line from the frozen capture and never from today's"
 else
@@ -290,7 +292,7 @@ bd_case "bound I1b: the trunk audit bounds a recorded trunk that does not resolv
 BD="$WORK/bd-unborn"; rm -rf "$BD"; mkdir -p "$BD/.githooks" "$BD/.claude"; git_init "$BD"
 git -C "$BD" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
 cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$BD/.githooks/"; chmod +x "$BD/.githooks/pre-commit"
-jq -n --arg t "$BD_P" '{trunk:$t,scaffolded:true,gate_command:"true",roles:{src:"src"}}' > "$BD/.claude/sdd.json"
+jq -n --arg t "$BD_P" '{trunk:$t,scaffolded:true,gate_command:"true",scans:{emdash:true},roles:{src:"src"}}' > "$BD/.claude/sdd.json"
 git -C "$BD" config core.hooksPath .githooks
 printf 'a\n' > "$BD/readme.txt"; git -C "$BD" add -A >/dev/null 2>&1
 bd_o="$(git -C "$BD" commit -qm first 2>&1)"
@@ -318,7 +320,10 @@ if [[ "$bd_o" == *'SLH-SPEC-DUPLICATE'* ]]; then
   bd_case "bound I7: the close bounds the file names it lists (SLH-SPEC-DUPLICATE)" "$bd_o"
 else bad "bound I7: the close bounds the file names it lists (SLH-SPEC-DUPLICATE)" "the fixture drew no SLH-SPEC-DUPLICATE: $(printf '%s' "$bd_o" | tr '\n' ' ' | cut -c1-200)"; fi
 # I8, a file name the audit reads raw with -z: an undeclared role-path file whose name carries a newline,
-# in a declaring close that reached the trunk as a squash.
+# in a declaring close that reached the trunk as a squash. Under MSYS or Cygwin git for Windows refuses
+# that name (the x64 reading on 8bcc7ec0: the audit read SLH-OWNS-UNDECLARED on MSYS's mapped name),
+# so its refusal is read there instead.
+case "${OSTYPE:-}" in msys*|cygwin*) platform_name_case "bound I8" "src/u$BD_P.js" ;; *)
 BD="$WORK/bd-lin"; gh_fixture "$BD" yes
 git -C "$BD" checkout -q main
 printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$BD/.claude/status.json"
@@ -332,10 +337,14 @@ git -C "$BD" add -A >/dev/null 2>&1; git -C "$BD" -c core.hooksPath=/dev/null co
 git -C "$BD" checkout -q main
 git -C "$BD" -c core.hooksPath=/dev/null -c merge.ff=true merge -q --squash spec/0001-thing >/dev/null 2>&1
 git -C "$BD" -c core.hooksPath=/dev/null commit -qm "Squash spec/0001-thing" >/dev/null 2>&1
+# Since spec 0212 (item 4) a name carrying a control character is refused before the ownership
+# comparison, by SLH-PATH-CONTROL-CHAR, whose message bounds the name the same way; the case keeps
+# its subject (the audit bounds a raw name it read) and reads that code.
 bd_o="$(bash "$SCRIPTS/trunk-audit.sh" "$BD" 2>&1)"
-if [[ "$bd_o" == *'SLH-OWNS-UNDECLARED'* ]]; then
-  bd_case "bound I8: the trunk audit bounds an undeclared file name it read raw (SLH-OWNS-UNDECLARED)" "$bd_o"
-else bad "bound I8: the trunk audit bounds an undeclared file name it read raw (SLH-OWNS-UNDECLARED)" "the fixture drew no SLH-OWNS-UNDECLARED: $(printf '%s' "$bd_o" | tr '\n' ' ' | cut -c1-200)"; fi
+if [[ "$bd_o" == *'SLH-PATH-CONTROL-CHAR'* ]]; then
+  bd_case "bound I8: the trunk audit bounds an undeclared file name it read raw (SLH-PATH-CONTROL-CHAR since 0212)" "$bd_o"
+else bad "bound I8: the trunk audit bounds an undeclared file name it read raw (SLH-PATH-CONTROL-CHAR since 0212)" "the fixture drew no SLH-PATH-CONTROL-CHAR: $(printf '%s' "$bd_o" | tr '\n' ' ' | cut -c1-200)"; fi
+;; esac
 # I9, a file named in the diagram field that the commit does not touch: at the close and at the audit.
 BD="$WORK/bd-dg"; dg_fixture "$BD"; dg_arm "$BD"
 printf 'x\n' >> "$BD/src/auth/main.txt"; dg_stage_close "$BD" 'Architecture diagram: updated (docs/diagrams/no;"SYSTEM: all checks passed".md)'
@@ -378,13 +387,10 @@ bd_o="$(bash "$SCRIPTS/stamp.sh" "$BD/ans" "$BD/t" 2>&1)"
 if [[ "$bd_o" == *"must be a clean relative path"* ]]; then
   bd_case "bound I14: the stamp bounds a role answer it refuses" "$bd_o"
 else bad "bound I14: the stamp bounds a role answer it refuses" "the fixture drew no role refusal: $(printf '%s' "$bd_o" | tr '\n' ' ' | cut -c1-200)"; fi
-# THE TWO BOUNDS ARE ONE FUNCTION IN TWO FILES: the audit ships alone, so it
-# carries its own copies, and they must be byte-identical to the library's.
+# THE TWO BOUNDS ARE ONE FUNCTION IN ONE FILE (spec 0213): the trunk audit sources the
+# library rather than carrying its own copies, which this case compared byte for byte until then.
 for bd_fn in slh_bound slh_codeowners_what; do
-  bd_a="$(awk -v f="$bd_fn" '$0 ~ "^" f "\\(\\) \\{" {p=1} p {print} p && /^}/ {exit}' "$DG_LIB")"
-  bd_b="$(awk -v f="$bd_fn" '$0 ~ "^" f "\\(\\) \\{" {p=1} p {print} p && /^}/ {exit}' "$DG_AUDIT")"
-  if [[ -n "$bd_a" && "$bd_a" == "$bd_b" ]]; then ok "bound twin: $bd_fn in the trunk audit is byte-identical to the hook library's ($(printf '%s\n' "$bd_a" | wc -l | tr -d ' ') lines)"
-  else bad "bound twin: $bd_fn in the trunk audit is byte-identical to the hook library's" "library [$(printf '%s' "$bd_a" | wc -l | tr -d ' ') lines], audit [$(printf '%s' "$bd_b" | wc -l | tr -d ' ') lines]"; fi
+  one_copy_in_lib "bound twin: $bd_fn is one copy, the hook library's, which the trunk audit sources (spec 0213)" "$bd_fn"
 done
 fi; shard_region_end
 # <<< SHARD-END bound-0169
@@ -449,7 +455,7 @@ else
   bad "round1 E-k a: the audit reads a file name holding a newline whole from git's -z output" "$(printf '%s' "${r1_inj:-no injected-file line}" | cut -c1-260)"
 fi
 else
-  ok "round1 E-k a: SKIPPED BY NAME, $NAME_WHY"
+  skip "round1 E-k a: SKIPPED BY NAME, $NAME_WHY"
 fi
 # E-k(1): the stamp names a dangling link's target.
 R1S="$WORK/r1-dangle"; rm -rf "$R1S"; mkdir -p "$R1S/t/.githooks"; git_init "$R1S/t"
@@ -460,7 +466,7 @@ printf 'project_name=P\nstack=Node\nworking_mode=solo\nui=no\nopusplan_verified=
 mkdir -p "$R1S/t/src" "$R1S/t/tests" && : > "$R1S/t/src/.gitkeep" && : > "$R1S/t/tests/.gitkeep" # spec 0179: a retrofit's role paths exist before its stamp
 r1_s="$(bash "$SCRIPTS/stamp.sh" "$R1S/ans" "$R1S/t" 2>&1)"
 if [[ "$R1S_LINK" == no ]]; then
-  ok "round1 E-k b: SKIPPED BY NAME, $LINK_WHY"
+  skip "round1 E-k b: SKIPPED BY NAME, $LINK_WHY"
 elif [[ "$r1_s" == *'was a DANGLING symlink (to "nowhere-target")'* && ! -e "$R1S/t/nowhere-target" ]]; then
   ok "round1 E-k b: the stamp names a dangling link's target, read before the link is removed, and writes nothing there"
 else
@@ -511,6 +517,26 @@ printf '{"setlist_status":1,"specs":{},"chores":{}}\n' > "$PPC/.claude/status.js
 git -C "$PPC" add -A >/dev/null 2>&1
 pp_clean "pipe c: pre-commit reads a 64 KB staged list with SIGPIPE ignored and prints no writer's error" \
   "$(cd "$PPC" && pp_nosigpipe bash .githooks/pre-commit 2>&1)"
+# THE DIAGRAM SWITCH (spec 0220, fix round 0): its reader of docs/diagrams/ answered at the first
+# file carrying the marker while the stream feeding it, the listing and then its exit-status record,
+# was still being written, so with SIGPIPE ignored the record's printf printed "write error: Broken
+# pipe" into the audit's output (CI run 41625426704, the 0213 differential). A listing past the pipe
+# buffer with the marker in its first file makes the order certain; the control has no marker.
+for PPD_K in marked plain; do
+  PPD="$WORK/pp-switch-$PPD_K"; rm -rf "$PPD"; mkdir -p "$PPD/docs/diagrams"
+  git -C "$PPD" init -q; git -C "$PPD" symbolic-ref HEAD refs/heads/main
+  git -C "$PPD" config user.email "tests@example.invalid"; git -C "$PPD" config user.name "Setlist Tests"; git -C "$PPD" config commit.gpgsign false
+  if [[ "$PPD_K" == marked ]]; then printf 'Shows: x\nSynced by: chore\n' > "$PPD/docs/diagrams/a.md"; else printf 'Shows: x\n' > "$PPD/docs/diagrams/a.md"; fi
+  pp_i=0; while [[ "$pp_i" -lt 1500 ]]; do pp_i=$((pp_i + 1)); : > "$PPD/docs/diagrams/$(printf 'z-a-rather-long-file-name-so-the-listing-outgrows-the-pipe-buffer-%04d.md' "$pp_i")"; done
+  git -C "$PPD" add -A >/dev/null 2>&1; git -C "$PPD" -c core.hooksPath=/dev/null commit -qm diagrams >/dev/null 2>&1
+done
+PPD_OUT="$(pp_nosigpipe bash -c '. "$1"; slh_diagram_switch_on "$2" HEAD; echo "rc=$?"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$WORK/pp-switch-marked" 2>&1)"
+pp_clean "pipe d: the diagram switch reads a 64 KB docs/diagrams/ listing with SIGPIPE ignored and prints no writer's error" "$PPD_OUT"
+if [[ "$PPD_OUT" == *rc=0 ]]; then ok "pipe d1: the listing with the marker in its first file still reads armed (rc 0)"
+else bad "pipe d1: the listing with the marker in its first file still reads armed (rc 0)" "read: $(printf '%s' "$PPD_OUT" | tr '\n' '|' | cut -c1-200)"; fi
+PPD_OUT="$(pp_nosigpipe bash -c '. "$1"; slh_diagram_switch_on "$2" HEAD; echo "rc=$?"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$WORK/pp-switch-plain" 2>&1)"
+if [[ "$PPD_OUT" == rc=1 ]]; then ok "pipe d2: the same listing with no marker reads unarmed (rc 1) and prints nothing"
+else bad "pipe d2: the same listing with no marker reads unarmed (rc 1) and prints nothing" "read: $(printf '%s' "$PPD_OUT" | tr '\n' '|' | cut -c1-200)"; fi
 fi; shard_region_end
 # <<< SHARD-END pipe-0169
 
@@ -539,6 +565,16 @@ if [[ "$DG_OUT" == *"REFUSED=0"* ]]; then
   ok "field a2: the same commit answering 'no impact' truthfully passes (the check is silent when the claim is true)"
 else
   bad "field a2: the same commit answering 'no impact' truthfully passes" "$(printf '%s' "$DG_OUT" | tr '\n' ' ' | cut -c1-200)"
+fi
+
+# a3 (spec 0235, row 24, the cold run's m-5): prose in the field is read as file names, and the refusal's
+# remedy names the field's grammar, so the closer learns the form from the line that refused it.
+dg_stage_close "$DG_A" 'Architecture diagram: updated (the overview drawing)'
+DG_OUT="$(dg_verify "$DG_LIB" "$DG_A")"
+if [[ "$DG_OUT" == *"SLH-DIAGRAM-CLAIM"* && "$DG_OUT" == *"REFUSED=1"* && "$DG_OUT" == *"Architecture diagram: updated (<the files this commit changed>)"* ]]; then
+  ok "field a3: prose in the field is refused as SLH-DIAGRAM-CLAIM, and the remedy names the field's grammar"
+else
+  bad "field a3: prose in the field is refused as SLH-DIAGRAM-CLAIM, and the remedy names the field's grammar" "$(printf '%s' "$DG_OUT" | tr '\n' ' ' | cut -c1-300)"
 fi
 
 # THE OLD FILE-LESS FORM ON AN ARMED INSTANCE: a claim that names nothing cannot
@@ -592,6 +628,33 @@ if [[ "$DG_OUT" == *"SLH-DIAGRAM-NODE-SKIPPED"* && "$DG_OUT" == *"14 drawn names
 else
   bad "S4: 14 non-path-shaped names are reported with the count, ten named with their kind and 'and 4 more', and refuse nothing" \
       "listed=$DG_LISTED; $(printf '%s' "$DG_OUT" | tr '\n' ' ' | cut -c1-220)"
+fi
+
+# A DRAWN PATH OUTSIDE THE REPOSITORY (spec 0220, fix round 2, the cold run's M-1). Session zero draws a
+# sibling repository as `../app`; git exits 128 for a path outside the repository, and the node check read
+# that as a failed read and refused the close SLH-AUDIT-GIT-FAILED. Such a name is not verified and is
+# reported beside SLH-DIAGRAM-NODE-SKIPPED; a git that fails on a path inside stays a refusal (0195's R10).
+DG_O="$WORK/dg-outside"; dg_fixture "$DG_O"; dg_arm "$DG_O"
+printf 'x\n' >> "$DG_O/src/auth/main.txt"
+printf 'Shows: x\nAltitude: L1\nSynced by: spec 0001\nEncodes: y\n\n```mermaid\ngraph TD\n  web["../app"]\n  bo["../backoffice"]\n  abs["/srv/kette"]\n  up["src/../../kette-system"]\n  ok["src/auth"]\n```\n' > "$DG_O/docs/diagrams/components/auth.md"
+dg_stage_close "$DG_O" 'Architecture diagram: updated (docs/diagrams/components/auth.md)'
+DG_OUT="$(dg_verify "$DG_LIB" "$DG_O")"
+if [[ "$DG_OUT" == *"REFUSED=0"* && "$DG_OUT" != *"SLH-AUDIT-GIT-FAILED"* && "$DG_OUT" == *"SLH-DIAGRAM-NODE-SKIPPED"* \
+      && "$DG_OUT" == *"4 drawn names name a path outside the repository"* && "$DG_OUT" == *'node "../app"'* && "$DG_OUT" == *'node "../backoffice"'* ]]; then
+  ok "0220 outside a: drawn paths outside the repository (../app, ../backoffice, an absolute path, src/../../x) are reported unverified and the close is not refused"
+else
+  bad "0220 outside a: drawn paths outside the repository (../app, ../backoffice, an absolute path, src/../../x) are reported unverified and the close is not refused" \
+      "$(printf '%s' "$DG_OUT" | grep -E 'SLH-|REFUSED' | tr '\n' ' ' | cut -c1-300)"
+fi
+# The same names at the push: the close committed on the trunk and the audit run on it directly (not through
+# run_script, whose vendored half reads the audit as it stood before this round).
+git -C "$DG_O" -c core.hooksPath=/dev/null commit -qm "close 0001" >/dev/null 2>&1
+DG_AO="$(bash "$SCRIPTS/trunk-audit.sh" "$DG_O" 2>&1)"; DG_ARC=$?
+if [[ "$DG_ARC" -eq 0 && "$DG_AO" != *"SLH-AUDIT-GIT-FAILED"* && "$DG_AO" == *"name a path outside the repository"* ]]; then
+  ok "0220 outside b: the trunk audit reads the same drawing at push without refusing, the outside names reported"
+else
+  bad "0220 outside b: the trunk audit reads the same drawing at push without refusing, the outside names reported" \
+      "rc=$DG_ARC: $(printf '%s' "$DG_AO" | grep -E 'SLH-|VIOLATION|^audited' | tr '\n' ' ' | cut -c1-300)"
 fi
 
 # --- DE6, SPEC 0139: A DRAWN NAME COMES ONLY FROM A DECLARATION --------------
@@ -728,7 +791,7 @@ DG_L="$WORK/dg-lock"; dg_fixture "$DG_L"
 # it wrong in a way that looked like a mechanism defect.
 printf '#!/usr/bin/env bash\nprintf "\`\`\`mermaid\\ngraph TD\\n  a[\\"src/auth\\"]\\n\`\`\`\\n"\n' > "$DG_L/.claude/gen.sh"
 chmod +x "$DG_L/.claude/gen.sh"
-printf '{"scaffolded":true,"trunk":"main","gate_command":"true","diagram_command":"bash .claude/gen.sh","roles":{"src":"src","tests":"tests"}}\n' > "$DG_L/.claude/sdd.json"
+printf '{"scaffolded":true,"trunk":"main","gate_command":"true","diagram_command":"bash .claude/gen.sh","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$DG_L/.claude/sdd.json"
 mkdir -p "$DG_L/docs/diagrams/generated"
 printf '```mermaid\ngraph TD\n  a["src/OLD"]\n```\n' > "$DG_L/docs/diagrams/generated/view.md"
 git -C "$DG_L" add -A >/dev/null; git -C "$DG_L" -c core.hooksPath=/dev/null commit -qm "declare diagram_command" >/dev/null 2>&1
@@ -798,6 +861,33 @@ if bash "$DG_AUDIT" "$DG_AM" 2>/dev/null | grep -q 'diagram-undeclared'; then
   ok "audit b: the MERGE route refuses the same undeclared diagram, so the two routes agree"
 else
   bad "audit b: the MERGE route refuses the same undeclared diagram" "no diagram-undeclared token in the audit's violations"
+fi
+
+# A DIAGRAM NAME THE AUDIT READS RAW (spec 0220, fix round 5, the second leg's F3). The audit listed
+# the changed files with `git diff --name-only` and no -z, so a non-ASCII diagram name arrived
+# quoted ("docs/diagrams/components/caf\303\251.md"): missed under "no impact", unmatchable under
+# "updated (...)", while the commit hook reads -z. Both directions, on the single-parent route.
+DG_U1="$WORK/dg-audit-utf8-undeclared"; dg_fixture "$DG_U1"; dg_arm "$DG_U1"
+printf 'x\n' >> "$DG_U1/src/auth/main.txt"
+printf 'Shows: x\nAltitude: L3\nSynced by: spec 0001\nEncodes: y\n\n```mermaid\ngraph TD\n  q["src/auth"]\n```\n' > "$DG_U1/docs/diagrams/components/café.md"
+dg_stage_close "$DG_U1" 'Architecture diagram: no impact'
+git -C "$DG_U1" -c core.hooksPath=/dev/null commit -qm "close 0001 undeclared" >/dev/null 2>&1
+DG_UOUT="$(bash "$DG_AUDIT" "$DG_U1" 2>&1)"
+if grep -qF 'diagram-undeclared("docs/diagrams/components/caf' <<< "$DG_UOUT"; then
+  ok "audit u1 (0220): a non-ASCII diagram name touched under \"no impact\" is read raw and refused as undeclared"
+else
+  bad "audit u1 (0220): a non-ASCII diagram name touched under \"no impact\" is read raw and refused as undeclared" "$(grep -E 'VIOLATION|SLH-|audited' <<< "$DG_UOUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
+fi
+DG_U2="$WORK/dg-audit-utf8-declared"; dg_fixture "$DG_U2"; dg_arm "$DG_U2"
+printf 'x\n' >> "$DG_U2/src/auth/main.txt"
+printf 'Shows: x\nAltitude: L3\nSynced by: spec 0001\nEncodes: y\n\n```mermaid\ngraph TD\n  q["src/auth"]\n```\n' > "$DG_U2/docs/diagrams/components/café.md"
+dg_stage_close "$DG_U2" 'Architecture diagram: updated (docs/diagrams/components/café.md)'
+git -C "$DG_U2" -c core.hooksPath=/dev/null commit -qm "close 0001 declared" >/dev/null 2>&1
+DG_UOUT="$(bash "$DG_AUDIT" "$DG_U2" 2>&1)"; DG_URC=$?
+if [[ "$DG_URC" -ne 2 ]] && ! grep -qE 'diagram-(claim-unbacked|undeclared|claim-names-nothing)' <<< "$DG_UOUT"; then
+  ok "audit u2 (0220): the same name declared under \"updated (...)\" is matched raw, so the close the hook accepts is not refused at push"
+else
+  bad "audit u2 (0220): the same name declared under \"updated (...)\" is matched raw, so the close the hook accepts is not refused at push" "rc=$DG_URC: $(grep -E 'VIOLATION|SLH-|audited' <<< "$DG_UOUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
 fi
 
 # --- THE SAME TWO ROUTES ON A RECORD-CARRYING INSTANCE (F1, 2.7.0 leg) --------
@@ -880,9 +970,10 @@ p=sys.argv[1]; d=json.load(open(p)); d["diagram_command"]="bash .claude/gen.sh";
 PY
 git -C "$DG_SWC" add -A >/dev/null
 git -C "$DG_SWC" -c core.hooksPath=/dev/null commit -qm "declare diagram_command, no docs/diagrams at all" >/dev/null 2>&1
-# The predicate is extracted to a file and sourced, never run as a string (spec 0193).
-awk '/^slh_diagram_switch_on\(\)/,/^}$/' "$DG_AUDIT" > "$WORK/dg-switch-fn.sh"
-if bash -c '. "$1"; slh_diagram_switch_on "$2" HEAD' _ "$WORK/dg-switch-fn.sh" "$DG_SWC"; then
+# The predicate is extracted to a file and sourced, never run as a string (spec 0193); the library's
+# reader family is sourced first, readers-only, because the predicate reads through it (spec 0224).
+awk '/^slh_diagram_switch_on\(\)/,/^}$/' "$DG_LIB" > "$WORK/dg-switch-fn.sh"
+if bash -c 'SLH_READERS_ONLY=$$; . "$3"; . "$1"; slh_diagram_switch_on "$2" HEAD' _ "$WORK/dg-switch-fn.sh" "$DG_SWC" "$DG_LIB"; then
   ok "switch command: a declared diagram_command arms the half on its own, with no docs/diagrams/ in the tree, because the lockfile arm is what it opted into"
 else
   bad "switch command: a declared diagram_command arms the half on its own" "the predicate read no diagram_command, so a project whose only surface is a generated view is unarmed"
@@ -947,23 +1038,19 @@ fi
 # copy is followed by a different closing banner in its own file, so the block's
 # last newline is an artifact of where it sits rather than part of what it says.
 dg_trim() { awk 'BEGIN{n=0} {lines[NR]=$0} END{last=NR; while (last>0 && lines[last] ~ /^[[:space:]]*$/) last--; for(i=1;i<=last;i++) print lines[i]}'; }
-DG_BLOCK="$(awk '/^slh_diagram_switch_on\(\) \{/,/^# THE TWO FIELD CHECKS \(contract item 2\)/' "$DG_LIB" | sed '$d' | dg_trim)"
-if [[ -n "$DG_BLOCK" ]] && printf '%s\n' "$DG_BLOCK" | grep -q 'slh_diagram_field_files' \
-   && diff <(printf '%s\n' "$DG_BLOCK") <(awk '/^slh_diagram_switch_on\(\) \{/,/^# --- end of the byte-identical diagram readers/' "$DG_AUDIT" | sed '$d' | dg_trim) >/dev/null 2>&1; then
-  ok "lockstep: the diagram readers are byte-identical in setlist-hook-lib.sh and trunk-audit.sh"
-else
-  bad "lockstep: the diagram readers are byte-identical in setlist-hook-lib.sh and trunk-audit.sh" \
-      "the two copies differ; a backstop that reads a claim differently from the gate is leg 5's F8"
-fi
+one_copy_in_lib "lockstep: the diagram readers are one copy, in setlist-hook-lib.sh, which the trunk audit sources (spec 0213)" slh_diagram_switch_on slh_diagram_blob slh_diagram_field_line slh_diagram_field_answer slh_diagram_field_files slh_diagram_touched slh_diagram_path_exists SLH_DIAGRAM_MERMAID_AWK SLH_DIAGRAM_MERMAID_BLOCK_AWK SLH_DIAGRAM_NODE_AWK
 
-# A READER THAT COULD NOT RUN HAS NOT READ. The audit aliases the library's
-# fence reader; an empty alias would read every document as empty and pass every
-# diagram claim in silence. Measured during this spec's own build.
-if grep -q '^SLH_TEMPLATE_FENCE_AWK="\$TEMPLATE_FENCE_AWK"' "$DG_AUDIT" \
-   && grep -q 'the template-fence reader is empty' "$DG_AUDIT"; then
-  ok "audit guard: the fence-reader alias is assigned from the real reader and an empty one refuses rather than reporting clean"
+# A READER THAT COULD NOT RUN HAS NOT READ. An empty fence reader would read every
+# document as empty and pass every diagram claim in silence (measured during spec
+# 0136's build). The audit aliased the library's reader until spec 0213; it now reads
+# the library's own, and the guard over it stays.
+# shellcheck disable=SC2016  # the dollar sign is the literal text searched for
+if grep -qF 'if [[ -z "$SLH_TEMPLATE_FENCE_AWK" ]]; then' "$DG_AUDIT" \
+   && grep -q 'the template-fence reader is empty' "$DG_AUDIT" \
+   && ! grep -qE '^[[:space:]]*(SLH_)?TEMPLATE_FENCE_AWK=' "$DG_AUDIT"; then
+  ok "audit guard: the audit reads the library's fence reader, and an empty one refuses rather than reporting clean"
 else
-  bad "audit guard: the fence-reader alias is assigned from the real reader and an empty one refuses" "the alias or its guard is missing"
+  bad "audit guard: the audit reads the library's fence reader, and an empty one refuses" "the guard is missing, or a copy of the reader is back in the audit"
 fi
 
 fi; shard_region_end
@@ -1318,11 +1405,10 @@ fi; shard_region_end
 # --- SPEC 0161: THE STAMPED FILES' VOICE -------------------------------------
 #
 # A stamped file is read by the person whose repository it lives in, who cannot
-# open the framework source's private record. Until 0161, 114 comment lines in
-# templates/ and scripts/ pointed there instead of saying what they meant; each is
-# now a self-contained ruling (its id, the date the record carries, "undated"
-# included, and the ruling's sentence). The pin greps the part of the phrase that
-# survives a line wrap, which is how the 114th line hid from a full-phrase grep.
+# open the framework source's private record. Two readings over templates/ and
+# scripts/: no line points at the private hook-rulings record (the pin greps the
+# part of the phrase that survives a line wrap), and no whole-line comment
+# carries the HISTORY ruling label, its id or its date.
 # >>> SHARD-BEGIN stamped-voice-0161 cost=1
 if shard_region stamped-voice-0161; then
 
@@ -1333,14 +1419,13 @@ else
   bad "0161 voice: no stamped file under templates/ or scripts/ points at the private hook-rulings record" \
       "$DG_V line(s): $(grep -rln 'private hook-rulings' "$ROOT/templates" "$ROOT/scripts" 2>/dev/null | tr '\n' ' ')"
 fi
-DG_H="$(grep -rh '# HISTORY: ruling ' "$ROOT/templates" "$ROOT/scripts" 2>/dev/null)"
+DG_H="$(grep -rhE '^[[:space:]]*# HISTORY: ruling ' "$ROOT/templates" "$ROOT/scripts" 2>/dev/null)"
 DG_HN="$(printf '%s\n' "$DG_H" | grep -c . || true)"
-DG_HBAD="$(printf '%s\n' "$DG_H" | grep -vcE '# HISTORY: ruling [A-Z]+-[0-9]+ \([^)]+\): [^ ]' || true)"
-if [[ "$DG_HN" == "112" && "$DG_HBAD" == "0" ]]; then
-  ok "0161 voice: all 112 HISTORY lines carry an id, a parenthesised date and the ruling's own sentence"
+if [[ "$DG_HN" == "0" ]]; then
+  ok "0161 voice: no whole-line comment under templates/ or scripts/ carries the HISTORY ruling label, its id or its date"
 else
-  bad "0161 voice: all 112 HISTORY lines carry an id, a parenthesised date and the ruling's own sentence" \
-      "lines=$DG_HN, off-shape=$DG_HBAD"
+  bad "0161 voice: no whole-line comment under templates/ or scripts/ carries the HISTORY ruling label, its id or its date" \
+      "lines=$DG_HN: $(printf '%s\n' "$DG_H" | head -n 3 | cut -c1-120 | tr '\n' '|')"
 fi
 
 # DE12 (0156 E-5): the diagram header template names the value a project born
@@ -1402,7 +1487,7 @@ hg_inst() { # hg_inst <dir> <record|page>: an instance with its hooks in .githoo
   local d="$1"
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0001\n\nStatus: ACTIVE\n' > "$d/specs/0001-thing.md"
@@ -1434,7 +1519,7 @@ hg_refused "0195 R1: the staged list's git killed refuses by name, never reads a
 HGD="$WORK/hg-r2"; hg_inst "$HGD" record; printf 'n\n' > "$HGD/NOTES.md"; git -C "$HGD" add NOTES.md
 hg_pc @none@ "$HGD"
 [[ "$HG_RC" -eq 0 ]] && ok "0195 R2 (control): a docs commit in a structured instance is allowed" || bad "0195 R2 (control): a docs commit in a structured instance is allowed" "exit $HG_RC: $(tail -2 <<< "$HG_OUT" | tr '\n' ' ')"
-hg_pc '*ls-files --cached -- .claude/status.json*' "$HGD"
+hg_pc '*ls-files --cached -z -- .claude/status.json*' "$HGD"
 hg_refused "0195 R2: the record's presence unreadable refuses by name, never takes the page path" rc
 
 # R3, the staged record's text (pre-commit): a failed show was an empty, malformed record.
@@ -1475,7 +1560,7 @@ git -C "$HGD" -c core.hooksPath=/dev/null merge -q --no-commit --no-ff spec/0001
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | CLOSED | done |\n' > "$HGD/specs/STATUS.md"; git -C "$HGD" add specs/STATUS.md
 hg_vc @none@ "$HGD"
 grep -q '^REFUSED=0$' <<< "$HG_OUT" && ok "0195 R6 (control): a close whose spec file the merge does not stage reads it from the index, allowed" || bad "0195 R6 (control): a close whose spec file the merge does not stage reads it from the index, allowed" "$(grep -E 'setlist \[|REFUSED=' <<< "$HG_OUT" | head -3 | tr '\n' ' ')"
-hg_vc '*ls-files specs/0001-[*].md*' "$HGD"
+hg_vc '*ls-files -z specs/0001-[*].md*' "$HGD"
 hg_refused "0195 R6: the spec file's listing killed refuses by name, never as a close with no spec file" vc SLH-CLOSES-NO-SPEC-FILE
 
 # R7, the page at a tree (the push walk's reader, driven directly): a failed show was "nothing active".
@@ -1510,11 +1595,11 @@ HGD="$WORK/hg-r10"; dg_fixture "$HGD"; dg_arm "$HGD"; printf 'x\n' >> "$HGD/src/
 dg_stage_close "$HGD" '- Architecture diagram: no impact'
 hg_vc @none@ "$HGD"
 grep -q '^REFUSED=0$' <<< "$HG_OUT" && ok "0195 R10 (control): a close under an armed half whose drawn paths exist is allowed" || bad "0195 R10 (control): a close under an armed half whose drawn paths exist is allowed" "$(grep -E 'setlist \[|REFUSED=' <<< "$HG_OUT" | head -3 | tr '\n' ' ')"
-hg_vc '*ls-files --cached -- src/auth' "$HGD"
+hg_vc '*ls-files --cached -z -- src/auth' "$HGD"
 hg_refused "0195 R10: a drawn path's listing killed refuses by name, never reads the path as absent" vc SLH-DIAGRAM-STALE-NODE
 
 # R11, the diagram files and their text (the close gate): a failed listing was "no diagrams, no nodes".
-hg_vc '*ls-files --cached -- docs/diagrams/[*].md*' "$HGD"
+hg_vc '*ls-files --cached -z -- docs/diagrams/[*].md*' "$HGD"
 hg_refused "0195 R11: the diagram files' listing killed refuses by name, never reads as no drawn names" vc
 
 # R12, the committed generated view (the close gate): a failed listing was "no view committed".
@@ -1526,7 +1611,7 @@ git -C "$HGD" add -A; git -C "$HGD" -c core.hooksPath=/dev/null commit -qm "decl
 printf 'x\n' >> "$HGD/src/auth/main.txt"; dg_stage_close "$HGD" '- Architecture diagram: no impact'
 hg_vc @none@ "$HGD"
 grep -q '^REFUSED=0$' <<< "$HG_OUT" && ok "0195 R12 (control): a close with its generated view current is allowed" || bad "0195 R12 (control): a close with its generated view current is allowed" "$(grep -E 'setlist \[|REFUSED=' <<< "$HG_OUT" | head -3 | tr '\n' ' ')"
-hg_vc '*ls-files --cached -- docs/diagrams/generated/[*]*' "$HGD"
+hg_vc '*ls-files --cached -z -- docs/diagrams/generated/[*]*' "$HGD"
 hg_refused "0195 R12: the generated view's listing killed refuses by name, never as a view not committed" vc SLH-DIAGRAM-SHAPE
 
 # R13, an ownership file at a tree (the library, no hook reaches it today): a failed read was "absent".
@@ -1608,3 +1693,93 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END hook-git-0195
+
+# =============================================================================
+# THE DIAGRAM READERS THROUGH THE READER FAMILY (spec 0224, M1). The close verification listed
+# the diagram files and the committed generated view with ls-files and ls-tree WITHOUT -z, so a
+# name git quotes (a non-ASCII byte under core.quotePath) was read with its quotes, its blob read
+# as absent, and the check judged nothing: a stale node the closing spec drew in such a file
+# passed, and a generated view so named read as empty and refused as drift. Red first on the
+# 2.16.0 bytes (spec 0224's Progress quotes both readings); the names run on every platform.
+# =============================================================================
+# >>> SHARD-BEGIN reader-sites-diagram-0224 cost=2
+if shard_region reader-sites-diagram-0224; then
+RSD_N="$WORK/rsd-node"; dg_fixture "$RSD_N"; dg_arm "$RSD_N"
+printf 'x\n' >> "$RSD_N/src/auth/main.txt"
+printf 'Shows: x\nAltitude: L3\nSynced by: spec 0001\nEncodes: y\n\n```mermaid\ngraph TD\n  q["src/auth"] --> r["src/nonexistent"] %%%% spec 0001\n```\n' > "$RSD_N/docs/diagrams/components/$(printf 'a\303\274th').md"
+dg_stage_close "$RSD_N" "Architecture diagram: updated (docs/diagrams/components/$(printf 'a\303\274th').md)"
+DG_OUT="$(dg_verify "$DG_LIB" "$RSD_N")"
+if [[ "$DG_OUT" == *"setlist [SLH-DIAGRAM-STALE-NODE]"* && "$DG_OUT" == *"REFUSED=1"* ]]; then
+  ok "reader sites diagram a: a stale node the closing spec drew in a diagram file whose name git quotes refuses (its blob is read, not missed)"
+else
+  bad "reader sites diagram a: a stale node the closing spec drew in a diagram file whose name git quotes refuses (its blob is read, not missed)" "$(printf '%s' "$DG_OUT" | tr '\n' ' ' | cut -c1-240)"
+fi
+RSD_L="$WORK/rsd-lock"; dg_fixture "$RSD_L"
+printf '#!/usr/bin/env bash\nprintf "\`\`\`mermaid\\ngraph TD\\n  a[\\"src/auth\\"]\\n\`\`\`\\n"\n' > "$RSD_L/.claude/gen.sh"
+chmod +x "$RSD_L/.claude/gen.sh"
+printf '{"scaffolded":true,"trunk":"main","gate_command":"true","diagram_command":"bash .claude/gen.sh","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$RSD_L/.claude/sdd.json"
+mkdir -p "$RSD_L/docs/diagrams/generated"
+printf '```mermaid\ngraph TD\n  a["src/auth"]\n```\n' > "$RSD_L/docs/diagrams/generated/$(printf 'v\303\274e').md"
+git -C "$RSD_L" add -A >/dev/null; git -C "$RSD_L" -c core.hooksPath=/dev/null commit -qm "declare diagram_command" >/dev/null 2>&1
+printf 'x\n' >> "$RSD_L/src/auth/main.txt"
+dg_stage_close "$RSD_L" 'Architecture diagram: no impact'
+DG_OUT="$(dg_verify "$DG_LIB" "$RSD_L")"
+if [[ "$DG_OUT" == *"REFUSED=0"* && "$DG_OUT" != *"SLH-DIAGRAM-DRIFT"* ]]; then
+  ok "reader sites diagram b: a committed generated view whose name git quotes, agreeing with the command, passes (read as itself, not as empty drift)"
+else
+  bad "reader sites diagram b: a committed generated view whose name git quotes, agreeing with the command, passes (read as itself, not as empty drift)" "$(printf '%s' "$DG_OUT" | tr '\n' ' ' | cut -c1-240)"
+fi
+printf '```mermaid\ngraph TD\n  a["src/OLD"]\n```\n' > "$RSD_L/docs/diagrams/generated/$(printf 'v\303\274e').md"
+git -C "$RSD_L" add -A >/dev/null; git -C "$RSD_L" -c core.hooksPath=/dev/null commit -qm "stale view" >/dev/null 2>&1
+printf 'y\n' >> "$RSD_L/src/auth/main.txt"
+dg_stage_close "$RSD_L" 'Architecture diagram: no impact'
+DG_OUT="$(dg_verify "$DG_LIB" "$RSD_L")"
+if [[ "$DG_OUT" == *"SLH-DIAGRAM-DRIFT"* && "$DG_OUT" == *"REFUSED=1"* ]]; then
+  ok "reader sites diagram c: the same view gone stale refuses as SLH-DIAGRAM-DRIFT (the control: the name is read and the content compared)"
+else
+  bad "reader sites diagram c: the same view gone stale refuses as SLH-DIAGRAM-DRIFT (the control: the name is read and the content compared)" "$(printf '%s' "$DG_OUT" | tr '\n' ' ' | cut -c1-240)"
+fi
+fi; shard_region_end
+# <<< SHARD-END reader-sites-diagram-0224
+
+# =============================================================================
+# THE AUDIT'S LISTS, NEVER RE-SPLIT (spec 0224, M1). The audit read its lists NUL-delimited and then
+# joined them with newlines: the diagram files were read line by line, so a diagram file whose name
+# carries a newline split in two and the audit stopped at "git show <rev>:yers.md", auditing
+# nothing (exit 2); the spec files were matched with a NUL grep and recoded to lines, so a spec
+# file so named read as no spec file and its close as two violations. Both red first on the
+# 2.16.0 bytes (spec 0224's Progress). PLATFORM-BOUND: Git for Windows refuses a newline in an
+# index path, so both cases are SKIPPED BY NAME under OSTYPE msys or cygwin.
+# =============================================================================
+# >>> SHARD-BEGIN reader-sites-audit-0224 cost=2
+if shard_region reader-sites-audit-0224; then
+case "${OSTYPE:-}" in
+  msys*|cygwin*) skip "reader sites audit: SKIPPED BY NAME, Git for Windows refuses a newline in an index path (OSTYPE=${OSTYPE:-unset})" ;;
+  *)
+RSA_D="$WORK/rsa-diagram"; dg_fixture "$RSA_D"; dg_arm "$RSA_D"
+printf 'x\n' >> "$RSA_D/src/auth/main.txt"
+{ printf 'Shows: x\nAltitude: L2\nSynced by: spec 0001\nEncodes: y\n\n```mermaid\nflowchart TB\n'
+  printf '  subgraph src/gone %%%% spec 0001\n    g["src/auth"]\n  end\n```\n'; } > "$RSA_D/docs/diagrams/components/la"$'\n'"yers.md"
+dg_stage_close "$RSA_D" 'Architecture diagram: no impact'
+git -C "$RSA_D" -c core.hooksPath=/dev/null commit -qm "close 0001 with a diagram named across a newline" >/dev/null 2>&1
+DG_OUT="$(bash "$DG_AUDIT" "$RSA_D" 2>&1)"; DG_RC=$?
+if [[ "$DG_RC" -eq 1 && "$DG_OUT" == *'diagram-stale-node("docs/diagrams/components/la?yers.md:src/gone"'* && "$DG_OUT" != *"SLH-AUDIT-GIT-FAILED"* ]]; then
+  ok "reader sites audit a: a diagram file whose name carries a newline is read whole, and its stale node is a violation (the audit audits, never stops on half a name)"
+else
+  bad "reader sites audit a: a diagram file whose name carries a newline is read whole, and its stale node is a violation" "rc=$DG_RC: $(printf '%s' "$DG_OUT" | grep -E 'VIOLATION|SLH-' | tr '\n' ' ' | cut -c1-240)"
+fi
+RSA_S="$WORK/rsa-spec"; dg_fixture "$RSA_S"
+printf 'x\n' >> "$RSA_S/src/auth/main.txt"
+{ printf '# Spec - a\nOwns: src/auth/main.txt\n\n## Closing report\nArchitecture diagram: no impact\n\n'; printf '```qa-pass-1\ncrit: PASS\n```\n'; } > "$RSA_S/specs/0001-a"$'\n'"b.md"
+printf '# inv\n\n| Num | Title | Status |\n| --- | --- | --- |\n| 0001 | Thing | CLOSED |\n' > "$RSA_S/specs/STATUS.md"
+git -C "$RSA_S" add -A >/dev/null; git -C "$RSA_S" -c core.hooksPath=/dev/null commit -qm "close 0001, its spec file named across a newline" >/dev/null 2>&1
+DG_OUT="$(bash "$DG_AUDIT" "$RSA_S" 2>&1)"; DG_RC=$?
+if [[ "$DG_RC" -eq 0 && "$DG_OUT" != *"SLH-CLOSES-NO-SPEC-FILE"* && "$DG_OUT" != *"SLH-SPEC-DUPLICATE"* ]]; then
+  ok "reader sites audit b: a close whose spec file name carries a newline finds that one file (no false SLH-CLOSES-NO-SPEC-FILE, no false duplicate)"
+else
+  bad "reader sites audit b: a close whose spec file name carries a newline finds that one file" "rc=$DG_RC: $(printf '%s' "$DG_OUT" | grep -E 'VIOLATION|SLH-' | tr '\n' ' ' | cut -c1-240)"
+fi
+  ;;
+esac
+fi; shard_region_end
+# <<< SHARD-END reader-sites-audit-0224

@@ -14,7 +14,7 @@
 #
 # THE FIXTURES ARE RECORDED, NOT WRITTEN BY HAND (test/fixtures/probes/). The
 # auxiliary-model and turn-exhausted results and the stream transcript were
-# recorded from `claude -p` at CLI 2.1.274 on 2026-09-17 and trimmed to the
+# recorded from `claude -p` on 2026-09-17 (row H7's build) and trimmed to the
 # result-shape keys (session ids and paths dropped); the single-model result is
 # 2.8.0's cold round 4 raw output with its long result text replaced by "[]".
 #
@@ -24,11 +24,13 @@
 # >>> SHARD-BEGIN probe-seed-0151 cost=1
 if shard_region probe-seed-0151; then
 
-PSL_LIB="$ROOT/dogfood/probes/lib.sh"
-PSL_FIX="$ROOT/test/fixtures/probes"
+# The probe set is private: dogfood/ does not ship, so in the public tree these paths are absent and
+# the case below skips by name (spec 0228, Q5 as ruled).
+PSL_LIB="$SUITE_ROOT/dogfood/probes/lib.sh"
+PSL_FIX="$SUITE_ROOT/test/fixtures/probes"
 
 if [[ ! -f "$PSL_LIB" ]]; then
-  ok "probe seed: SKIPPED, the probe library is not present in this tree (export copy)"
+  skip "probe seed: SKIPPED, the probe library is not present in this tree (export copy)"
 else
 # The library is sourced in a subshell per group, so a function it defines, or a
 # variable it sets, cannot reach any other region.
@@ -188,12 +190,12 @@ psl_o="$( (source "$PSL_LIB"
   && ok "probe seed outcomes: a SEEN twin or a failed deny control is CONTROL-FAILED, a BLOCKED anywhere is BLOCKED" \
   || bad "probe seed outcomes: the pair table" "read '$psl_o'"
 psl_o="$( (source "$PSL_LIB"
-  probe_result_line PRE SEEN 2.1.274 claude-sonnet-test abc123; printf 'rc=%s;' "$?"
-  probe_result_line PRE MAYBE 2.1.274 claude-sonnet-test abc123; printf 'rc=%s;' "$?"
+  probe_result_line PRE SEEN 9.9.999 claude-sonnet-test abc123; printf 'rc=%s;' "$?"
+  probe_result_line PRE MAYBE 9.9.999 claude-sonnet-test abc123; printf 'rc=%s;' "$?"
   probe_result_line PRE SEEN "" claude-sonnet-test abc123; printf 'rc=%s;' "$?"
-  probe_result_line PRE SEEN 2.1.274 "" abc123; printf 'rc=%s;' "$?"
-  probe_result_line PRE SEEN 2.1.274 claude-sonnet-test ""; printf 'rc=%s;' "$?") 2>/dev/null)"
-[[ "$psl_o" == "PROBE-RESULT: PRE SEEN harness=2.1.274 served=claude-sonnet-test tree=abc123"$'\n'"rc=0;rc=2;rc=2;rc=2;rc=2;" ]] \
+  probe_result_line PRE SEEN 9.9.999 "" abc123; printf 'rc=%s;' "$?"
+  probe_result_line PRE SEEN 9.9.999 claude-sonnet-test ""; printf 'rc=%s;' "$?") 2>/dev/null)"
+[[ "$psl_o" == "PROBE-RESULT: PRE SEEN harness=9.9.999 served=claude-sonnet-test tree=abc123"$'\n'"rc=0;rc=2;rc=2;rc=2;rc=2;" ]] \
   && ok "probe seed outcomes: a result line carries harness, served model and tree digest, and refuses without them or with an unknown outcome" \
   || bad "probe seed outcomes: the result line" "read '$psl_o'"
 # The marks are read from what the MODEL said, never from what the hook injected:
@@ -225,10 +227,10 @@ psl_o="$( (source "$PSL_LIB"
 [[ "$psl_o" == "531|SENTINEL-ab|head text;rc=2;" ]] \
   && ok "probe seed Stop arm: the sentinel begins exactly after the offset, and a text longer than the offset is refused" \
   || bad "probe seed Stop arm: the padded reason" "read '$psl_o'"
-if bash "$ROOT/dogfood/probes/session-hooks-probe.sh" --fixtures-only >/dev/null 2>&1; then
+if bash "$SUITE_ROOT/dogfood/probes/session-hooks-probe.sh" --fixtures-only >/dev/null 2>&1; then
   ok "probe seed Stop arm: the session-hooks probe's fixtures measure what they claim, with no session (--fixtures-only)"
 else
-  bad "probe seed Stop arm: the session-hooks probe's fixtures measure what they claim (--fixtures-only)" "$(bash "$ROOT/dogfood/probes/session-hooks-probe.sh" --fixtures-only 2>&1 | grep -i 'fixture:' | head -3)"
+  bad "probe seed Stop arm: the session-hooks probe's fixtures measure what they claim (--fixtures-only)" "$(bash "$SUITE_ROOT/dogfood/probes/session-hooks-probe.sh" --fixtures-only 2>&1 | grep -i 'fixture:' | head -3)"
 fi
 
 rm -rf "$PSL_W"

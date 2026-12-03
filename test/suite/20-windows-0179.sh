@@ -58,7 +58,7 @@ git -C "$JCR_P" config user.name T
 git -C "$JCR_P" config commit.gpgsign false
 printf 'x\n' > "$JCR_P/README.md"
 git -C "$JCR_P" add -A >/dev/null; git -C "$JCR_P" commit -qm base >/dev/null; git -C "$JCR_P" branch -M main
-printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src","tests":"tests"}}\n' > "$JCR_P/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$JCR_P/.claude/sdd.json"
 git -C "$JCR_P" add -A >/dev/null; git -C "$JCR_P" commit -qm adopt >/dev/null
 jcr_scope() { # jcr_scope <bin dir> <file_path> -> the hook's verdict or its code
   local out
@@ -110,18 +110,20 @@ else
 fi
 
 # ONE LINE, BYTE-IDENTICAL, in every shipped reader that runs jq before sourcing
-# the library (the forge check sources it first and inherits its definition).
+# the library (the forge check and, since spec 0213, the trunk audit source it first and
+# inherit its definition).
 JCR_LINE="case \"\$(printf '[\"x\",\"y\"]' | command jq -r '.[]' 2>/dev/null)\" in *\$'\\r'*) jq() { command jq -b \"\$@\"; } ;; esac"
 JCR_MISS=""
 for f in templates/git-hooks/setlist-hook-lib.sh templates/hooks/scope-hook.sh templates/hooks/bypass-deny.sh \
-         templates/hooks/regrounding-hook.sh templates/hooks/stop-hook.sh scripts/trunk-audit.sh \
+         templates/hooks/regrounding-hook.sh templates/hooks/stop-hook.sh \
          scripts/refresh-instance.sh scripts/stamp.sh; do
   [[ "$(grep -cxF -- "$JCR_LINE" "$ROOT/$f")" == "1" ]] || JCR_MISS="$JCR_MISS $f"
 done
-if [[ -z "$JCR_MISS" ]] && grep -q 'setlist-hook-lib.sh' "$ROOT/scripts/forge-check.sh"; then
-  ok "jq crlf g: the line-ending probe is one byte-identical line in all eight readers, and the forge check sources the library"
+if [[ -z "$JCR_MISS" ]] && grep -q 'setlist-hook-lib.sh' "$ROOT/scripts/forge-check.sh" \
+   && ! grep -qxF -- "$JCR_LINE" "$ROOT/scripts/trunk-audit.sh" && grep -qF '. "$SLH_AUDIT_LIB"' "$ROOT/scripts/trunk-audit.sh"; then
+  ok "jq crlf g: the line-ending probe is one byte-identical line in all seven readers, and the forge check and the trunk audit source the library (the audit since spec 0213)"
 else
-  bad "jq crlf g: the line-ending probe is one byte-identical line in all eight readers, and the forge check sources the library" "missing or not once in:$JCR_MISS"
+  bad "jq crlf g: the line-ending probe is one byte-identical line in all seven readers, and the forge check and the trunk audit source the library (the audit since spec 0213)" "missing or not once in:$JCR_MISS"
 fi
 
 fi; shard_region_end
@@ -200,7 +202,7 @@ case "${OSTYPE:-}" in
     git -C "$PN_P" config user.email t@example.invalid
     git -C "$PN_P" config user.name T
     git -C "$PN_P" config commit.gpgsign false
-    printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src","tests":"tests"}}\n' > "$PN_P/.claude/sdd.json"
+    printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$PN_P/.claude/sdd.json"
     printf 'x\n' > "$PN_P/src/a.txt"
     git -C "$PN_P" add -A >/dev/null; git -C "$PN_P" commit -qm seed >/dev/null; git -C "$PN_P" branch -M main
     PN_W="$(cygpath -w "$PN_P")"; PN_M="$(cygpath -m "$PN_P")"
@@ -235,7 +237,10 @@ case "${OSTYPE:-}" in
       bad "path norm f: a hooks_chain recorded as C:/... runs the chained hook" "$(printf '%s' "$PN_OUT" | tr '\n' ' ' | cut -c1-200)"
     fi
     ;;
-  *) printf 'SKIPPED  path norm c to f: the Windows spellings are driven only under MSYS or Cygwin (OSTYPE=%s)\n' "${OSTYPE:-unset}" ;;
+  *) # One skip per case the MSYS and Cygwin branch reports, so the total agrees across platforms (spec 0214).
+     for pn_k in c c2 d d2 e e2 g f; do
+       skip "path norm $pn_k: SKIPPED BY NAME, the Windows spellings are driven only under MSYS or Cygwin (OSTYPE=${OSTYPE:-unset})"
+     done ;;
 esac
 
 fi; shard_region_end
@@ -374,7 +379,7 @@ if shard_region dead-shard-0179; then
 
 DS="$WORK/dead-shard-0179"
 rm -rf "$DS"; mkdir -p "$DS/test" "$DS/tmp"
-cp "$ROOT/test/run-shards.sh" "$DS/test/run-shards.sh"
+cp "$SUITE_ROOT/test/run-shards.sh" "$DS/test/run-shards.sh"
 # The stub suite the copied wrapper runs, beside it under the name the wrapper expects.
 DS_STUB="$DS/test/run-tests"
 printf '%s\n' '#!/usr/bin/env bash' \
@@ -405,6 +410,77 @@ if [[ "$DS_RC" -ne 0 && "$DS_ERR" == *"region r2 was claimed by NO shard"* && "$
 else
   bad "dead shard b: a shard that printed its totals and claimed no region is named beside the unclaimed region, and its log is kept" "rc=$DS_RC kept=${DS_KEPT:-none} $(printf '%s' "$DS_ERR" | tr '\n' ' ' | cut -c1-200)"
 fi
+# c: SKIPS ARE COUNTED (spec 0214, item 5). Both shards print the totals line in the suite's shape
+# since 0214, a skip in the prelude of each; shard 2's region line is in the shape before it (no skip
+# figure), which reads as zero. A region whose one case skipped by name is not refused as empty; the
+# sum names the skips, and an unsharded run agrees. The totals shape before 0214 is pinned by a, b
+# and the retry cases' first shard.
+printf '%s\n' '#!/usr/bin/env bash' \
+  'case "$1" in' \
+  '  --list-regions) printf "r1\nr2\nr3\n" ;;' \
+  '  --shard) if [ "$2" = "1/2" ]; then echo "__SHARD__ 1/2 regions=2 of 3"; echo "SKIP  pre: SKIPPED BY NAME, the prelude"; echo "__REGION__ r1 1 0 1"; echo "PASS  one"; echo "SKIP  s: SKIPPED BY NAME, a reason"; echo "__REGION__ r3 0 0 1"; echo "SKIP  t: SKIPPED BY NAME, alone"; echo "__AUDITDIFF__ 1 1"; echo "__AUDITDC__ 1 0"; echo "passed 1, failed 0, skipped 3, total 4"; else echo "__SHARD__ 2/2 regions=1 of 3"; echo "SKIP  pre: SKIPPED BY NAME, the prelude"; echo "__REGION__ r2 1 0"; echo "PASS  two"; echo "passed 1, failed 0, skipped 1, total 2"; fi ;;' \
+  '  *) echo "SKIP  pre: SKIPPED BY NAME, the prelude"; echo "PASS  one"; echo "SKIP  s"; echo "SKIP  t"; echo "PASS  two"; echo "passed 2, failed 0, skipped 3, total 5" ;;' \
+  'esac' > "$DS_STUB.sh"
+DS_OUT="$(TMPDIR="$DS/tmp" bash "$DS/test/run-shards.sh" --shards 2 --verify 2>&1)"; DS_RC=$?
+if [[ "$DS_RC" -eq 0 && "$DS_OUT" == *"passed 2, failed 0, skipped 3, total 5"* && "$DS_OUT" != *"asserted NOTHING"* \
+      && "$DS_OUT" != *"disagree"* && "$DS_OUT" == *"verify: sharded and unsharded agree at 5 assertions"* ]]; then
+  ok "dead shard c (0214): skips are summed by region and prelude in either totals shape, a skip-only region is not empty, and --verify counts them"
+else
+  bad "dead shard c (0214): skips are summed by region and prelude in either totals shape, a skip-only region is not empty, and --verify counts them" "rc=$DS_RC $(printf '%s' "$DS_OUT" | tr '\n' ' ' | cut -c1-400)"
+fi
+# d: THE DIFFERENTIAL SUMMED (spec 0220, fix round 5, the second leg's F8). Every shard green and
+# no shard compared an audit run: a whole sharded suite whose differential tallies sum to zero is
+# refused, where each shard alone could only say its own regions ran none.
+printf '%s\n' '#!/usr/bin/env bash' \
+  'case "$1" in' \
+  '  --list-regions) printf "r1\nr2\n" ;;' \
+  '  --shard) if [ "$2" = "1/2" ]; then echo "__SHARD__ 1/2 regions=1 of 2"; echo "__REGION__ r1 1 0 0"; echo "PASS  one"; echo "__AUDITDIFF__ 0 0"; echo "passed 1, failed 0, skipped 0, total 1"; else echo "__SHARD__ 2/2 regions=1 of 2"; echo "__REGION__ r2 1 0 0"; echo "PASS  two"; echo "__AUDITDIFF__ 0 0"; echo "passed 1, failed 0, skipped 0, total 1"; fi ;;' \
+  'esac' > "$DS_STUB.sh"
+DS_OUT="$(TMPDIR="$DS/tmp" bash "$DS/test/run-shards.sh" --shards 2 2>&1)"; DS_RC=$?
+if [[ "$DS_RC" -ne 0 && "$DS_OUT" == *"the 0213 differential compared no audit run in any shard"* ]]; then
+  ok "dead shard d (0220): a sharded suite whose shards compared no audit run between them is refused, the differential not wired"
+else
+  bad "dead shard d (0220): a sharded suite whose shards compared no audit run between them is refused, the differential not wired" "rc=$DS_RC $(printf '%s' "$DS_OUT" | tr '\n' ' ' | cut -c1-400)"
+fi
+# d2: THE DIRECT-CALL ARM SUMMED (spec 0239, intake row 25). Half A compared in every shard, and no shard's direct-call
+# arm compared or skipped a call: a whole sharded suite is refused, the arm not wired; one compared call clears it.
+printf '%s\n' '#!/usr/bin/env bash' \
+  'case "$1" in' \
+  '  --list-regions) printf "r1\nr2\n" ;;' \
+  '  --shard) k="${2%%/*}"; echo "__SHARD__ $2 regions=1 of 2"; echo "__REGION__ r$k 1 0 0"; echo "PASS  case $k"; echo "__AUDITDIFF__ 1 1"; echo "__AUDITDC__ ${DS_DC:-0} 0"; echo "passed 1, failed 0, skipped 0, total 1" ;;' \
+  'esac' > "$DS_STUB.sh"
+DS_OUT="$(TMPDIR="$DS/tmp" SETLIST_HEARTBEAT=0 bash "$DS/test/run-shards.sh" --shards 2 2>&1)"; DS_RC=$?
+DS_OUT1="$(DS_DC=1 TMPDIR="$DS/tmp" SETLIST_HEARTBEAT=0 bash "$DS/test/run-shards.sh" --shards 2 2>&1)"; DS_RC1=$?
+if [[ "$DS_RC" -ne 0 && "$DS_OUT" == *"direct-call arm compared no audit call and skipped none by name"* && "$DS_RC1" -eq 0 ]]; then
+  ok "dead shard d2 (0239, row 25): a sharded suite whose direct-call arm compared and skipped nothing is refused, and one compared call clears it"
+else
+  bad "dead shard d2 (0239, row 25): a sharded suite whose direct-call arm compared and skipped nothing is refused, and one compared call clears it" "rc=$DS_RC rc1=$DS_RC1 $(printf '%s' "$DS_OUT" | tr '\n' ' ' | cut -c1-300)"
+fi
+# e: --VERIFY COMPARES FIELD BY FIELD AND READS THE UNSHARDED EXIT (spec 0220, fix round 16, the
+# eleventh leg's F5). The arm compared the sum of passed, failed and skipped alone, so an unsharded run
+# that failed a case the shards passed read "agree" at exit 0. e1: the unsharded run fails one case
+# (rc 1, the same total); e2: it exits 0 with one case skipped that the shards passed (the same total).
+# Both are refused, each REFUSED line naming what differs; c above is the agreeing control.
+printf '%s\n' '#!/usr/bin/env bash' \
+  'case "$1" in' \
+  '  --list-regions) printf "r1\nr2\n" ;;' \
+  '  --shard) if [ "$2" = "1/2" ]; then echo "__SHARD__ 1/2 regions=1 of 2"; echo "__REGION__ r1 1 0 0"; echo "PASS  one"; echo "__AUDITDIFF__ 1 1"; echo "__AUDITDC__ 1 0"; echo "passed 1, failed 0, skipped 0, total 1"; else echo "__SHARD__ 2/2 regions=1 of 2"; echo "__REGION__ r2 1 0 0"; echo "PASS  two"; echo "__AUDITDIFF__ 1 1"; echo "__AUDITDC__ 1 0"; echo "passed 1, failed 0, skipped 0, total 1"; fi ;;' \
+  '  *) echo "PASS  one"; if [ "${DS_FULL:-}" = skip ]; then echo "SKIP  two"; echo "passed 1, failed 0, skipped 1, total 2"; else echo "FAIL  two"; echo "passed 1, failed 1, skipped 0, total 2"; exit 1; fi ;;' \
+  'esac' > "$DS_STUB.sh"
+DS_OUT="$(TMPDIR="$DS/tmp" bash "$DS/test/run-shards.sh" --shards 2 --verify 2>&1)"; DS_RC=$?
+if [[ "$DS_RC" -ne 0 && "$DS_OUT" == *"run-shards REFUSED: the unsharded run exited 1"* && "$DS_OUT" == *"run-shards REFUSED: failed differs"* \
+      && "$DS_OUT" != *"verify: sharded and unsharded agree"* ]]; then
+  ok "dead shard e1 (0220): --verify refuses an unsharded run that exited 1 and failed a case the shards passed, naming the exit and the field"
+else
+  bad "dead shard e1 (0220): --verify refuses an unsharded run that exited 1 and failed a case the shards passed, naming the exit and the field" "rc=$DS_RC $(printf '%s' "$DS_OUT" | grep -E 'REFUSED|verify|unsharded' | tr '\n' ' ' | cut -c1-400)"
+fi
+DS_OUT="$(DS_FULL=skip TMPDIR="$DS/tmp" bash "$DS/test/run-shards.sh" --shards 2 --verify 2>&1)"; DS_RC=$?
+if [[ "$DS_RC" -ne 0 && "$DS_OUT" == *"run-shards REFUSED: passed differs"* && "$DS_OUT" == *"run-shards REFUSED: skipped differs"* \
+      && "$DS_OUT" != *"exited"* && "$DS_OUT" != *"verify: sharded and unsharded agree"* ]]; then
+  ok "dead shard e2 (0220): --verify refuses an unsharded run at exit 0 whose passed and skipped differ from the shards' at the same total, naming each field"
+else
+  bad "dead shard e2 (0220): --verify refuses an unsharded run at exit 0 whose passed and skipped differ from the shards' at the same total, naming each field" "rc=$DS_RC $(printf '%s' "$DS_OUT" | grep -E 'REFUSED|verify|unsharded' | tr '\n' ' ' | cut -c1-400)"
+fi
 
 fi; shard_region_end
 # <<< SHARD-END dead-shard-0179
@@ -421,16 +497,16 @@ if shard_region dead-retry-0180; then
 
 DR="$WORK/dead-retry-0180"
 rm -rf "$DR"; mkdir -p "$DR/test" "$DR/tmp"
-cp "$ROOT/test/run-shards.sh" "$DR/test/run-shards.sh"
+cp "$SUITE_ROOT/test/run-shards.sh" "$DR/test/run-shards.sh"
 DR_STUB="$DR/test/run-tests"   # the stub suite, beside the copied wrapper under the name it expects
 printf '%s\n' '#!/usr/bin/env bash' \
   'case "$1" in' \
   '  --list-regions) printf "r1\nr2\n" ;;' \
-  '  --shard) if [ "$2" = "1/2" ]; then echo "__SHARD__ 1/2 regions=1 of 2"; echo "__REGION__ r1 1 0"; echo "PASS  one"; echo "passed 1, failed 0, total 1"; exit 0; fi' \
+  '  --shard) if [ "$2" = "1/2" ]; then echo "__SHARD__ 1/2 regions=1 of 2"; echo "__REGION__ r1 1 0"; echo "PASS  one"; echo "__AUDITDIFF__ 1 1"; echo "__AUDITDC__ 1 0"; echo "passed 1, failed 0, total 1"; exit 0; fi' \
   '    n=$(( $(cat "$DS_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$DS_COUNT"' \
   '    echo "Setlist hook suite"; echo "root: /stub"' \
   '    if [ "$n" -le "$DS_DEATHS" ]; then [ -n "${DS_AFTER_CASE:-}" ] && echo "PASS  early"; echo "dead-retry-marker-$n"; exit 137; fi' \
-  '    echo "__SHARD__ 2/2 regions=1 of 2"; echo "__REGION__ r2 1 0"; echo "PASS  two"; echo "passed 1, failed 0, total 1" ;;' \
+  '    echo "__SHARD__ 2/2 regions=1 of 2"; echo "__REGION__ r2 1 0 0"; echo "PASS  two"; echo "passed 1, failed 0, skipped 0, total 1" ;;' \
   'esac' > "$DR_STUB.sh"
 dr_run() { # dr_run <deaths> [flags...] -> DR_OUT (stdout and stderr), DR_RC, DR_RUNS
   local deaths="$1"; shift
@@ -441,7 +517,7 @@ dr_run() { # dr_run <deaths> [flags...] -> DR_OUT (stdout and stderr), DR_RC, DR
 dr_run 1 --retry-dead
 if [[ "$DR_RC" -eq 0 && "$DR_RUNS" -eq 2 && "$DR_OUT" == *"DEAD-SHARD: shard 2/2 died before its first case, retried once"* \
       && "$DR_OUT" == *"| dead-retry-marker-1"* && "$DR_OUT" == *"DEAD-SHARD: shard 2/2 completed on its one retry"* \
-      && "$DR_OUT" == *"passed 2, failed 0, total 2"* ]]; then
+      && "$DR_OUT" == *"passed 2, failed 0, skipped 0, total 2"* ]]; then
   ok "dead retry a: with --retry-dead a shard that died before its first case runs once more, its first log printed whole and the sighting named"
 else
   bad "dead retry a: with --retry-dead a shard that died before its first case runs once more, its first log printed whole and the sighting named" \
@@ -476,12 +552,12 @@ fi
 printf '%s\n' '#!/usr/bin/env bash' \
   'case "$1" in' \
   '  --list-regions) printf "r1\n" ;;' \
-  '  --shard) echo "__SHARD__ $2 regions=1 of 1"; echo "FAIL  three lines"; echo "       first-detail"; echo "second-detail"; echo "PASS 2 of a captured sub-run"; echo "TIME is what the cause was"; echo "passed 3, failed 0 in the nested run"; echo "third-detail"; echo "__REGION__ r1 0 1"; echo "passed 0, failed 1, total 1"; exit 1 ;;' \
+  '  --shard) echo "__SHARD__ $2 regions=1 of 1"; echo "FAIL  three lines"; echo "       first-detail"; echo "second-detail"; echo "PASS 2 of a captured sub-run"; echo "TIME is what the cause was"; echo "passed 3, failed 0 in the nested run"; echo "third-detail"; echo "__REGION__ r1 0 1 0"; echo "passed 0, failed 1, skipped 0, total 1"; exit 1 ;;' \
   'esac' > "$DR_STUB.sh"
 dr_run 0 --whole-failures
 DR_W="$DR_OUT"
 dr_run 0
-if [[ "$DR_W" == *"first-detail"*"second-detail"*"PASS 2 of a captured"*"TIME is what"*"passed 3, failed 0 in"*"third-detail"* && "$DR_W" != *"passed 0, failed 1, total 1"* \
+if [[ "$DR_W" == *"first-detail"*"second-detail"*"PASS 2 of a captured"*"TIME is what"*"passed 3, failed 0 in"*"third-detail"* && "$DR_W" != *"passed 0, failed 1, skipped 0, total 1"* \
       && "$DR_OUT" == *"first-detail"* && "$DR_OUT" != *"third-detail"* ]]; then
   ok "dead retry e: --whole-failures prints every line of a failure; without it the one detail line as before"
 else
@@ -518,3 +594,46 @@ fi
 
 fi; shard_region_end
 # <<< SHARD-END dead-retry-0180
+
+# A CASE THAT MEASURED NOTHING IS A SKIP (spec 0220, fix round 5, the second leg's F6). 0214
+# converted by hand every case that could not measure its predicate from ok to skip, and four
+# history-gated sites in the export tree still said PASS over nothing. This reads every ok the
+# suite can print for the export gate's own phrases, and fails on one. The bare word "skipped"
+# is not one of them: real assertions carry it.
+# >>> SHARD-BEGIN skip-lint-0220 cost=1
+if shard_region skip-lint-0220; then
+SL_HITS="$(grep -nE '(^|[^a-z_])ok "[^"]*(not visible here|not present here|historical bytes incomplete)' "$SUITE_ROOT/test/run-tests.sh" "$SUITE_ROOT"/test/suite/*.sh 2>/dev/null | sed "s|$ROOT/||" | cut -c1-160 || true)" # fail-open-ok: no hit is the pass; the case below reads the count
+if [[ -z "$SL_HITS" ]]; then
+  ok "0220 skip lint: no ok in the suite reports a case the export gate left unmeasured"
+else
+  bad "0220 skip lint: no ok in the suite reports a case the export gate left unmeasured" "$(printf '%s' "$SL_HITS" | tr '\n' ' ')"
+fi
+fi; shard_region_end
+# <<< SHARD-END skip-lint-0220
+
+# =============================================================================
+# THE REFRESH'S READERS THROUGH THE FAMILY (spec 0224, M1). The role report's inventory scan read
+# git ls-files WITHOUT -z, so a source file whose name git quotes was read with git's quotes, its
+# extension as 'py"', and it was not counted: the report said 1 source file in lib where there are
+# 2. Red first on the 2.16.0 bytes (spec 0224's Progress). The name carries a non-ASCII byte only,
+# so this runs on every platform.
+# =============================================================================
+# >>> SHARD-BEGIN reader-refresh-0224 cost=2
+if shard_region reader-refresh-0224; then
+RRF="$WORK/reader-refresh-0224"
+rm -rf "$RRF"; mkdir -p "$RRF/lib" "$RRF/spec"
+git -C "$RRF" init -q; git -C "$RRF" config user.email t@example.invalid; git -C "$RRF" config user.name T; git -C "$RRF" config commit.gpgsign false
+printf 'x = 1\n' > "$RRF/lib/caf$(printf '\303\251').py"; printf 'y = 2\n' > "$RRF/lib/b.py"; printf 'def test(): pass\n' > "$RRF/spec/test_b.py"
+git -C "$RRF" add -A >/dev/null; git -C "$RRF" commit -qm seed >/dev/null; git -C "$RRF" branch -M main
+printf 'project_name=P\nstack=Python\nworking_mode=solo\nui=no\nopusplan_verified=yes\ndesign_surface=no\nmode=retrofit\nsrc_role=lib\ntests_role=spec\n' > "$RRF.ans"
+if bash "$ROOT/scripts/stamp.sh" "$RRF.ans" "$RRF" > "$RRF.stamp.log" 2>&1; then
+  jq '.roles = {"src": "src", "tests": "tests"}' "$RRF/.claude/sdd.json" > "$RRF/.claude/sdd.json.t" && mv "$RRF/.claude/sdd.json.t" "$RRF/.claude/sdd.json"
+  RRF_OUT="$(CLAUDE_PLUGIN_ROOT="$ROOT" bash "$ROOT/scripts/refresh-instance.sh" "$RRF" 2>&1)"
+  if [[ "$RRF_OUT" == *"2 source files in lib"* && "$RRF_OUT" != *'source files in "lib'* ]]; then
+    ok "reader refresh a: the role report counts a source file whose name git quotes (2 source files in lib, never 1)"
+  else
+    bad "reader refresh a: the role report counts a source file whose name git quotes (2 source files in lib, never 1)" "$(printf '%s' "$RRF_OUT" | grep -i 'source files' | head -n 1 | cut -c1-300)"
+  fi
+else bad "reader refresh a: fixture" "the stamp did not run: $(tail -n 2 "$RRF.stamp.log" | tr '\n' ' ' | cut -c1-200)"; fi
+fi; shard_region_end
+# <<< SHARD-END reader-refresh-0224

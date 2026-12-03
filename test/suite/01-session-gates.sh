@@ -103,7 +103,7 @@ MERGE_CMD='git merge --no-ff spec/0001-thing'
 sh_fixture() { # sh_fixture <dir> <status> <with-hash: yes|no> <body>
   local d="$1" st="$2" wh="$3" body="$4"
   rm -rf "$d"; mkdir -p "$d/specs" "$d/.claude"
-  printf '{"trunk":"main","scaffolded":true,"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   {
     printf '# Spec 0001 - thing\n\nStatus: %s\n' "$st"
     [[ "$wh" == "yes" ]] && printf 'Spec-hash: PLACEHOLDER\n'

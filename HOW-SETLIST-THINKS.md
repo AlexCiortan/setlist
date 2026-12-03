@@ -1,9 +1,9 @@
 # How Setlist thinks
 
-This is the short account of Setlist for someone deciding whether a team should use it. It covers
-why the discipline lives in git, what a spec and a close are, the four levels you can adopt, and
-where the whole thing stops. It takes about ten minutes. The [README](README.md) says how to start,
-and [`setlist.md`](setlist.md) is the protocol itself, which nobody needs to read in order to decide.
+This is the short account of Setlist for someone deciding whether a team should use it, and the
+sections before "How it holds, in detail" take about ten minutes to read. That last section is the
+reference a reader opens when a refusal needs explaining. The [README](README.md) says how to start,
+and [`setlist.md`](plugin/setlist.md) is the protocol itself, which nobody needs to read in order to decide.
 
 ## The problem it answers
 
@@ -26,18 +26,16 @@ the set of spellings has no end. Then the command parser failed on one platform 
 nothing to do with commands. It failed open and allowed everything, while a git hook on the same
 machine in the same run was untouched.
 
-That was the lesson the design is built on. A git hook runs after the shell is done: git has already
+A git hook runs after the shell is done: git has already
 parsed the arguments, resolved the refs and decided what the operation is. A merge is a merge
 however it was typed. So the guarantee lives in hooks that git runs from its own state. They are
 stamped into a tracked `.githooks/` directory, so they are versioned, reviewed in diffs and present
 in every clone. They hold under Claude Code, under another agent, or under no agent at all.
 
-The session layer did not disappear. It became advisory, which is what it could truthfully be. A
-scope hook tells the agent when a write lands somewhere the active spec does not cover. A
+The session layer stayed, as advice, which is what it could truthfully be. A scope hook tells the agent when a write lands somewhere the active spec does not cover. A
 re-grounding hook points a new or resumed session at the current state. A Stop hook nudges a
 session not to end with a spec change unstaged. And one deny stops an obvious spelling of switching
-the git hooks off. Advice persuades; hooks refuse. The rest of this document is about the part that
-refuses.
+the git hooks off. Advice persuades; hooks refuse.
 
 ## What a spec is
 
@@ -46,8 +44,7 @@ do. It also says how anyone will know the work is done: acceptance criteria a pe
 approve it before code is written. It declares the files it owns (`Owns:` lines), which is how the
 hooks tell work that belongs to it from work that wandered in.
 
-One spec is active at a time in a checkout. That is the point of the design, and the tooling could
-do otherwise. Ten features built in parallel are not ten times the progress if you can review two.
+One spec is active at a time in a checkout, by design: the tooling could do otherwise. Ten features built in parallel are not ten times the progress if you can review two.
 Across a team, two people can each run a spec on their own branch, and the audit keeps them apart.
 Disjoint `Owns:` sets close in any order. Overlapping ones are refused at the second close until its
 branch carries the first close's change.
@@ -70,15 +67,15 @@ Then git decides. The merge hook refuses a close that brings feature code withou
 push the trunk audit walks the history again, from the commit the instance adopted the rules. It
 refuses anything that reached the trunk without a closed spec's lineage. The audit reads history,
 whatever command produced it. So it sees work that arrived by a renamed branch, a cherry-pick or the
-forge's merge button, and it does not care how the command was spelled.
+forge's merge button.
 
 ## The four levels
 
 You adopt Setlist in levels, and each level refuses something the one before cannot.
 
 - **The git hooks**, in every clone. `pre-commit`, `pre-merge-commit` and `pre-push` refuse a commit,
-  a merge or a push whose history skipped the process. This is the level that matters, and it works
-  for one developer with one clone.
+  a merge or a push whose history skipped the process. This level carries the guarantee, and it
+  works for one developer with one clone.
 - **The forge check**, for a team. CI asks the same questions on every pull request, about the merge
   the button would make, in a place no committer's clone controls. It governs the merge button only
   where the trunk requires it, beside a review and code-owner review.
@@ -91,7 +88,7 @@ You adopt Setlist in levels, and each level refuses something the one before can
 ## The threat model, in short
 
 Setlist is a discipline control for cooperating use. It is no security boundary, and it says so
-before you install it. The line between the two is exact: a git hook can refuse what git hands it,
+before you install it. The line between them: a git hook can refuse what git hands it,
 and it cannot refuse what never reaches it.
 
 What never reaches it, in the groups the full list uses:
@@ -109,13 +106,14 @@ What never reaches it, in the groups the full list uses:
 - **Deliberate evasion.** A committer who crafts history to pass the audit can. Some routes are
   closed and the rest are named: a chained merge, five sideways commands, and a merge that edits a
   file outside its conflicts, which the audit reports.
-- **The harness.** A hook that times out is a skipped gate, and a session killed from outside fires
+- **The harness.** A scope or Stop hook that times out is advice missed. The bypass deny blocks a
+  command when it cannot run, from the Claude Code build the [compatibility table](plugin/setlist.md#compatibility-the-dated-table)
+  names. A session killed from outside fires
   no Stop.
 
 Each item is stated in [LIMITATIONS.md](LIMITATIONS.md) as a fact about git, the forge or the
-harness. Each comes with the date it was decided, the reason, and what to do. The list is tested and
-not only asserted. Every release's own adversarial review drives the shipped bytes with these routes
-as its brief. A route it finds is fixed before the release ships, or it is named as the boundary of
+harness. Each comes with the date it was decided, the reason, and what to do. The list is tested:
+every release's own adversarial review drives the shipped bytes with these routes as its brief. A route it finds is fixed before the release ships, or it is named as the boundary of
 a new capability. A release never grows the list for any other reason.
 
 ## What it costs
@@ -125,13 +123,83 @@ and it changes how merges are made (`--no-ff`, always). It asks for approvals, f
 questions and for the second QA pass. It will not ship ten things in parallel for you to review
 later. If you want the agent to run ahead of you, it is the wrong tool.
 
+Session zero is the first cost. On a small command-line tool in ordinary mode, measured on 2.19.0, it took
+three rounds of questions, 45 numbered items and 6 further questions, and 9 minutes 27 seconds of the model's
+working time. On a three-party idea (sellers, buyers and a payments provider) in deep mode, measured on 2.18.0, it
+took ten rounds of questions, 106 numbered items and 13 further questions, and 27 minutes 11 seconds. Your own
+answering time is not counted in either.
+
 You can see what it would do before paying any of that. `/setlist:retrofit --observe` reads an
 existing repository's last fifty merges and prints every one the trunk audit would have refused,
 installing and writing nothing. On a repository you already run it on, `/setlist:upgrade` prints the
 same reading, as a delta between the audit you have and the new one, before anything is replaced.
 
+It can be taken out again: `/setlist:remove` runs the unstamp script, which removes what the stamp wrote and you did not change, and names everything else.
+
+## How it holds, in detail
+
+The README's first table says what Setlist refuses and where. This section is the reference behind it: what each layer reads, what each upgrade delivered, and how to take Setlist out again.
+
+The guarantee lives in git hooks, which git runs from its own state after the shell is done. So it travels with the repository. A merge that brings feature code to the trunk without closing a spec or recording a chore is refused in your clone. The forge check asks the same questions on the pull request. It refuses a spec claim the trunk does not carry and a close that touched files its spec does not own. The audit's codes name every verdict it prints. A git call that the audit or a commit-time hook depends on is refused by name when it fails, so a check that read nothing never passes as clean. You adopt it in levels, in this order:
+
+| Level | Who needs it | What it refuses |
+|-------|--------------|-----------------|
+| **The git hooks** (`pre-commit`, `pre-merge-commit`, `pre-push`) | Everyone, in every clone | A commit, a merge or a push whose history skipped a spec |
+| **The forge check** | A team | The pull request's merge, where the trunk requires the check beside a review |
+| **The session layer** | Optional | Nothing: it warns the agent, and its one deny nudges |
+| **Custody** | Whoever approves specs | A build whose spec approval is missing or drifted (a key, or the forge's review) |
+
+Every instance carries a `verify` skill. Claude Code asks for a skill of that name before a commit, and this one runs your gate command and reports what it printed. It persuades the agent and refuses nothing, and the git hooks refuse whether or not it ran. The forge check reads no credential: the stamped workflow asks the forge and hands it the answers.
+
+The secret scan refuses the key shapes the common providers publish, a connection string carrying a password and a high-entropy literal on a secret-named key. A reference to a secret passes when its parts read as names; one with a part that reads as a literal is refused as a literal. A part reads as a literal when a letter meets a digit in it four times or more, or when it is sixteen characters or more and the scan would refuse it standing alone as the value. The em-dash scan is a switch, `scans.emdash` in `.claude/sdd.json`, off unless the stamp's answer turns it on. The bypass deny also reads the PowerShell tool's commands with the same bash lexer, so a PowerShell spelling it does not know passes it. Every decision the push layer takes is one numbered row of the trunk table, `scripts/trunk-table.md`, and `pre-push` prints the rows each push took. The stamp records the trunk you merge onto, and the stamp refuses a role it cannot own. The hook set is delivered as one, by the stamp and the upgrade alike, to every worktree. The hooks read every name whole, a name git quotes or one carrying a newline included, and every printed value is bounded by its kind, so no control byte reaches your terminal raw.
+
+```mermaid
+flowchart TD
+  subgraph clone["run by git from core.hooksPath, in your clone"]
+    precommit[".githooks/pre-commit"]
+    premerge[".githooks/pre-merge-commit"]
+    prepush[".githooks/pre-push"]
+    lib[".githooks/setlist-hook-lib.sh"]
+  end
+  subgraph forge["run by CI on the pull request, in no clone the committer controls"]
+    workflow[".github/workflows/setlist-forge-check.yml"]
+    check[".claude/hooks/forge-check.sh"]
+  end
+  audit[".claude/hooks/trunk-audit.sh"]
+  sdd[".claude/sdd.json"]
+  record[".claude/status.json"]
+  remote["the remote: the declared trunk and its spec branches"]
+  lib -->|"reads the trunk and the role paths"| sdd
+  precommit -->|"sources the predicates"| lib
+  premerge -->|"sources the predicates"| lib
+  prepush -->|"sources the predicates"| lib
+  check -->|"sources the same predicates"| lib
+  audit -->|"sources the same predicates"| lib
+  lib -->|"reads which specs this change closes"| record
+  prepush -->|"reads the trunk's live head (ls-remote)"| remote
+  prepush -->|"gates the push on its exit status"| audit
+  workflow -->|"runs forge-check.sh --base --head"| check
+  check -->|"runs it over the merge in a scratch clone"| audit
+  audit -->|"walks the trunk against it"| record
+```
+
+What the arrows assert: every refusal between unreviewed work and a shared trunk comes from `.githooks/pre-commit`, `.githooks/pre-merge-commit`, `.githooks/pre-push` through `.claude/hooks/trunk-audit.sh`, or `.claude/hooks/forge-check.sh`. All four source one set of predicates in `.githooks/setlist-hook-lib.sh`. `pre-push` reads the declared trunk's live head and the remote's spec branches once per push, and the claim refusals judge against that read. Two reads stay out of the figure. The forge check also reads `.claude/sdd.json` at the head. The scope hook, `.claude/hooks/scope-hook.sh`, reads the trunk and the role paths there too, a read that ends in advice and never in a refusal.
+
+The trunk audit runs at every push that carries the trunk and on every pull request. It reads history rather than commands, so it sees work that arrived through a renamed branch, a cherry-pick or the forge's merge button. It walks from the trunk audit's baseline, which `/setlist:upgrade` records in `.claude/sdd.json` where an instance's history predates its hooks. The audit record under `.git/setlist/`, the trunk audit's record of commits audited clean in this clone, lets a later push of the trunk judge only what it has not read before; a fresh clone, or a change to anything in the record's key, reads the whole frame once. Refused merges complete the way the message says, at push as at commit. The armed check reports at session start when `core.hooksPath` or `merge.ff` is off, and the stamp refuses a bad answer by name. On a checked-out branch without `.claude/sdd.json`, `pre-commit` and `pre-merge-commit` exit in silence, and `pre-push` reads the pushed commits' own and refuses by name (`SLH-CONFIG-REMOVED`) a push that would delete the file from a branch the remote carries it on, and (`SLH-CONFIG-UNREAD`) such a push over a remote tip this clone does not hold, until that branch is fetched. A branch without `.githooks/` runs no hook. Another hook manager (husky, lefthook, pre-commit) is chained, its hook running beside Setlist's verdict.
+
+An octopus onto the trunk is refused by name. The hooks and the audit read history with replace refs and grafts ignored, so they judge the commits a push sends. A failed read of HEAD is refused by name at commit and merge time. Every code the hooks and scripts print is listed with its message's first sentence, and a refusal's Next line, in the refusal index, Appendix D of `setlist-operations.md`, generated from the shell that ships; it is in the plugin, and in a project's own copy of the edition since v1.26. The last line Setlist prints on a refused commit, merge or push says where it is. On a first push to an empty remote, `pre-push` audits the trunk the instance declares and names every other pushed branch it did not audit. A committer who crafts merges to evade the audit can, and those routes are the Known limitations. Every release passes a dogfood gate: a fresh agent given only this repository takes a small application from an empty directory to a merged, twice-QA-passed feature. The suite behind the CI badge drives every hook through fixture repositories on Linux and macOS at every push, and its platform smoke on Windows.
+
+Before its first write, the stamp refuses a repository whose hooks could not read it: a directory it writes that exists under another spelling on a filesystem that folds case, or a role that is a case variant of a path it owns, and it names the rename.
+
+To take Setlist out of a repository, the unstamp script (`scripts/unstamp.sh`) prints what it would remove and asks first. It removes the stamped files you did not change, names every one you did and leaves it, leaves by name a file that one you kept still runs (and what that file runs in turn), keeps `specs/` and the status record, removes the trunk audit's record of commits audited clean under `.git/setlist/`, and restores `core.hooksPath` and `merge.ff` where the stamp recorded them.
+
+
+### What each upgrade delivered
+
+The long commands, `/setlist:checkpoint`, `/setlist:upgrade` and `/setlist:validate`, keep each `SKILL.md` under 20,000 bytes. They read their rarely needed sections from `references/` files beside it, so the steps a flip and a close depend on survive a long session's compaction. The upgrade to 2.18.0 delivers the refusal line and the audit record with the hook set, replaces the edition's three files with Appendix D among them, and migrates nothing in your own files. The upgrade to 2.17.0 delivers the hook set as one, the trunk audit and the forge check, writes `scans.emdash: true` where your instance had the em-dash scan, offers the PowerShell matcher and the changed golden rules for you to take or decline, and migrates nothing in your own files. On an instance, `/setlist:upgrade` prints the observe reading as a verdict delta between the audit you have and the new one, both ways, before anything is replaced. The upgrade to 2.15.0 migrated nothing, and the plugin version it records is what puts the two push refusals in force, so a branch cut before it is not asked until it merges the trunk. The upgrade to 2.14.0 migrated nothing either: its new header lines and settings keys are read only where present.
+
 ## Where to go next
 
 - The [README](README.md): install, the operating loop, the commands.
 - [LIMITATIONS.md](LIMITATIONS.md): every boundary in full.
-- [`setlist.md`](setlist.md): the protocol, which the plugin's commands, skills and templates bind.
+- [`setlist.md`](plugin/setlist.md): the protocol, which the plugin's commands, skills and templates bind.

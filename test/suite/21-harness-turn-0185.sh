@@ -2,8 +2,8 @@
 #
 # =============================================================================
 # THE VERIFY SKILL (spec 0185, item 1; C-71 of the 2026-10-05 scan). Claude Code
-# asks for a skill named verify before a commit (measured on 2.1.287 and 2.1.292
-# with a neutral description; 2.1.221 does not call it). Every instance carries
+# asks for a skill named verify before a commit (measured 2026-10-07 with a neutral
+# description, rows H13 and H4 of the compatibility table). Every instance carries
 # one: the stamp writes it in both modes, its block runs gate_command once and
 # reports, and the refresh delivers it on upgrade on the session hooks' NEW /
 # SAME / CHANGED shape (E-d), keeping a differing copy as .setlist-backup.
@@ -241,27 +241,28 @@ fi; shard_region_end
 
 # =============================================================================
 # THE VERSION FLOOR FOR THE STAMPED RULES (spec 0185, item 3; C-68 of the
-# 2026-10-05 scan). Claude Code 2.1.289 fixed a deny or ask rule being skipped
-# under sandbox auto-allow behind a variable-assignment prefix. The floor is said
-# where the rules are read: the stamped _comment, the validate skill's version
-# line, the README's floor sentence and Part 3. Pinned by substring at each site.
+# 2026-10-05 scan; spec 0229). Claude Code fixed a deny or ask rule being skipped
+# under sandbox auto-allow behind a variable-assignment prefix at the build in row
+# H15, a FLOOR row of Part 2's compatibility table. The table holds the build; Part 3
+# and the README cite the row, validate reads the FLOOR rows, the _comment points.
 # =============================================================================
 # >>> SHARD-BEGIN rules-floor-0185 cost=1
 if shard_region rules-floor-0185; then
 RF_BAD=""
 RF_C="$(sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl" | jq -r '.permissions._comment' 2>/dev/null)"
-grep -q 'below 2.1.289 read the ask rules in front of git reset --hard and rm -rf as advisory' <<< "$RF_C" || RF_BAD="$RF_BAD comment"
-grep -q 'Below 2.1.289, report' "$ROOT/skills/validate/SKILL.md" || RF_BAD="$RF_BAD validate"
+grep -q 'FLOOR rows of the compatibility table' <<< "$RF_C" || RF_BAD="$RF_BAD comment"
+grep -q 'FLOOR rows of the compatibility table' "$ROOT/skills/validate/SKILL.md" || RF_BAD="$RF_BAD validate"
+bash "$SCRIPTS/part.sh" 2 "$ROOT/setlist.md" 2>/dev/null | grep -qE '^\| H15 \| FLOOR \| 2\.1\.289 \| Deny and ask rules hold under sandbox auto-allow' || RF_BAD="$RF_BAD table-row"
 # The public README by its source name only since spec 0192 (public_readme, the prelude): in the
 # export the README site prints SKIPPED by name and the other three sites are still read.
 if public_readme "0185 floor a, the README site"; then
-  grep -qF 'the stamped deny and ask rules hold under sandbox auto-allow from 2.1.289' "$PUBLIC_README" || RF_BAD="$RF_BAD readme"
+  grep -qF 'the stamped deny and ask rules holding under sandbox auto-allow' "$PUBLIC_README" && grep -qF '(plugin/setlist.md#compatibility-the-dated-table)' "$PUBLIC_README" || RF_BAD="$RF_BAD readme"
 fi
-bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" 2>/dev/null | tr '\n' ' ' | grep -q 'below 2.1.289 the ask rules in front of' || RF_BAD="$RF_BAD part-3"
+bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" 2>/dev/null | tr '\n' ' ' | grep -q 'at the build in row H15 of the compatibility table (Part 2). So below that floor the ask rules in front of' || RF_BAD="$RF_BAD part-3"
 if [[ -z "$RF_BAD" ]]; then
-  ok "0185 floor a: the 2.1.289 floor for the stamped rules is said at its four sites"
+  ok "0185 floor a: the stamped rules' floor is row H15 of the table, cited at its sites"
 else
-  bad "0185 floor a: the 2.1.289 floor for the stamped rules is said at its four sites" "missing at:$RF_BAD"
+  bad "0185 floor a: the stamped rules' floor is row H15 of the table, cited at its sites" "missing at:$RF_BAD"
 fi
 # The note is still a key the harness tolerates: the template, its model line stripped, parses.
 if sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl" | jq -e '.permissions.ask | length == 4' >/dev/null 2>&1; then
@@ -269,13 +270,20 @@ if sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl" | jq -
 else
   bad "0185 floor b (control): the template still parses with its four ask rules" "the template does not parse"
 fi
+# The wiring check points at the host reading of the same entries: /status lists matchers that never match.
+VS_LINE="$(awk '/^2\. The four stamped session hooks/{f=1} f && /^3\. /{exit} f' "$ROOT/skills/validate/SKILL.md" | tr '\n' ' ' | tr -s ' ')"
+if grep -qF 'the host'"'"'s own `/status` lists hook matchers that never match' <<< "$VS_LINE"; then
+  ok "0243 validate status: the wiring check points at the host /status list of matchers that never match"
+else
+  bad "0243 validate status: the wiring check points at the host /status list of matchers that never match" "check 2 of skills/validate/SKILL.md reads: ${VS_LINE:0:300}"
+fi
 fi; shard_region_end
 # <<< SHARD-END rules-floor-0185
 
 
 # =============================================================================
 # THE CLOSE REVIEWER'S TOOL LIST (spec 0185, item 4; 0175's E-e; C-75). An
-# allow-list in place of disallowedTools. Measured on 2.1.292 (logs
+# allow-list in place of disallowedTools. Measured 2026-10-07 (row H16's build; logs
 # ~/setlist-leg-logs/0185/reviewer-*): the agent reads the diff and reports a
 # finding by file and line; it has no Write tool (asked to write, it could not);
 # a Bash(git:*) qualifier did NOT stop `echo x > file` with every permission granted,
@@ -289,14 +297,14 @@ rm -rf "$RT"; mkdir -p "$RT"
 RT_TPL="$ROOT/templates/claude/agents/close-reviewer.md"
 RT_FM="$(awk 'NR == 1 && $0 == "---" { on = 1; next } on && $0 == "---" { exit } on' "$RT_TPL")"
 RT_BAD=""
-grep -qx 'tools: Read, Grep, Glob, Bash' <<< "$RT_FM" || RT_BAD="$RT_BAD tools-line"
+grep -qx 'tools: Read, Grep, Glob' <<< "$RT_FM" || RT_BAD="$RT_BAD tools-line"
 grep -q '^disallowedTools:' <<< "$RT_FM" && RT_BAD="$RT_BAD still-a-deny-line"
 grep -qx 'model: opus' <<< "$RT_FM" || RT_BAD="$RT_BAD model"
-grep -qF 'Never redirect output into a file or run a command that writes.' "$RT_TPL" || RT_BAD="$RT_BAD body-bash-rule"
+grep -qF 'no tool that writes or runs a command, and the harness enforces that list.' "$RT_TPL" || RT_BAD="$RT_BAD body-tools-rule"
 if [[ -z "$RT_BAD" ]]; then
-  ok "0185 reviewer a: the agent carries an allow-list without Write or Edit, and its body keeps Bash to reading"
+  ok "0185 reviewer a: the agent carries an allow-list of reading tools only (no Write, Edit or Bash), and its body says the harness enforces it"
 else
-  bad "0185 reviewer a: the agent carries an allow-list without Write or Edit, and its body keeps Bash to reading" "$RT_BAD"
+  bad "0185 reviewer a: the agent carries an allow-list of reading tools only (no Write, Edit or Bash), and its body says the harness enforces it" "$RT_BAD"
 fi
 # b. An instance carrying the 2.11.0 reviewer (the disallowedTools line) gets this one, the old kept beside it.
 instance_fixture "$RT/upg" 2.11.0
@@ -316,14 +324,14 @@ fi; shard_region_end
 
 # =============================================================================
 # THE FAIL-CLOSED READING (spec 0185, item 5; C-70 of the 2026-10-05 scan). On
-# Claude Code 2.1.287 and 2.1.292 a PreToolUse hook whose matcher is an invalid
+# the builds of row H13 a PreToolUse hook whose matcher is an invalid
 # pattern did not run and the write went through (logs
 # ~/setlist-leg-logs/0185/failclosed-*); no prompt produced an input the harness
-# could not serialize, so that half is the 2.1.288 changelog's. The clauses sat in
+# could not serialize, so that half is the changelog's (row H14). The clauses sat in
 # the BODY of "A timed-out hook is a skipped gate." on both layers until 2.13.0;
 # spec 0194 retired that upstream condition into "The session layer persuades;
 # its one deny is a nudge a crafted command passes.", whose history block keeps
-# the measured skip and the 2.1.288 inverse verbatim and whose short form says a
+# the measured skip and the row H14 inverse verbatim and whose short form says a
 # hook with an invalid matcher never runs. Both layers carry one copy of the
 # merged title and none of the retired one.
 # =============================================================================
@@ -334,7 +342,7 @@ FC_T='- **The session layer persuades; its one deny is a nudge a crafted command
 # The full text by its source name here, by its exported name in the public repository (spec
 # 0189 fix round 1, the 2.12.0 leg's F1); the README by its source name only since spec 0192
 # (public_readme, the prelude), its half SKIPPED by name in the export.
-FC_LD="$ROOT/publish/LIMITATIONS.md"; [[ -f "$FC_LD" ]] || FC_LD="$ROOT/LIMITATIONS.md"
+FC_LD="$SUITE_ROOT/publish/LIMITATIONS.md"; [[ -f "$FC_LD" ]] || FC_LD="$SUITE_ROOT/LIMITATIONS.md"
 FC_L="$(awk -v t="$FC_T" 'index($0, t) == 1 { on = 1 } on { print } on && /^<\/details>/ { exit }' "$FC_LD")"
 [[ "$(grep -cF -- "$FC_T" "$FC_LD")" -eq 1 ]] || FC_BAD="$FC_BAD limitations-title"
 grep -qF -- '- **A timed-out hook is a skipped gate.**' "$FC_LD" && FC_BAD="$FC_BAD limitations-retired-title-still-a-bullet"
@@ -345,11 +353,11 @@ if public_readme "0185 failclosed a, the README layer"; then
   grep -qF 'a hook whose matcher is not a valid pattern never runs' <<< "$FC_R" || FC_BAD="$FC_BAD readme-skip-clause"
 fi
 grep -qF 'a PreToolUse hook with the matcher `Write|(` did not run and the write went through' <<< "$FC_L" || FC_BAD="$FC_BAD limitations-skip-clause"
-grep -qF 'The inverse case fails closed: since 2.1.288' <<< "$FC_L" || FC_BAD="$FC_BAD limitations-inverse-clause"
+grep -qF 'The inverse case fails closed: since' <<< "$FC_L" || FC_BAD="$FC_BAD limitations-inverse-clause"
 if [[ -z "$FC_BAD" ]]; then
-  ok "0185 failclosed a: the measured skip and the 2.1.288 inverse stand in the merged session-layer bullet (2.13.0) on both layers, the retired title a bullet on neither"
+  ok "0185 failclosed a: the measured skip and the row H14 inverse stand in the merged session-layer bullet (2.13.0) on both layers, the retired title a bullet on neither"
 else
-  bad "0185 failclosed a: the measured skip and the 2.1.288 inverse stand in the merged session-layer bullet (2.13.0) on both layers, the retired title a bullet on neither" "$FC_BAD"
+  bad "0185 failclosed a: the measured skip and the row H14 inverse stand in the merged session-layer bullet (2.13.0) on both layers, the retired title a bullet on neither" "$FC_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END failclosed-0185
@@ -405,10 +413,10 @@ fi; shard_region_end
 
 # =============================================================================
 # THE BYPASS DENY BLOCKS ON FAILURE (spec 0194, item 3; C-77, R7.1). Measured
-# 2026-10-14 in a scratch instance: at Claude Code 2.1.299 a PreToolUse Bash hook
+# 2026-10-14 in a scratch instance (row H17): above the floor a PreToolUse Bash hook
 # that timed out, or could not start, let the call through without the key and
 # blocked it with `"onFailure": "block"` ("timed out; blocking because onFailure
-# is "block""); at 2.1.292 the key was ignored, the hook still ran (its deny
+# is "block""); below it the key was ignored, the hook still ran (its deny
 # held) and a permission rule in the same file held. So the stamped bypass deny
 # carries the key and the scope and Stop entries do not (a, read from the
 # template as JSON, its markers deleted); an instance whose entry lacks it is

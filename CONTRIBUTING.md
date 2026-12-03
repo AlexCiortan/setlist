@@ -11,15 +11,18 @@ which asks for what a reproduction needs.
   the change is made, specced and reviewed. So a pull request here is read as a proposal,
   and it is not merged as it stands.
 - **The edition is the protocol.** `setlist.md`, `setlist-operations.md` and
-  `setlist-changelog.md` are the one copy of the protocol, and the
+  `setlist-changelog.md` in `plugin/` are the one copy of the protocol, and the
   plugin's skills, templates and hooks are bindings of it. A change to one without the other
   is a drift, and it fixes nothing.
 - **Run the suite.** `bash test/run-shards.sh` runs it. A change that moves what a hook
-  decides comes with a case that fails on the old bytes.
+  decides comes with a case that fails on the old bytes. A message a hook or script prints has its
+  line in the refusal index, Appendix D of `setlist-operations.md`: the maintainer regenerates it,
+  and the export refuses a release whose index and shell disagree.
 - **Style.** No em-dashes in anything you write: use commas, colons, parentheses or separate
   sentences. Leave out the words `honest`, `honestly`, `honesty`, `genuine`, `genuinely`,
   `load-bearing`, `straightforward`, `straightforwardly` and `quietly`, and keep sentences short: a
   median of 22 words or fewer, with nine in ten at 40 or fewer.
+- **Comments.** A comment says what the code does; its history is in the commit and the spec.
 
 ## Security
 

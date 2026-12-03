@@ -96,7 +96,7 @@ fi; shard_region_end
 # >>> SHARD-BEGIN system-of-two-0200 cost=1
 if shard_region system-of-two-0200; then
 
-ST_FX="$ROOT/test/fixtures/system-of-two"
+ST_FX="$SUITE_ROOT/test/fixtures/system-of-two"
 ST="$WORK/system-of-two-0200"
 rm -rf "$ST"; mkdir -p "$ST"
 cp -R "$ST_FX/api" "$ST_FX/web" "$ST_FX/system" "$ST/"

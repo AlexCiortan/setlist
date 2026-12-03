@@ -57,10 +57,11 @@ jobs:
             sudo apt-get update && sudo apt-get install -y shellcheck
           fi
           command -v shellcheck >/dev/null 2>&1 || { echo "::error::shellcheck could not be installed"; exit 1; }
-          shellcheck -S warning templates/hooks/*.sh scripts/*.sh \
-            templates/git-hooks/setlist-hook-lib.sh \
-            templates/git-hooks/pre-commit templates/git-hooks/pre-merge-commit \
-            templates/git-hooks/pre-push
+          # The plugin sits under plugin/ in this repository, beside test/ and .github/.
+          shellcheck -S warning plugin/templates/hooks/*.sh plugin/scripts/*.sh \
+            plugin/templates/git-hooks/setlist-hook-lib.sh \
+            plugin/templates/git-hooks/pre-commit plugin/templates/git-hooks/pre-merge-commit \
+            plugin/templates/git-hooks/pre-push
 
       - name: Run the hook suite (sharded)
         run: bash test/run-shards.sh

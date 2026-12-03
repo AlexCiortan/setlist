@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Field reports are the framework's fuel, and a refusal is the most useful one: every message the hooks print carries a bracketed code, and the code plus the command that drew it is usually enough to reproduce. Paste, do not paraphrase.
+        Field reports are the framework's fuel, and a refusal is the most useful one: every message the hooks print carries a bracketed code, the refusal index (Appendix D of setlist-operations.md) gives each code's first sentence and, for a refusal, the Next line that clears it, and the code plus the command that drew it is usually enough to reproduce. Paste, do not paraphrase.
   - type: dropdown
     id: platform
     attributes:
@@ -33,7 +33,7 @@ body:
     attributes:
       label: Plugin and edition
       description: The plugin version (`.claude/sdd.json`, the `plugin.version` field) and the edition line at the top of your committed `setlist.md`.
-      placeholder: plugin 2.15.0, edition v1.23
+      placeholder: plugin 2.16.0, edition v1.24
   - type: textarea
     id: command
     attributes:

@@ -1,0 +1,83 @@
+{
+{{IF:OPUSPLAN}}  "model": "opusplan",
+  "fallbackModel": ["default"],
+  "permissions": {
+    "_comment": "Notes on these rules live here because the harness tolerates this key and keeps every rule in force; a // comment makes the file unreadable and drops every rule. A deny list is a SPELLING list: what each rule stops and what it does not, and the newer-key hazard, are in setlist.md Part 3 (settings.json); the Claude Code builds the rules and hooks need are the FLOOR rows of the compatibility table in Part 2.",
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.*.local)",
+      "Read(.env.production)",
+      "Read(.env.development)",
+      "Read(.env.staging)",
+      "Read(.env.test)",
+      "Bash(cat .env)",
+      "Bash(cat .env *)",
+      "Bash(cat .env.local)",
+      "Bash(cat .env.local *)",
+      "Bash(cat .env.*.local)",
+      "Bash(cat .env.*.local *)",
+      "Bash(cat .env.production)",
+      "Bash(cat .env.production *)",
+      "Bash(cat .env.development)",
+      "Bash(cat .env.development *)",
+      "Bash(cat .env.staging)",
+      "Bash(cat .env.staging *)",
+      "Bash(cat .env.test)",
+      "Bash(cat .env.test *)"
+    ],
+    "ask": [
+      "Bash(git push*)",
+      "Bash(git reset --hard*)",
+      "Bash(git push --force*)",
+      "Bash(rm -rf*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scope-hook.sh",
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/bypass-deny.sh",
+            "timeout": 300,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/regrounding-hook.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-hook.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

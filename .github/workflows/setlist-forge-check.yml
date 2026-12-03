@@ -9,7 +9,7 @@
 #       uses: AlexCiortan/setlist/.github/workflows/setlist-forge-check.yml@<the tag matching your plugin version>
 #
 # It carries NO mechanism byte and does exactly what the stamped template
-# templates/root/.github/workflows/setlist-forge-check.yml does: check out the
+# templates/root/.github/workflows/setlist-forge-check.yml (under the plugin's root) does: check out the
 # CALLER's repository with full history, install and verify the pinned Mermaid
 # parser, and run the caller's own stamped .claude/hooks/forge-check.sh against
 # the pull request's merge. Everything from `jobs:` down is the template's,
@@ -61,6 +61,14 @@ jobs:
           set -euo pipefail
           npm install --no-audit --no-fund --silent --prefix "$RUNNER_TEMP/mermaid" \
             mermaid@11.14.0 jsdom@25.0.1
+          # THE STEP READS WHAT IT INSTALLED (spec 0228, m2): the two direct packages are read back from
+          # node_modules against their pins, so a resolution that installed another version fails here by
+          # name instead of judging every diagram under a parser nobody pinned. The transitive tree still
+          # resolves at install time (no lockfile, by decision).
+          for pkg in mermaid@11.14.0 jsdom@25.0.1; do
+            got="$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/mermaid/node_modules/${pkg%@*}/package.json" 2>/dev/null || true)"
+            [ "$got" = "${pkg##*@}" ] || { echo "setlist forge check: ${pkg%@*} installed as '${got:-nothing}', not the pinned ${pkg##*@}, so no diagram is judged by it." >&2; exit 1; }
+          done
           cat > "$RUNNER_TEMP/mermaid/parse.mjs" <<'PARSER'
           import { JSDOM } from 'jsdom';
           const dom = new JSDOM('<!doctype html><html><body></body></html>');

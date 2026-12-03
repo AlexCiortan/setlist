@@ -16,6 +16,6 @@ beside them:
 
 Nothing here is executed by the suite: the source files are read, never run, and
 no file downloads anything. The cold runs that read this fixture are archived
-under `dogfood/` in the private repository.
+in the private repository.
 
 After the runs (spec 0200, item 4) the documented test command became `node --test tests/*.test.js` in both READMEs, both pipeline files and the plan: the directory form `node --test tests/` that the runs read fails on Node 24.

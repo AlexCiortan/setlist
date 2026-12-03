@@ -53,7 +53,9 @@ printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: simulated INVALID\\n" >&2\n
   > "$WORK/fakeplugin/scripts/trunk-audit.sh"
 chmod +x "$WORK/fakeplugin/scripts/trunk-audit.sh"
 run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPD' && CLAUDE_PLUGIN_ROOT='$WORK/fakeplugin' bash '$PP' </dev/null"
-expect_script "pre-push f: an audit that CANNOT RUN is reported as such, not as a dirty trunk" 1 "could not run"
+if [[ "$SCRIPT_RC" -eq 1 && "$SCRIPT_OUT" == *"simulated INVALID"* && "$SCRIPT_OUT" != *"did not arrive through a closed spec"* ]]; then
+  ok "pre-push f: an audit that CANNOT RUN is reported in its own words, not as a dirty trunk"
+else bad "pre-push f: an audit that CANNOT RUN is reported in its own words, not as a dirty trunk" "rc $SCRIPT_RC: ${SCRIPT_OUT:-<empty>}"; fi
 
 PPD="$WORK/prepush-noinstance"; rm -rf "$PPD"; mkdir -p "$PPD"; git_init "$PPD"
 run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPD' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' </dev/null"
@@ -122,6 +124,30 @@ git -C "$PPE" fetch -q origin_i
 run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPE' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' origin_i '$WORK/nonempty-i.git' <<< 'refs/heads/spec/0009-raw $FOID refs/heads/spec/0009-raw $ZERO'"
 expect_script "pre-push i: a feature branch pushed to a NON-EMPTY remote is an ordinary spec push, allowed" 0
 
+# n: A PUSH THAT CARRIES NO TRUNK REF DOES NOT AUDIT THE LOCAL TRUNK (spec 0220, fix round 18, the twelfth
+# leg's F7). The hook's last arm audited the LOCAL trunk whenever no pushed line named the trunk, so a
+# clean branch pushed from a clone whose main held unpushed direct work was refused for work it did not
+# carry, the shape the empty-remote arm and PP-13 already refuse to read. A push whose lines name no
+# trunk now says so and stands on the scan and the approval walk (n1); a push of the trunk from the same
+# clone (n2) and a call by hand with no lines (n3) still audit it and refuse.
+PPN="$WORK/prepush-notrunk"; audit_fixture "$PPN" clean
+PPN_C="$(git -C "$PPN" rev-parse main)"
+git init --bare -q "$WORK/notrunk-n.git"
+git -C "$PPN" remote add origin_n "$WORK/notrunk-n.git"
+git -C "$PPN" push -q origin_n main:refs/heads/main
+git -C "$WORK/notrunk-n.git" symbolic-ref HEAD refs/heads/main
+git -C "$PPN" fetch -q origin_n
+printf 'direct\n' > "$PPN/src/direct.js"; git -C "$PPN" add -A && git -C "$PPN" -c core.hooksPath=/dev/null commit -qm "direct feature on the trunk"
+git -C "$PPN" checkout -q -b notes "$PPN_C"; printf 'notes\n' > "$PPN/notes.txt"
+git -C "$PPN" add -A && git -C "$PPN" -c core.hooksPath=/dev/null commit -qm "docs: notes"
+PPN_N="$(git -C "$PPN" rev-parse notes)"; PPN_M="$(git -C "$PPN" rev-parse main)"
+run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPN' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' origin_n '$WORK/notrunk-n.git' <<< 'refs/heads/notes $PPN_N refs/heads/notes $ZERO'"
+expect_script "pre-push n1: a branch pushed while the local trunk holds unpushed direct work is not judged by that trunk, and the push says the trunk audit runs when the trunk is pushed" 0 "no pushed ref is the trunk" "the trunk audit runs when the trunk is pushed"
+run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPN' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' origin_n '$WORK/notrunk-n.git' <<< 'refs/heads/main $PPN_M refs/heads/main $PPN_C'"
+expect_script "pre-push n2 (control): the trunk pushed from the same clone is audited and refused" 1 "SLH-DIRECT-COMMIT"
+run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPN' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' < /dev/null"
+expect_script "pre-push n3 (control): a call by hand with no ref lines still audits the local trunk and refuses" 1 "SLH-DIRECT-COMMIT"
+
 # DE14, the review-ref namespace (F4 of the 2.7.0 leg, fix round 1). The hook
 # matches refs/heads/* and refs/tags/* and nothing else, so a push to Gerrit's
 # refs/for/<branch> ran neither the content scan nor the trunk audit AND SAID
@@ -148,7 +174,7 @@ expect_script "pre-push reviewref: a push to a namespace this hook does not read
 # red on a healthy tree. Both directions of law 3 on a single line. Every other
 # read in the file is rooted on $ROOT or $HOOKS; this pins that.
 SUITE_SELF_REL="$(grep -hn 'test/run-tests\.sh' "${SUITE_FILES[@]}" 2>/dev/null \
-  | grep -vE '^[0-9]+:[[:space:]]*#' | grep -vF '$ROOT/test/run-tests.sh' || true)" # fail-open-ok: an empty result is the healthy case and is asserted as such below, never defaulted
+  | grep -vE '^[0-9]+:[[:space:]]*#' | grep -vF '$SUITE_ROOT/test/run-tests.sh' || true)" # fail-open-ok: an empty result is the healthy case and is asserted as such below, never defaulted
 assert_true "suite F4: every read of the suite's own file is rooted, not relative to the cwd" \
   "an unrooted self-read makes the verdict depend on the working directory: [$SUITE_SELF_REL]" \
   test -z "$SUITE_SELF_REL"
@@ -217,9 +243,9 @@ fi
 # commit and would have caught the defect the day it was written, and the GATE
 # (the publish script refuses a stale one) is what stops it reaching a publish.
 # =============================================================================
-PUBR="$ROOT/publish/README.public.md"
+PUBR="$SUITE_ROOT/publish/README.public.md"
 if [[ ! -f "$PUBR" ]]; then
-  ok "public README edition: SKIPPED, publish/ is absent (expected in the public repo, which does not carry the publish tooling)"
+  skip "public README edition: SKIPPED, publish/ is absent (expected in the public repo, which does not carry the publish tooling)"
 else
   ED_V="$(grep -oE '^\*\*Edition v[0-9]+\.[0-9]+' "$ROOT/setlist.md" | head -n1 | grep -oE 'v[0-9]+\.[0-9]+' || true)"
   assert_true "public README edition: the edition version was resolved from setlist.md" \
@@ -275,9 +301,9 @@ fi
 # a seeded stale README. Extracted rather than reimplemented, for the reason the
 # CI scope check gives: a copy drifts, and then the test asserts things about a
 # gate that is no longer the one running.
-PUBSH="$ROOT/publish/publish-setlist.sh"
+PUBSH="$SUITE_ROOT/publish/publish-setlist.sh"
 if [[ ! -f "$PUBSH" ]]; then
-  ok "public README gate: SKIPPED, publish/ is absent (expected in the public repo)"
+  skip "public README gate: SKIPPED, publish/ is absent (expected in the public repo)"
 else
   PG="$WORK/pubgate"; rm -rf "$PG"; mkdir -p "$PG"
   awk '/# >>> EDITION-STRING-GATE-BEGIN/{f=1;next} /# <<< EDITION-STRING-GATE-END/{f=0} f' "$PUBSH" > "$PG/gate.sh"
@@ -345,5 +371,357 @@ else
     fi
   fi
 fi
-fi; shard_region_end
+fi
 # <<< SHARD-END prepush-suite-audits-07
+
+# >>> SHARD-BEGIN audit-tally-callers cost=3
+if shard_region audit-tally-callers; then
+# A CALLER THAT READS THE AUDIT'S EXIT STATUS. Every audit prints one line counting what it audited before it
+# ends at 0 or 1, so an exit of 0 or 1 without that line is an audit that stopped reading, and each caller reads
+# it as "could not run". The stand-in audit prints its header and ends at 0 with no tally; each case also runs
+# the real audit on the same clean trunk, which still passes.
+atc_silent() { # atc_silent <file>: an audit that prints its header and exits 0 with no tally line
+  printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: auditing main\\n  since: 0000000 (stub)\\n"\nexit 0\n' > "$1"; chmod +x "$1"
+}
+ATC_LINE='without the line that counts what it audited, so it did not finish reading'
+# the forge check, on a pull request of one docs commit onto a clean trunk
+ATC_F="$WORK/atc-fc"; audit_fixture "$ATC_F" clean
+git -C "$ATC_F" checkout -qb docs/x; printf 'n\n' > "$ATC_F/notes.md"; git -C "$ATC_F" add -A
+git -C "$ATC_F" -c core.hooksPath=/dev/null commit -qm "docs: a note"; git -C "$ATC_F" checkout -q main
+mkdir -p "$WORK/atc-fake/scripts"; atc_silent "$WORK/atc-fake/scripts/trunk-audit.sh"
+ATC_O1="$(env -u CLAUDE_PLUGIN_ROOT bash "$SCRIPTS/forge-check.sh" --instance "$ATC_F" --base main --head docs/x --forge none 2>&1)"; ATC_R1=$?
+ATC_O2="$(CLAUDE_PLUGIN_ROOT="$WORK/atc-fake" bash "$SCRIPTS/forge-check.sh" --instance "$ATC_F" --base main --head docs/x --forge none 2>&1)"; ATC_R2=$?
+if [[ "$ATC_R1" -eq 0 && "$ATC_R2" -eq 2 ]] && grep -qF "could not run: the trunk audit ended at exit 0 $ATC_LINE" <<< "$ATC_O2"; then
+  ok "0241 row 33: the forge check reads an audit that ended at 0 without its tally as could not run, and the real audit still passes"
+else bad "0241 row 33: the forge check reads an audit that ended at 0 without its tally as could not run, and the real audit still passes" "real rc $ATC_R1, silent rc $ATC_R2: $(tail -2 <<< "$ATC_O2" | tr '\n' '|' | cut -c1-300)"; fi
+# the refresh's --observe report, with this plugin's audit replaced by the stand-in in a copy of the tree
+ATC_R="$WORK/atc-rf"; audit_fixture "$ATC_R" clean
+mkdir -p "$WORK/atc-plug"; cp -R "$ROOT/scripts" "$ROOT/templates" "$ROOT/.claude-plugin" "$WORK/atc-plug/"
+atc_silent "$WORK/atc-plug/scripts/trunk-audit.sh"
+ATC_O1="$(bash "$SCRIPTS/refresh-instance.sh" --observe --role src "$ATC_R" 2>&1)"; ATC_R1=$?
+ATC_O2="$(bash "$WORK/atc-plug/scripts/refresh-instance.sh" --observe --role src "$ATC_R" 2>&1)"; ATC_R2=$?
+if [[ "$ATC_R1" -eq 0 && "$ATC_R2" -eq 1 ]] && grep -qF 'the audit could not read this history (exit 2):' <<< "$ATC_O2" && grep -qF "$ATC_LINE" <<< "$ATC_O2"; then
+  ok "0241 row 33: refresh --observe reads an audit that ended at 0 without its tally as could not read, and the real audit still reads"
+else bad "0241 row 33: refresh --observe reads an audit that ended at 0 without its tally as could not read, and the real audit still reads" "real rc $ATC_R1, silent rc $ATC_R2: $(tail -3 <<< "$ATC_O2" | tr '\n' '|' | cut -c1-300)"; fi
+# pre-push, on a stamped instance: its first push (nothing after the baseline), a docs push through the real
+# audit, and the same push with the stamped audit replaced by the stand-in
+ATC_P="$WORK/atc-pp"; mkdir -p "$ATC_P"
+printf 'project_name=atc\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$ATC_P/ans"
+git init -q -b main "$ATC_P/i"; bash "$SCRIPTS/stamp.sh" "$ATC_P/ans" "$ATC_P/i" > "$ATC_P/stamp.log" 2>&1
+git -C "$ATC_P/i" config user.email t@example.invalid; git -C "$ATC_P/i" config user.name t; git -C "$ATC_P/i" config commit.gpgsign false
+git -C "$ATC_P/i" add -A; git -C "$ATC_P/i" commit -qm stamp --no-verify
+git init -q --bare "$ATC_P/r.git"; git -C "$ATC_P/i" remote add origin "$ATC_P/r.git"
+ATC_O1="$(env -u CLAUDE_PLUGIN_ROOT git -C "$ATC_P/i" push origin main 2>&1)"; ATC_R1=$?
+if [[ "$ATC_R1" -eq 0 ]] && grep -q '^audited 0 commits on ' <<< "$ATC_O1" && grep -q 'nothing to audit yet' <<< "$ATC_O1"; then
+  ok "0241 row 33: the first push of a freshly stamped instance, nothing to audit, passes through the tally reading"
+else bad "0241 row 33: the first push of a freshly stamped instance, nothing to audit, passes through the tally reading" "rc $ATC_R1: $(tail -4 <<< "$ATC_O1" | tr '\n' '|' | cut -c1-300)"; fi
+printf 'n\n' > "$ATC_P/i/notes.md"; git -C "$ATC_P/i" add -A; git -C "$ATC_P/i" commit -qm "docs: a note" --no-verify
+ATC_O1="$(env -u CLAUDE_PLUGIN_ROOT git -C "$ATC_P/i" push --dry-run origin main 2>&1)"; ATC_R1=$?
+if [[ "$ATC_R1" -eq 0 ]] && grep -q '^audited 1 commits on ' <<< "$ATC_O1"; then
+  ok "0241 row 33: a docs push of the trunk through the real audit passes"
+else bad "0241 row 33: a docs push of the trunk through the real audit passes" "rc $ATC_R1: $(tail -4 <<< "$ATC_O1" | tr '\n' '|' | cut -c1-300)"; fi
+atc_silent "$ATC_P/i/.claude/hooks/trunk-audit.sh"
+ATC_O2="$(env -u CLAUDE_PLUGIN_ROOT git -C "$ATC_P/i" push --dry-run origin main 2>&1)"; ATC_R2=$?
+if [[ "$ATC_R2" -ne 0 ]] && grep -qF "the trunk audit ended at exit 0 $ATC_LINE" <<< "$ATC_O2" && ! grep -qF 'did not arrive through a closed spec' <<< "$ATC_O2"; then
+  ok "0241 row 33: pre-push refuses a push whose audit ended at 0 without its tally, as an audit that could not run"
+else bad "0241 row 33: pre-push refuses a push whose audit ended at 0 without its tally, as an audit that could not run" "rc $ATC_R2: $(tail -4 <<< "$ATC_O2" | tr '\n' '|' | cut -c1-300)"; fi
+fi; shard_region_end
+# <<< SHARD-END audit-tally-callers
+
+# >>> SHARD-BEGIN next-line-tails-0246 cost=3
+if shard_region next-line-tails-0246; then
+# A REFUSAL ENDS ON ITS NEXT LINE. Each case reaches one refusal of the git hooks, the trunk audit or the forge
+# check and reads the last line it printed: for a git hook the last line before the fixed line naming the refusal
+# index (that line follows it whenever the library could be sourced), for the audit and the forge check the last
+# line of stderr. That line must be the Next line naming what to do, word for word. Each case also reads a control
+# the earlier generations share: the same fixture without the fault passing, or the refusal itself happening.
+NL="$WORK/nl"; mkdir -p "$NL"
+NL_TRAILER='setlist: every code in brackets above is listed in the refusal index'
+NL_TAIL15='the audit could not run (see above). Refusing the push.'
+nl_last() { # nl_last <text>: the last line that is not the refusal-index line
+  awk -v t="$NL_TRAILER" 'index($0, t) != 1 { l = $0 } END { print l }' <<< "$1"
+}
+nl_paired() { # nl_paired <text>: 0 when each coded refusal line (a report line is none) has a Next line before the next one
+  awk '/^setlist report / { next }
+       /^(setlist[^:]*|VIOLATION [^ ]+ ) *\[[A-Z0-9][A-Z0-9-]*\]/ { if (open) bad = 1; open = 1; n++; next }
+       /^Next: / { open = 0 } END { exit (bad || open || n == 0) }' <<< "$1"
+}
+nl_run() { # nl_run <dir> <stdin> <command...>: run in <dir> without CLAUDE_PLUGIN_ROOT; what it prints in NL_OUT, exit in NL_RC
+  # A hook's stdout and stderr both reach the terminal through git, so both are read; NL_ERR=1 reads stderr alone.
+  local d="$1" in="$2"; shift 2
+  if [[ "${NL_ERR:-0}" -eq 1 ]]; then NL_OUT="$(cd "$d" && env -u CLAUDE_PLUGIN_ROOT "$@" 2>&1 >/dev/null <<< "$in")"; NL_RC=$?
+  else NL_OUT="$(cd "$d" && env -u CLAUDE_PLUGIN_ROOT "$@" 2>&1 <<< "$in")"; NL_RC=$?; fi
+}
+nl_expect() { # nl_expect <name> <expected exit> <the Next line> <control: 0 when it held> [paired]: reads NL_OUT, NL_RC
+  local last; last="$(nl_last "$NL_OUT")"
+  if [[ "$4" -ne 0 ]]; then bad "$1" "the control did not hold (${NL_CTL_SAID:-see the case}), so the reading means nothing"
+  elif [[ "$NL_RC" -ne "$2" ]]; then bad "$1" "exit $NL_RC, expected $2: $(tail -3 <<< "$NL_OUT" | tr '\n' '|' | cut -c1-300)"
+  elif [[ "$last" != "$3" ]]; then bad "$1" "the last line is: $(cut -c1-300 <<< "$last")"
+  elif [[ -n "${5:-}" ]] && ! nl_paired "$NL_OUT"; then bad "$1" "a coded refusal line above has no Next line of its own: $(tr '\n' '|' <<< "$NL_OUT" | cut -c1-400)"
+  else ok "$1"; fi
+}
+nl_fault() { # nl_fault <source> <copy> <old> <new>: a copy of a shipped file with one literal text replaced; 1 when it did not occur
+  awk -v a="$3" -v b="$4" 'BEGIN { f = 0 } { i = index($0, a); if (i > 0 && !f) { $0 = substr($0, 1, i - 1) b substr($0, i + length(a)); f = 1 } print } END { exit !f }' "$1" > "$2"
+}
+
+# A stamped instance with its trunk pushed through the hooks to a bare remote; every case works on a copy of
+# it, and no case pushes, so the remote keeps the stamped trunk.
+printf 'project_name=nl\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$NL/ans"
+git init -q -b main "$NL/base"; bash "$SCRIPTS/stamp.sh" "$NL/ans" "$NL/base" > "$NL/stamp.log" 2>&1
+git -C "$NL/base" config user.email t@example.invalid; git -C "$NL/base" config user.name t; git -C "$NL/base" config commit.gpgsign false
+git -C "$NL/base" add -A; git -C "$NL/base" commit -qm stamp --no-verify
+git init -q --bare "$NL/r.git"; git -C "$NL/base" remote add origin "$NL/r.git"
+env -u CLAUDE_PLUGIN_ROOT git -C "$NL/base" push -q origin main > "$NL/push.log" 2>&1
+NL_RO="$(git -C "$NL/base" rev-parse main)"
+NL_Z=0000000000000000000000000000000000000000
+nl_copy() { cp -R "$NL/base" "$NL/$1"; NL_I="$NL/$1"; }
+nl_docs() { printf 'n\n' > "$NL_I/notes.md"; git -C "$NL_I" add notes.md; } # stages a docs file in NL_I
+
+# The controls on the intact instance: a docs commit passes pre-commit, and a hand-invoked pre-push (no refspecs,
+# so the local trunk is audited) passes.
+nl_copy ctl; nl_docs; nl_run "$NL_I" "" git commit -qm "docs: a note"; NL_CTL_COMMIT=$NL_RC
+nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"; NL_CTL_PUSH=$NL_RC
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S1: pre-commit cannot find its library
+nl_copy s1; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"; nl_docs
+nl_run "$NL_I" "" git commit -qm "docs: a note"
+nl_expect "0246 round 1, S1: pre-commit without its library refuses and ends on the Next line naming the upgrade" 1 \
+  "Next: run /setlist:upgrade in this worktree to deliver the hook library, then commit again." "$NL_CTL_COMMIT"
+
+# S2: a commit refused for a secret-shaped string
+NL_SHAPED="api_key = \"$(sx_join AKIA QQQQZZZZ 1234567890 abcd)\""
+nl_copy s2; printf '%s\n' "$NL_SHAPED" > "$NL_I/src/leak.js"; git -C "$NL_I" add src/leak.js
+nl_run "$NL_I" "" git commit -qm "leak"
+nl_expect "0246 round 1, S2: a commit refused for a secret ends on the Next line, and each coded refusal carries its own" 1 \
+  "Next: do what the Next line of each refusal above names, then commit again." "$NL_CTL_COMMIT" paired
+
+# S3 and S4: a merge onto the trunk left uncommitted, judged by a hand-invoked pre-merge-commit
+nl_merge() { # nl_merge <copy name> <file> <text>: NL_I on the trunk with branch side, carrying <file>, merged without a commit
+  nl_copy "$1"; git -C "$NL_I" checkout -qb side; printf '%s\n' "$3" > "$NL_I/$2"; git -C "$NL_I" add -A
+  git -C "$NL_I" commit -qm "docs: side" --no-verify; git -C "$NL_I" checkout -q main
+  git -C "$NL_I" merge -q --no-ff --no-commit side > /dev/null 2>&1
+}
+nl_merge s3ctl notes.md n; nl_run "$NL_I" "" bash .githooks/pre-merge-commit; NL_CTL_MERGE=$NL_RC
+nl_merge s3 notes.md n; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"
+nl_run "$NL_I" "" bash .githooks/pre-merge-commit
+nl_expect "0246 round 1, S3: pre-merge-commit without its library refuses and ends on the Next line naming the upgrade" 1 \
+  "Next: run /setlist:upgrade in this worktree to deliver the hook library, then merge again." "$NL_CTL_MERGE"
+nl_merge s4 notes.md "$NL_SHAPED"
+nl_run "$NL_I" "" bash .githooks/pre-merge-commit
+nl_expect "0246 round 1, S4: a merge refused for a secret ends on the Next line, and each coded refusal carries its own" 1 \
+  "Next: do what the Next line of each refusal above names, then merge again." "$NL_CTL_MERGE" paired
+
+# S5: pre-push cannot find the trunk audit (CLAUDE_PLUGIN_ROOT unset, the instance copy moved aside)
+nl_copy s5; mv "$NL_I/.claude/hooks/trunk-audit.sh" "$NL_I/audit.aside"
+nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S5: pre-push without the trunk audit refuses and ends on the Next line naming the upgrade" 1 \
+  "Next: run /setlist:upgrade in this worktree to deliver .claude/hooks/trunk-audit.sh, then push again." "$NL_CTL_PUSH"
+
+# S6: pre-push cannot find its library
+nl_copy s6; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"
+nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S6: pre-push without its library refuses and ends on the Next line naming the upgrade" 1 \
+  "Next: run /setlist:upgrade in this worktree to deliver the hook library, then push again." "$NL_CTL_PUSH"
+
+# S7: a push of the trunk whose tip removed .claude/sdd.json, with the checkout carrying none
+nl_copy s7; git -C "$NL_I" rm -q .claude/sdd.json; git -C "$NL_I" commit -qm "drop the config" --no-verify
+nl_run "$NL_I" "refs/heads/main $(git -C "$NL_I" rev-parse main) refs/heads/main $NL_RO" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S7: a push removing the configuration ends on the Next line, and each coded refusal carries its own" 1 \
+  "Next: do what the Next line of each refusal above names, then push again." "$NL_CTL_PUSH" paired
+
+# S8: the checkout carries no .claude/sdd.json and the pushed commit does; its copy cannot be made
+# (a) the workspace is not made: a mktemp that fails, first on PATH (mktemp -d with no template falls back past
+# a TMPDIR it cannot use on some platforms, so a TMPDIR alone does not reach this exit everywhere)
+mkdir -p "$NL/badtmp"; printf '#!/bin/sh\nexit 1\n' > "$NL/badtmp/mktemp"; chmod +x "$NL/badtmp/mktemp"
+nl_copy s8; git -C "$NL_I" rm -q .claude/sdd.json; git -C "$NL_I" commit -qm "drop the config" --no-verify
+NL_S8_IN="refs/heads/side $NL_RO refs/heads/side $NL_Z"
+nl_run "$NL_I" "$NL_S8_IN" bash .githooks/pre-push origin "$NL/r.git"; NL_CTL_S8=$NL_RC
+nl_run "$NL_I" "$NL_S8_IN" PATH="$NL/badtmp:$PATH" bash .githooks/pre-push origin "$NL/r.git"
+NL_CTL_SAID="the same push with TMPDIR intact exited $NL_CTL_S8"
+nl_expect "0246 round 1, S8: with no workspace (mktemp fails), a push governed by the pushed commit's configuration ends on the TMPDIR Next line" 1 \
+  "Next: point TMPDIR at a writable directory, then push again." "$NL_CTL_S8"
+# (b) the workspace is made and the copy fails
+mkdir -p "$NL/f8"; cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$NL/f8/"
+nl_fault "$ROOT/templates/git-hooks/pre-push" "$NL/f8/pre-push" 'git -C "$REPO" show "$CFG_FROM:.claude/sdd.json" >' 'false >'; NL_F=$?
+nl_run "$NL_I" "$NL_S8_IN" bash "$NL/f8/pre-push" origin "$NL/r.git"
+NL_CTL_SAID="the fault applied: $NL_F (0 is yes); the same push unfaulted exited $NL_CTL_S8"
+nl_expect "0246 round 1, S8: by an injected fault (the copy of the pushed configuration fails), the push ends on the git fsck Next line" 1 \
+  "Next: run git fsck to check that the .claude/sdd.json of the pushed commit can be read, then push again." "$((NL_F + NL_CTL_S8))"
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S9: the toolchain probe refuses: a tr that prints nothing, first on PATH
+mkdir -p "$NL/badtr"; printf '#!/bin/sh\nexit 1\n' > "$NL/badtr/tr"; chmod +x "$NL/badtr/tr"
+nl_copy s9
+nl_run "$NL_I" "" PATH="$NL/badtr:$PATH" bash .githooks/pre-push origin "$NL/r.git"
+NL_C=1; [[ "$NL_RC" -ne 0 ]] && grep -qF '[SLH-NO-TOOLCHAIN]' <<< "$NL_OUT" && NL_C=0
+NL_CTL_SAID="the push with a broken tr refused as SLH-NO-TOOLCHAIN: $NL_C (0 is yes)"
+nl_expect "0246 round 1, S9: a push whose toolchain probe refuses ends on the Next line naming the tool to repair" 1 \
+  "Next: install or repair the tool the line above names, then push again." "$NL_C"
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S10: the recorded trunk names no local branch
+NL_TRUNK_NEXT='Next: set "trunk" in .claude/sdd.json to the local branch this project merges onto, then push again.'
+nl_copy s10; jq '.trunk = "no-such-branch"' "$NL_I/.claude/sdd.json" > "$NL_I/sdd.tmp"; mv "$NL_I/sdd.tmp" "$NL_I/.claude/sdd.json"
+git -C "$NL_I" add .claude/sdd.json; git -C "$NL_I" commit -qm "config: a trunk that is no branch" --no-verify
+nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
+NL_C=1; [[ "$NL_RC" -ne 0 ]] && grep -qF '[SLH-TRUNK-NOT-A-BRANCH]' <<< "$NL_OUT" && NL_C=0
+NL_CTL_SAID="the push refused as SLH-TRUNK-NOT-A-BRANCH: $NL_C (0 is yes)"
+nl_expect "0246 round 1, S10: a push whose trunk is no local branch ends on the Next line naming the trunk key" 1 "$NL_TRUNK_NEXT" "$NL_C"
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S11: the reduced trunk is empty, by an injected fault on a copy of the hook
+mkdir -p "$NL/f11"; cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$NL/f11/"
+nl_fault "$ROOT/templates/git-hooks/pre-push" "$NL/f11/pre-push" 'TRUNK_NAME="$(slh_trunk "$REPO")"' 'TRUNK_NAME="$(slh_trunk "$REPO" >/dev/null)"'; NL_F=$?
+nl_copy s11
+nl_run "$NL_I" "" bash "$NL/f11/pre-push" origin "$NL/r.git"
+NL_CTL_SAID="the fault applied: $NL_F (0 is yes); push $NL_CTL_PUSH"
+nl_expect "0246 round 1, S11: by an injected fault (the reduced trunk is empty), the push ends on the Next line naming the trunk key" 1 \
+  "$NL_TRUNK_NEXT" "$((NL_F + NL_CTL_PUSH))"
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S12: no workspace for the pushed commits' configuration: a mktemp that fails, first on PATH
+nl_copy s12
+nl_run "$NL_I" "" PATH="$NL/badtmp:$PATH" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S12: with no workspace (mktemp fails), a push ends on the TMPDIR Next line" 1 \
+  "Next: point TMPDIR at a writable directory, then push again." "$NL_CTL_PUSH"
+
+# S13a: the audit report has no workspace, by an injected fault on a copy of the hook
+mkdir -p "$NL/f13"; cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$NL/f13/"
+nl_fault "$ROOT/templates/git-hooks/pre-push" "$NL/f13/pre-push" '[[ -n "${CFG_TMPD:-}" ]] ||' '[[ -n "" ]] ||'; NL_F=$?
+nl_copy s13a
+nl_run "$NL_I" "" bash "$NL/f13/pre-push" origin "$NL/r.git"
+NL_CTL_SAID="the fault applied: $NL_F (0 is yes); push $NL_CTL_PUSH"
+nl_expect "0246 round 1, S13a: by an injected fault (no workspace for the audit report), the push ends on the TMPDIR Next line" 1 \
+  "Next: point TMPDIR at a writable directory, then push again." "$((NL_F + NL_CTL_PUSH))"
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S13b and S15: the stamped audit replaced by one that prints its header and ends at 0 without its tally
+nl_copy s13b
+printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: auditing main\\n  since: 0000000 (stub)\\n"\nexit 0\n' > "$NL_I/.claude/hooks/trunk-audit.sh"
+nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S13b: an audit that ended without its tally ends the push on the Next line naming the audit run by hand" 1 \
+  "Next: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again." "$NL_CTL_PUSH"
+if [[ "$NL_CTL_PUSH" -ne 0 ]]; then bad "0246 round 1, S15: an audit that ended without its tally no longer prints the could-not-run tail" "the control did not hold ($NL_CTL_SAID)"
+elif [[ "$NL_RC" -ne 1 ]] || grep -qF "$NL_TAIL15" <<< "$NL_OUT" || [[ "$(nl_last "$NL_OUT")" != "Next: "* ]]; then
+  bad "0246 round 1, S15: an audit that ended without its tally no longer prints the could-not-run tail" "exit $NL_RC: $(tail -3 <<< "$NL_OUT" | tr '\n' '|' | cut -c1-300)"
+else ok "0246 round 1, S15: an audit that ended without its tally no longer prints the could-not-run tail"; fi
+
+# S15: the stamped audit exits 2 on its own (the instance's library is gone; the hook runs from the plugin)
+nl_copy s15; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"
+nl_run "$NL_I" "" bash "$ROOT/templates/git-hooks/pre-push" origin "$NL/r.git"
+NL_C=1; grep -qF '[SLH-AUDIT-LIBRARY]' <<< "$NL_OUT" && NL_C=0
+if [[ "$NL_C" -ne 0 || "$NL_CTL_PUSH" -ne 0 ]]; then bad "0246 round 1, S15: an audit that exited 2 ends the push on its own Next line, without the could-not-run tail" "the control did not hold: the audit's own refusal printed $NL_C (0 is yes), push $NL_CTL_PUSH"
+elif [[ "$NL_RC" -ne 1 ]] || grep -qF "$NL_TAIL15" <<< "$NL_OUT" || [[ "$(nl_last "$NL_OUT")" != "Next: "* ]]; then
+  bad "0246 round 1, S15: an audit that exited 2 ends the push on its own Next line, without the could-not-run tail" "exit $NL_RC: $(tail -3 <<< "$NL_OUT" | tr '\n' '|' | cut -c1-300)"
+else ok "0246 round 1, S15: an audit that exited 2 ends the push on its own Next line, without the could-not-run tail"; fi
+
+# S14: the two scan tails. Content: a pushed trunk commit carrying a secret. Other: a pushed tip that is no commit.
+nl_copy s14a; printf '%s\n' "$NL_SHAPED" > "$NL_I/src/leak.js"; git -C "$NL_I" add src/leak.js; git -C "$NL_I" commit -qm leak --no-verify
+nl_run "$NL_I" "refs/heads/main $(git -C "$NL_I" rev-parse main) refs/heads/main $NL_RO" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S14: a push refused for content ends on the Next line, and each coded refusal carries its own" 1 \
+  "Next: do what the Next line of each refusal above names, then push again." "$NL_CTL_PUSH" paired
+nl_copy s14b
+nl_run "$NL_I" "refs/heads/side 1111111111111111111111111111111111111111 refs/heads/side $NL_Z" bash .githooks/pre-push origin "$NL/r.git"
+nl_expect "0246 round 1, S14: a push refused for another reason (a tip that is no commit) ends on the Next line, and each coded refusal carries its own" 1 \
+  "Next: do what the Next line of each refusal above names, then push again." "$NL_CTL_PUSH" paired
+
+# S16: the trunk carries a feature commit that did not arrive through a closed spec
+nl_copy s16; printf 'x\n' > "$NL_I/src/direct.sh"; git -C "$NL_I" add -A; git -C "$NL_I" commit -qm "feature straight onto the trunk" --no-verify
+nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
+NL_C=1; grep -qF 'did not arrive through a' <<< "$NL_OUT" && NL_C=0
+NL_CTL_SAID="the history refusal printed: $NL_C (0 is yes)"
+nl_expect "0246 round 1, S16: a push refused for its history ends on the Next line, and each violation carries its own" 1 \
+  "Next: do what the Next line of each violation the audit printed above names, then push again." "$NL_C" paired
+NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
+
+# S17: the template-fence reader is empty, by an injected fault on a copy of the audit beside the plugin's library
+mkdir -p "$NL/f17/scripts" "$NL/f17/templates/git-hooks"; cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$NL/f17/templates/git-hooks/"
+nl_fault "$SCRIPTS/trunk-audit.sh" "$NL/f17/scripts/trunk-audit.sh" 'if [[ -z "$SLH_TEMPLATE_FENCE_AWK" ]]; then' 'SLH_TEMPLATE_FENCE_AWK=""; if [[ -z "$SLH_TEMPLATE_FENCE_AWK" ]]; then'; NL_F=$?
+NL_ERR=1
+nl_run "$NL/base" "" bash "$SCRIPTS/trunk-audit.sh" "$NL/base"; NL_C=$NL_RC
+nl_run "$NL/base" "" bash "$NL/f17/scripts/trunk-audit.sh" "$NL/base"
+NL_CTL_SAID="the fault applied: $NL_F (0 is yes); the shipped audit on the same instance exited $NL_C"
+nl_expect "0246 round 1, S17: by an injected fault (the template-fence reader is empty), the audit ends on the Next line naming the reinstall" 2 \
+  "Next: run /setlist:upgrade in this worktree to reinstall the trunk audit, then run it again." "$((NL_F + NL_C))"
+NL_CTL_SAID=""
+
+# S18: the forge check's could-not-run exits, on a pull request of one docs commit onto a clean trunk; stderr alone
+NL_F18="$NL/fc"; audit_fixture "$NL_F18" clean
+git -C "$NL_F18" checkout -qb docs/x; printf 'n\n' > "$NL_F18/notes.md"; git -C "$NL_F18" add -A
+git -C "$NL_F18" -c core.hooksPath=/dev/null commit -qm "docs: a note"; git -C "$NL_F18" checkout -q main
+nl_run "$NL" "" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none; NL_CTL_FC=$NL_RC
+NL_CTL_SAID="the shipped forge check on the fixture exited $NL_CTL_FC"
+nl_fc() { # nl_fc <name> <the Next text> <control> <command...>: the forge check's could-not-run, exit 2, ending on that Next line
+  local n="$1" t="$2" c="$3"; shift 3
+  nl_run "$NL" "" "$@"; nl_expect "$n" 2 "Next: $t" "$c"
+}
+NL_T_INST='point --instance at a git checkout of the repository, as the stamped workflow does, then re-run the check.'
+NL_T_DEPTH="set fetch-depth: 0 on the workflow's checkout step, then re-run the check."
+NL_T_TMP='point TMPDIR at a writable directory with free space on the runner, then re-run the check.'
+nl_fc "0246 round 1, S18: the forge check on an instance directory that does not exist ends on the --instance Next line" "$NL_T_INST" "$NL_CTL_FC" \
+  bash "$SCRIPTS/forge-check.sh" --instance "$NL/no-such-dir" --base main --head docs/x --forge none
+mkdir -p "$NL/not-a-repo"
+nl_fc "0246 round 1, S18: the forge check on a directory that is not a git repository ends on the --instance Next line" "$NL_T_INST" "$NL_CTL_FC" \
+  bash "$SCRIPTS/forge-check.sh" --instance "$NL/not-a-repo" --base main --head docs/x --forge none
+# a copy of the check alone, so no trunk audit is beside it, in the plugin tree or in the instance
+mkdir -p "$NL/fc-alone"; cp "$SCRIPTS/forge-check.sh" "$NL/fc-alone/"
+nl_fc "0246 round 1, S18: the forge check that cannot find trunk-audit.sh ends on the Next line naming the upgrade" \
+  "run /setlist:upgrade in the instance to deliver .claude/hooks/trunk-audit.sh, then re-run the check." "$NL_CTL_FC" \
+  bash "$NL/fc-alone/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+# a copy of the check beside the audit, with no library beside them or in the instance
+mkdir -p "$NL/fc-nolib/scripts"; cp "$SCRIPTS/forge-check.sh" "$SCRIPTS/trunk-audit.sh" "$NL/fc-nolib/scripts/"
+nl_fc "0246 round 1, S18: the forge check that cannot find the hook library ends on the Next line naming the upgrade" \
+  "run /setlist:upgrade in the instance to deliver .githooks/setlist-hook-lib.sh, then re-run the check." "$NL_CTL_FC" \
+  bash "$NL/fc-nolib/scripts/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+nl_run "$NL" "" PATH="$NL/badtr:$PATH" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+NL_C=1; grep -qF '[SLH-NO-TOOLCHAIN]' <<< "$NL_OUT" && NL_C=0
+NL_CTL_SAID="the toolchain refusal printed: $NL_C (0 is yes); the shipped forge check exited $NL_CTL_FC"
+nl_expect "0246 round 1, S18: the forge check whose toolchain probe refuses ends on the Next line naming the tool to repair" 2 \
+  "Next: install or repair the tool the line above names on the runner, then re-run the check." "$((NL_C + NL_CTL_FC))"
+# a PATH of links to the tools the check runs, jq left out
+mkdir -p "$NL/nojq"
+for NL_T in bash sh git awk sed tr grep mktemp rm cat dirname basename head tail wc sort cut tee env mkdir cp mv ls date uname od find xargs chmod ln readlink expr comm uniq; do
+  NL_P="$(command -v "$NL_T" 2>/dev/null)" || continue
+  case "$NL_P" in /*) ln -s "$NL_P" "$NL/nojq/$NL_T" ;; esac
+done
+if [[ ! -e "$NL/nojq/bash" || ! -e "$NL/nojq/git" ]]; then skip "0246 round 1, S18: the forge check without jq (a PATH of links without jq could not be built here)"
+else
+  NL_CTL_SAID="the shipped forge check exited $NL_CTL_FC"
+  nl_fc "0246 round 1, S18: the forge check without jq ends on the Next line naming jq" \
+    "install jq on the runner, as the stamped workflow does, then re-run the check." "$NL_CTL_FC" \
+    PATH="$NL/nojq" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+fi
+NL_CTL_SAID="the shipped forge check exited $NL_CTL_FC"
+nl_fc "0246 round 1, S18: the forge check whose head does not resolve ends on the fetch-depth Next line" "$NL_T_DEPTH" "$NL_CTL_FC" \
+  bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head no-such-branch --forge none
+nl_fc "0246 round 1, S18: the forge check whose base does not resolve ends on the fetch-depth Next line" "$NL_T_DEPTH" "$NL_CTL_FC" \
+  bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base no-such-branch --head docs/x --forge none
+nl_fc "0246 round 1, S18: the forge check with TMPDIR missing ends on the TMPDIR Next line" "$NL_T_TMP" "$NL_CTL_FC" \
+  TMPDIR="$NL/no-such-dir" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+# the three exits a fault reaches, each on a copy of the check that finds the audit and the library through CLAUDE_PLUGIN_ROOT
+nl_fcf() { # nl_fcf <name> <Next text> <old> <new>
+  mkdir -p "$NL/fcf"; nl_fault "$SCRIPTS/forge-check.sh" "$NL/fcf/forge-check.sh" "$3" "$4"; NL_F=$?
+  NL_CTL_SAID="the fault applied: $NL_F (0 is yes); the shipped forge check exited $NL_CTL_FC"
+  nl_fc "$1" "$2" "$((NL_F + NL_CTL_FC))" CLAUDE_PLUGIN_ROOT="$ROOT" bash "$NL/fcf/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+}
+nl_fcf "0246 round 1, S18: by an injected fault (the private copy fails), the forge check ends on the TMPDIR Next line" "$NL_T_TMP" \
+  'fc_private_copy >/dev/null 2>&1 ||' 'false ||'
+nl_fcf "0246 round 1, S18: by an injected fault (the base cannot be checked out), the forge check ends on the fetch-depth Next line" "$NL_T_DEPTH" \
+  'git -C "$FC_CLONE" checkout -q -B' 'false'
+nl_fcf "0246 round 1, S18: by an injected fault (the scratch merge cannot be committed), the forge check ends on the TMPDIR Next line" "$NL_T_TMP" \
+  'git -C "$FC_CLONE" commit -q --no-verify' 'false'
+# the audit stood in for by one that ends at 0 without its tally, and by one that exits 2
+NL_CTL_SAID="the shipped forge check exited $NL_CTL_FC"
+mkdir -p "$NL/silent/scripts" "$NL/exit2/scripts"
+printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: auditing main\\n  since: 0000000 (stub)\\n"\nexit 0\n' > "$NL/silent/scripts/trunk-audit.sh"
+printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: simulated could not run\\n" >&2\nexit 2\n' > "$NL/exit2/scripts/trunk-audit.sh"
+nl_fc "0246 round 1, S18: the forge check whose audit ended without its tally ends on the Next line naming the audit run by hand" \
+  "run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) in a checkout of the merge to see where it stops, then re-run the check." "$NL_CTL_FC" \
+  CLAUDE_PLUGIN_ROOT="$NL/silent" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+nl_fc "0246 round 1, S18: the forge check whose audit exited 2 ends on the Next line pointing at the audit's own" \
+  "do what the trunk audit's own Next line above names, then re-run the check." "$NL_CTL_FC" \
+  CLAUDE_PLUGIN_ROOT="$NL/exit2" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+NL_CTL_SAID=""; NL_ERR=0
+fi; shard_region_end
+# <<< SHARD-END next-line-tails-0246

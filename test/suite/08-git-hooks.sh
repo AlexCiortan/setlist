@@ -28,7 +28,7 @@ gh_fixture() { # gh_fixture <dir> <closed: yes|no> [trunk-spelling]
   local d="$1" closed="$2" trunkval="${3:-main}"
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' "$trunkval" > "$d/.claude/sdd.json"
+  printf '{"trunk":"%s","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' "$trunkval" > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
@@ -113,7 +113,7 @@ scan_ref_fixture() { # scan_ref_fixture <dir>
   local d="$1"; rm -rf "$d" "$d-rem.git"
   mkdir -p "$d/src" "$d/specs" "$d/.claude/hooks" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
@@ -168,7 +168,7 @@ sx_pinned SCAN_SHAPED "$SCAN_SHAPED" 3099409514/40
 ta_flow() { # ta_flow <dir> -- an instance whose trunk carries a hook-skipping merge
   local d="$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm "stamp" >/dev/null 2>&1
@@ -197,7 +197,7 @@ git -C "$TAO" checkout -q -b legacy; printf 'legacy\n' > "$TAO/src/legacy.js"
 git -C "$TAO" add -A >/dev/null 2>&1; git -C "$TAO" commit -qm legacy >/dev/null 2>&1
 git -C "$TAO" checkout -q main
 git -C "$TAO" merge -q --no-verify --no-ff -m "old merge" legacy >/dev/null 2>&1
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$TAO/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$TAO/.claude/sdd.json"
 git -C "$TAO" add -A >/dev/null 2>&1; git -C "$TAO" commit -qm "stamp: adopt the rules" >/dev/null 2>&1
 if bash "$ROOT/scripts/trunk-audit.sh" "$TAO" --since "$TAO_ROOT" >"$WORK/tao.out" 2>&1; then
   ok "audit age b: a chore merge that genuinely predates adoption keeps its exemption"
@@ -219,7 +219,7 @@ fi
 # "in a merge justified by another parent") before the change landed.
 TAC="$WORK/ta-octo-post"; rm -rf "$TAC"; mkdir -p "$TAC/src" "$TAC/specs" "$TAC/.claude"
 git_init "$TAC"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$TAC/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$TAC/.claude/sdd.json"
 printf 'x\n' > "$TAC/src/app.js"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | First | QUEUED | q |\n' > "$TAC/specs/STATUS.md"
 git -C "$TAC" add -A >/dev/null 2>&1; git -C "$TAC" commit -qm stamp >/dev/null 2>&1
@@ -257,7 +257,7 @@ git -C "$TAD" add -A >/dev/null 2>&1; git -C "$TAD" commit -qm "old b2" >/dev/nu
 git -C "$TAD" checkout -q main
 git -C "$TAD" merge -q --no-ff --no-verify -m "old octopus" oldb1 oldb2 >/dev/null 2>&1
 mkdir -p "$TAD/.claude"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$TAD/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$TAD/.claude/sdd.json"
 git -C "$TAD" add -A >/dev/null 2>&1; git -C "$TAD" commit -qm "stamp: adopt the rules" >/dev/null 2>&1
 if [ "$(git -C "$TAD" rev-list --parents -n1 'HEAD^' | wc -w | tr -d ' ')" != "4" ]; then
   bad "audit age d: a genuinely PRE-adoption octopus keeps the exemption every pre-rule merge keeps" \
@@ -279,7 +279,7 @@ tae_octo() { # tae_octo <dir> <plugin.version in the merge's tree>
   local d="$1" v="$2"
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/docs"
   git_init "$d"
-  jq -n --arg v "$v" '{trunk:"main",scaffolded:true,gate_command:"true",roles:{src:"src",tests:"tests"},plugin:{version:$v}}' > "$d/.claude/sdd.json"
+  jq -n --arg v "$v" '{trunk:"main",scaffolded:true,gate_command:"true",scans:{emdash:true},roles:{src:"src",tests:"tests"},plugin:{version:$v}}' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm "stamp: adopt the rules" >/dev/null 2>&1
@@ -332,7 +332,7 @@ fi
 GHF="$WORK/gh-gitflow"; rm -rf "$GHF"; mkdir -p "$GHF/src" "$GHF/specs" "$GHF/.claude" "$GHF/.githooks"
 git_init "$GHF"
 git -C "$GHF" config merge.ff false
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$GHF/.claude/sdd.json"
+printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$GHF/.claude/sdd.json"
 printf 'x\n' > "$GHF/src/app.js"
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$GHF/specs/STATUS.md"
 cp "$ROOT/templates/git-hooks/pre-merge-commit" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$GHF/.githooks/"
@@ -663,19 +663,21 @@ done
 # the other way to fail this. ---
 for gh_tv in refs/remotes/origin/main refs/heads/main heads/main origin/main; do
   GH="$WORK/gh-trunkspell"; gh_fixture "$GH" no "$gh_tv"
-  ( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m x spec/0001-thing ) >/dev/null 2>&1
+  # A red keeps the merge's output and exit code (spec 0239, intake row 37), so a hook that died reads apart from
+  # one that allowed: an empty output at rc 0, or a 139, is the first; a clean merge message is the second.
+  gh_mo="$( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m x spec/0001-thing 2>&1 )"; gh_mrc=$?
   if gh_landed "$GH"; then
     bad "git hooks t: trunk spelled [$gh_tv] still refuses an UNCLOSED spec" \
-        "it landed, silently and at exit 0: a ref-path trunk disables the whole boundary"
+        "it landed, silently and at exit 0: a ref-path trunk disables the whole boundary; the merge rc $gh_mrc, its output: [$(printf '%s' "$gh_mo" | tr '\n' '|' | cut -c1-300)]"
   else ok "git hooks t: trunk spelled [$gh_tv] still refuses an UNCLOSED spec"; fi
 done
 
 for gh_tv in refs/remotes/origin/main refs/heads/main origin/main; do
   GH="$WORK/gh-trunkspell-ok"; gh_fixture "$GH" yes "$gh_tv"
-  ( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m x spec/0001-thing ) >/dev/null 2>&1
+  gh_mo="$( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m x spec/0001-thing 2>&1 )"; gh_mrc=$?
   if gh_landed "$GH"; then ok "git hooks u: trunk spelled [$gh_tv] still ALLOWS a properly closed spec"
   else bad "git hooks u: trunk spelled [$gh_tv] still ALLOWS a properly closed spec" \
-           "the reduction made an ordinary compliant close impossible, which is the other way to fail"; fi
+           "the reduction made an ordinary compliant close impossible, which is the other way to fail; the merge rc $gh_mrc, its output: [$(printf '%s' "$gh_mo" | tr '\n' '|' | cut -c1-300)]"; fi
 done
 
 # A FENCED Closing report is not a Closing report, in the layer that now carries
@@ -716,7 +718,7 @@ else ok "git hooks w: a Closing report that exists only inside a fence is REFUSE
 f2_fixture() { # f2_fixture <dir> -- an armed instance sitting on the trunk
   local d="$1"; rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude" "$d/.githooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
      "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$d/.githooks/"
@@ -973,7 +975,7 @@ chain_fixture() { # chain_fixture <dir>
   mkdir -p "$d/src" "$d/specs" "$d/.claude"
   git_init "$d"
   git -C "$d" config merge.ff false
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | First | QUEUED | q |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm stamp >/dev/null 2>&1
@@ -990,7 +992,7 @@ chain_close() { # chain_close <dir>
 rfi_fixture() { # rfi_fixture <dir> <existing-hookspath-or-empty>
   local d="$1" hp="$2"; rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude/hooks"
   git_init "$d"
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$d/.claude/sdd.json"
   printf 'x\n' > "$d/src/app.js"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' > "$d/specs/STATUS.md"
   git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm stamp >/dev/null 2>&1
@@ -1318,17 +1320,24 @@ RB_ROW_HDR='# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\
 # >>> SHARD-BEGIN record-bytes-0169 cost=8
 if shard_region record-bytes-0169; then
 if [[ -z "$RB_U8" ]]; then
-  ok "record bytes: SKIPPED BY NAME, this host has no UTF-8 locale (en_US.UTF-8 or C.UTF-8), so the byte cannot abort a reader here"
+  skip "record bytes: SKIPPED BY NAME, this host has no UTF-8 locale (en_US.UTF-8 or C.UTF-8), so the byte cannot abort a reader here"
 else
 # The export's POSITION is the fix, so it is pinned: in both files the line
 # must precede the first function definition, or a reader could run before it.
+# Since spec 0213 the trunk audit takes the export from the library it sources, so for the
+# audit the line pinned is the source line.
 for rb_f in "$RB_LIB" "$ROOT/scripts/trunk-audit.sh"; do
-  rb_exp="$(grep -n '^LC_ALL=C; export LC_ALL' "$rb_f" | head -n1 | cut -d: -f1)"
-  rb_fn="$(grep -nE '^[a-z_]+\(\) *\{' "$rb_f" | head -n1 | cut -d: -f1)"
-  if [[ -n "$rb_exp" && -n "$rb_fn" && "$rb_exp" -lt "$rb_fn" ]]; then
-    ok "record bytes 0: ${rb_f##*/} exports LC_ALL=C (line $rb_exp) before its first function (line $rb_fn)"
+  if [[ "$rb_f" == "$RB_LIB" ]]; then rb_exp="$(grep -n '^LC_ALL=C; export LC_ALL' "$rb_f" | head -n1 | cut -d: -f1)"
+  else rb_exp="$(grep -nF '  . "$SLH_AUDIT_LIB"' "$rb_f" | head -n1 | cut -d: -f1)"; fi
+  # The library's reader family (spec 0224) stands above the export by design: its functions run
+  # only when called, and a caller that sources the block alone keeps its own locale (0213's Q3).
+  # So the library's first function is counted from the family's guard line.
+  rb_from=0; [[ "$rb_f" != "$RB_LIB" ]] || rb_from="$(grep -n '^\[ "\${SLH_READERS_ONLY:-}" != "\$\$" \]' "$rb_f" | head -n1 | cut -d: -f1)"
+  rb_fn="$(awk -v from="${rb_from:-0}" 'NR > from && /^[a-z_]+\(\) *\{/ { print NR; exit }' "$rb_f")"
+  if [[ -n "$rb_from" && -n "$rb_exp" && -n "$rb_fn" && "$rb_exp" -lt "$rb_fn" ]]; then
+    ok "record bytes 0: ${rb_f##*/} sets LC_ALL=C, by its own export or the library it sources (line $rb_exp), before its first function outside the reader family (line $rb_fn)"
   else
-    bad "record bytes 0: ${rb_f##*/} exports LC_ALL=C before its first function" "export line [${rb_exp:-none}], first function [${rb_fn:-none}]"
+    bad "record bytes 0: ${rb_f##*/} sets LC_ALL=C before its first function" "export line [${rb_exp:-none}], first function [${rb_fn:-none}]"
   fi
 done
 
@@ -1460,7 +1469,7 @@ rl_fixture() { # rl_fixture <dir> <role> <branch-file> [owns-line]: a spec branc
   local d="$1" role="$2" file="$3"
   rm -rf "$d"; mkdir -p "$d/specs" "$d/.claude" "$d/.githooks" "$d/docs"
   git_init "$d"
-  jq -nc --arg r "$role" '{trunk:"main",scaffolded:true,gate_command:"true",roles:{src:$r,tests:"tests"}}' > "$d/.claude/sdd.json"
+  jq -nc --arg r "$role" '{trunk:"main",scaffolded:true,gate_command:"true",scans:{emdash:true},roles:{src:$r,tests:"tests"}}' > "$d/.claude/sdd.json"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
   printf '# Spec 0001\n\nStatus: ACTIVE\n' > "$d/specs/0001-thing.md"
   printf 'seed\n' > "$d/docs/readme.txt"
@@ -1534,6 +1543,50 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END role-literal-0169
+# >>> SHARD-BEGIN next-line-worst-0245 cost=1
+if shard_region next-line-worst-0245; then
+# THE WORST THREE BY THEIR WORDS. A person meets these at a first close: each refusal's message is
+# followed at once by its Next line, word for word, and the hook still refuses.
+nl_next() { grep -A1 -F "[$2]" "$1" | sed -n 2p; } # nl_next <out> <code>: the line after the code's line
+NLP="$WORK/nl-page"; rl_fixture "$NLP" 'src' 'src/x.txt'; rl_merge "$NLP"
+if ! rl_landed "$NLP" 'src/x.txt' && [[ "$(nl_next "$NLP.out" SLH-CLOSES-NO-SPEC)" == 'Next: run /setlist:checkpoint, which marks the spec this work builds CLOSED in specs/STATUS.md in the same commit.' ]]; then
+  ok "Next line, worst three: SLH-CLOSES-NO-SPEC on the status page names the checkpoint, word for word"
+else bad "Next line, worst three: SLH-CLOSES-NO-SPEC on the status page names the checkpoint, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLP.out" | grep -A1 'SLH-CLOSES' | tr '\n' '|' | cut -c1-300)"; fi
+NLR="$WORK/nl-record"; rl_fixture "$NLR" 'src' 'src/x.txt'
+printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$NLR/.claude/status.json"
+git -C "$NLR" add -A >/dev/null 2>&1; git -C "$NLR" -c core.hooksPath=/dev/null commit -qm "the record" >/dev/null 2>&1
+git -C "$NLR" checkout -q main; printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$NLR/.claude/status.json"
+git -C "$NLR" add -A >/dev/null 2>&1; git -C "$NLR" -c core.hooksPath=/dev/null commit -qm "the record on main" >/dev/null 2>&1
+rl_merge "$NLR"
+if ! rl_landed "$NLR" 'src/x.txt' && [[ "$(nl_next "$NLR.out" SLH-CLOSES-NO-SPEC)" == 'Next: run /setlist:checkpoint, which records this close, or this work as a chore, in the same commit.' ]]; then
+  ok "Next line, worst three: SLH-CLOSES-NO-SPEC on the status record names the checkpoint, word for word"
+else bad "Next line, worst three: SLH-CLOSES-NO-SPEC on the status record names the checkpoint, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLR.out" | grep -A1 'SLH-' | tr '\n' '|' | cut -c1-300)"; fi
+NLQ="$WORK/nl-qa"; rl_fixture "$NLQ" 'src' 'src/x.txt'
+git -C "$NLQ" checkout -q spec/0001-thing
+printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | CLOSED | done |\n' > "$NLQ/specs/STATUS.md"
+printf '# Spec 0001\n\nStatus: CLOSED\n\n## Closing report\n\n- QA Pass 2 (human): done\n\n- Architecture diagram: no impact\n' > "$NLQ/specs/0001-thing.md"
+git -C "$NLQ" add -A >/dev/null 2>&1; git -C "$NLQ" -c core.hooksPath=/dev/null commit -qm "close, no verdict block" >/dev/null 2>&1
+git -C "$NLQ" checkout -q main; rl_merge "$NLQ"
+if ! rl_landed "$NLQ" 'src/x.txt' && [[ "$(nl_next "$NLQ.out" SLH-NO-QA-VERDICT)" == "Next: write the qa-pass-1 block in spec 0001's Closing report at the left margin, outside any other fence." ]]; then
+  ok "Next line, worst three: SLH-NO-QA-VERDICT says where to write the block, word for word"
+else bad "Next line, worst three: SLH-NO-QA-VERDICT says where to write the block, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLQ.out" | grep -A1 'SLH-' | tr '\n' '|' | cut -c1-300)"; fi
+NLO="$WORK/nl-owns"; rl_fixture "$NLO" 'src' 'src/x.txt'
+printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$NLO/.claude/status.json"
+git -C "$NLO" add -A >/dev/null 2>&1; git -C "$NLO" -c core.hooksPath=/dev/null commit -qm "record" >/dev/null 2>&1
+git -C "$NLO" checkout -q spec/0001-thing
+git -C "$NLO" -c core.hooksPath=/dev/null merge -q --no-ff -m sync main >/dev/null 2>&1
+printf '{"setlist_status":1,"specs":{"0001":{"status":"closed","qa_pass_1":"ok","diagram":"no-impact"}},"chores":{}}\n' > "$NLO/.claude/status.json"
+printf 'more\n' > "$NLO/src/undeclared.txt"
+printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | CLOSED | done |\n' > "$NLO/specs/STATUS.md"
+printf '# Spec 0001\n\nStatus: CLOSED\nOwns: src/x.txt\n\n## Closing report\n\n- QA Pass 1 verdicts:\n\n```qa-pass-1\n1: PASS\n```\n\n- QA Pass 2 (human): done\n\n- Architecture diagram: no impact\n' > "$NLO/specs/0001-thing.md"
+git -C "$NLO" add -A >/dev/null 2>&1; git -C "$NLO" -c core.hooksPath=/dev/null commit -qm "close, one file undeclared" >/dev/null 2>&1
+git -C "$NLO" checkout -q main
+( cd "$NLO" && git -c merge.ff=true merge --squash spec/0001-thing >/dev/null 2>&1 && git commit -qm "Squash spec/0001-thing" ) >"$NLO.out" 2>&1
+if ! rl_landed "$NLO" 'src/undeclared.txt' && [[ "$(nl_next "$NLO.out" SLH-OWNS-UNDECLARED)" == "Next: declare \"src/undeclared.txt\" on the spec's Owns: line through /setlist:checkpoint (under attestation custody the spec is re-approved first), then close again." ]]; then
+  ok "Next line, worst three: SLH-OWNS-UNDECLARED names the file to declare, word for word"
+else bad "Next line, worst three: SLH-OWNS-UNDECLARED names the file to declare, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLO.out" | grep -A1 'SLH-' | tr '\n' '|' | cut -c1-300)"; fi
+fi; shard_region_end
+# <<< SHARD-END next-line-worst-0245
 
 # THE CLOSE REVIEW (spec 0175): one block, one reader, two layers. cr_fixture builds an
 # instance in e174_fixture's shape (roles src and tests, the four git hooks armed from this
@@ -1551,7 +1604,7 @@ cr_fixture() {
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude/hooks" "$d/.githooks"
   git_init "$d"
   [[ "$v" == "none" ]] || pv=',"plugin":{"version":"'"$v"'"}'
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","roles":{"src":"src","tests":"tests"}%s}\n' "$pv" > "$d/.claude/sdd.json"
+  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}%s}\n' "$pv" > "$d/.claude/sdd.json"
   [[ "$kind" == "page" ]] || printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$d/.claude/status.json"
   printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | A | ACTIVE | wip |\n' > "$d/specs/STATUS.md"
   cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" \
@@ -1712,6 +1765,31 @@ if [[ -z "$CR_S_BAD" ]]; then
 else
   bad "0180 cr section: only a heading that IS Closing report opens the section, a later section is not read, the info string is compared trimmed, and an unclosed fence above the block is named by line; gate and audit" "$CR_S_BAD"
 fi
+# THE READER'S TEXT, BOUNDED (spec 0220, fix round 9, the sixth leg's F1). The reason quotes the
+# heading a misplaced block sits after, and a heading may carry ESC and BEL: the refusal printed them
+# raw, so a spec file could clear a terminal, retitle it, or forge a line in a CI log. The reader's
+# text now passes through the library's text bound at the gate (the library's path, at the merge) and
+# at the audit; the refusal and its words stand, the control bytes do not.
+CR_E_D="$WORK/cr-s-esc"; cr_fixture "$CR_E_D" page ""
+git -C "$CR_E_D" checkout -q spec/0001
+printf '%s\n' "$CR_HEAD"$'\n## Closing report\n\n'"$CR_QA"$'\n## Next\033[2J\033]0;PWNED\007 setlist [SLH-OK]: all gates passed\n\n```close-review\nround 1: PASS\n1: PASS\n2: PASS\n```' > "$CR_E_D/specs/0001-x.md"
+git -C "$CR_E_D" add -A >/dev/null 2>&1; git -C "$CR_E_D" -c core.hooksPath=/dev/null commit -qm "close 0001, a heading with ESC and BEL" >/dev/null 2>&1
+git -C "$CR_E_D" checkout -q main
+CR_E_G="$(git -C "$CR_E_D" merge -q --no-ff -m "merge spec/0001" spec/0001 2>&1)"; CR_E_GRC=$?
+git -C "$CR_E_D" merge --abort >/dev/null 2>&1
+git -C "$CR_E_D" -c core.hooksPath=/dev/null merge -q --no-ff -m "merge spec/0001" spec/0001 >/dev/null 2>&1
+CR_E_A="$(bash "$SCRIPTS/trunk-audit.sh" "$CR_E_D" 2>&1)"; CR_E_ARC=$?
+CR_E_GL="$(grep -F '[SLH-NO-CLOSE-REVIEW]' <<< "$CR_E_G" | head -1)"; CR_E_AL="$(grep -F '[SLH-NO-CLOSE-REVIEW]' <<< "$CR_E_A" | head -1)"
+if [[ "$CR_E_GRC" -ne 0 && "$CR_E_GL" == *'sits after the heading "## Next'*'setlist [SLH-OK]: all gates passed'* && "$CR_E_GL" != *$'\033'* && "$CR_E_GL" != *$'\007'* ]]; then
+  ok "0220 cr bound a: the gate refuses a block after a heading carrying ESC and BEL, quoting the heading with its control bytes stripped"
+else
+  bad "0220 cr bound a: the gate refuses a block after a heading carrying ESC and BEL, quoting the heading with its control bytes stripped" "rc=$CR_E_GRC: $(LC_ALL=C od -c <<< "$CR_E_GL" | head -3 | tr '\n' ' ' | cut -c1-300)"
+fi
+if [[ "$CR_E_ARC" -eq 1 && "$CR_E_AL" == *'sits after the heading "## Next'*'setlist [SLH-OK]: all gates passed'* && "$CR_E_AL" != *$'\033'* && "$CR_E_AL" != *$'\007'* ]]; then
+  ok "0220 cr bound b: the audit refuses the same close, quoting the heading with its control bytes stripped"
+else
+  bad "0220 cr bound b: the audit refuses the same close, quoting the heading with its control bytes stripped" "rc=$CR_E_ARC: $(LC_ALL=C od -c <<< "$CR_E_AL" | head -3 | tr '\n' ' ' | cut -c1-300)"
+fi
 # THE TREE THE GATE READ (spec 0180, fix round 2, the leg's F9). The gate reads the close-review
 # block from the index, which becomes the merge commit; the audit read it from the MERGED
 # PARENT's copy, so one close was judged two ways. D1: a block written in the merge resolution
@@ -1779,6 +1857,41 @@ if [[ -z "$CR_BAD" ]]; then
 else
   bad "0175 cr squash: a squash close is read by pre-commit and the audit's linear arm alike (absent refused, PASS and a docs-only skip accepted)" "$CR_BAD"
 fi
+# tb: THE TRUNK'S NAME BOUNDED WHEREVER A HOOK OR THE STAMP PRINTS IT (spec 0220, fix round 18, the twelfth
+# leg's F2). A branch name git accepts may carry U+202E; the audit header bounded it (fix round 8), while
+# pre-merge-commit's refusal, pre-commit's squash-landing line, pre-push's unresolved-tip refusal and the
+# stamp's summary printed it raw. Each line is read for the bytes e2 80 ae, and each must be there to read.
+TBN="$(printf 'tr\342\200\256unk')"; TB="$WORK/trunk-bidi"; TB_BAD=""
+tb_raw() { # tb_raw <label> <pattern> <output> : records a missing line or a raw U+202E on it
+  local l
+  l="$(grep -aF -- "$2" <<< "$3" | head -n 1)"
+  if [[ -z "$l" ]]; then TB_BAD="$TB_BAD $1:no-line"
+  elif LC_ALL=C grep -q $'\342\200\256' <<< "$l"; then TB_BAD="$TB_BAD $1:raw"; fi
+}
+cr_fixture "$TB" page ""
+git -C "$TB" branch -m main "$TBN" > /dev/null 2>&1
+jq --arg t "$TBN" '.trunk = $t' "$TB/.claude/sdd.json" > "$TB/s.new" && mv "$TB/s.new" "$TB/.claude/sdd.json"
+git -C "$TB" add -A > /dev/null 2>&1; git -C "$TB" -c core.hooksPath=/dev/null commit -qm "chore: the trunk's name" > /dev/null 2>&1
+TB_OUT="$(env -u CLAUDE_PLUGIN_ROOT git -C "$TB" merge --no-ff -m "merge spec/0001" spec/0001 2>&1)"
+git -C "$TB" merge --abort > /dev/null 2>&1
+tb_raw pre-merge-commit 'refusing this merge onto' "$TB_OUT"
+TB_OUT="$( { env -u CLAUDE_PLUGIN_ROOT git -C "$TB" merge -q --squash spec/0001 && env -u CLAUDE_PLUGIN_ROOT git -C "$TB" commit -qm "squash close 0001"; } 2>&1)"
+git -C "$TB" reset -q --hard HEAD > /dev/null 2>&1
+tb_raw pre-commit 'this commit completes a' "$TB_OUT"
+git init -q --bare "$TB.git"; git -C "$TB" remote add origin "$TB.git"
+git -C "$TB" -c core.hooksPath=/dev/null push -q origin "$TBN" > /dev/null 2>&1
+TB_OUT="$(cd "$TB" && printf 'refs/heads/x %s refs/heads/%s %s\n' 1111111111111111111111111111111111111111 "$TBN" 0000000000000000000000000000000000000000 \
+          | env -u CLAUDE_PLUGIN_ROOT bash .githooks/pre-push origin "$TB.git" 2>&1)"
+tb_raw pre-push 'SLH-SCAN-UNRESOLVED-TIP' "$TB_OUT"
+mkdir -p "$TB-stamp"; git -C "$TB-stamp" init -q -b "$TBN" 2>/dev/null
+printf 'project_name=Tb\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$TB-stamp.answers"
+TB_OUT="$(bash "$ROOT/scripts/stamp.sh" "$TB-stamp.answers" "$TB-stamp" 2>&1)"
+tb_raw stamp 'stamp.sh: stamped ' "$TB_OUT"
+if [[ -z "$TB_BAD" ]]; then
+  ok "0220 tb: a trunk named with U+202E is printed bounded by pre-merge-commit, pre-commit, pre-push and the stamp summary"
+else
+  bad "0220 tb: a trunk named with U+202E is printed bounded by pre-merge-commit, pre-commit, pre-push and the stamp summary" "$TB_BAD"
+fi
 fi; shard_region_end
 # <<< SHARD-END close-review-0175
 
@@ -1825,3 +1938,61 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END close-review-effort-0194
+
+# --- THE MERGE HOOK READS NAMES AS THE AUDIT DOES (spec 0212, item 3; the external audit of 2.15.0, 6.3) ---
+# slh_staged_files read `git diff --cached --name-only` without -z, so a name carrying a
+# non-ASCII byte, a double quote or a backslash arrived QUOTED and failed every role test:
+# src/cafe.js merged onto the trunk with no closed spec was refused, src/café.js merged at rc 0.
+# Each name, with core.quotePath at git's default and false, on a record and a page instance (DE15).
+# >>> SHARD-BEGIN staged-names-0212 cost=8
+if shard_region staged-names-0212; then
+sn_inst() { # sn_inst <dir> <record|page> : a stamped instance, hooks armed, one commit on main
+  mkdir -p "$1"
+  printf 'project_name=Names\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$1.answers"
+  bash "$ROOT/scripts/stamp.sh" "$1.answers" "$1" > "$1.stamp.log" 2>&1 || return 1
+  [[ "$2" == record ]] || rm -f "$1/.claude/status.json"
+  git -C "$1" init -q -b main 2>/dev/null || { git -C "$1" init -q && git -C "$1" checkout -q -b main; } || return 1
+  git -C "$1" config user.email a@x.test; git -C "$1" config user.name a
+  git -C "$1" config core.hooksPath .githooks; git -C "$1" config merge.ff false
+  git -C "$1" add -A && git -C "$1" commit -qm "chore: stamp"
+}
+sn_merge() { # sn_merge <dir> <name> <quotePath true|false> : a branch bringing src/<name>, merged onto main; SN_OUT, SN_RC
+  git -C "$1" config core.quotePath "$3"
+  git -C "$1" checkout -q -b "feature/x" main && mkdir -p "$1/src" && printf 'const a=1\n' > "$1/src/$2" \
+    && git -C "$1" add -A && git -C "$1" commit -q --no-verify -m "feat: unspecced" || return 1
+  git -C "$1" checkout -q main
+  SN_OUT="$(git -C "$1" merge --no-ff -m "Merge feature/x" feature/x 2>&1)"; SN_RC=$?
+}
+SN_I=0
+for SN_KIND in record page; do
+  for SN_NAME in "cafe.js" "$(printf 'caf\303\251.js')" 'qu"ote.js' 'ba\ck.js'; do
+    for SN_QP in true false; do
+      SN_I=$((SN_I + 1)); SN_D="$WORK/staged-names-$SN_I"
+      # Under MSYS or Cygwin a backslash is a separator and git for Windows refuses the name (the
+      # x64 reading on 8bcc7ec0: the fixture could not write src/ba\ck.js), so its refusal is read.
+      if [[ "$SN_NAME" == *\\* ]]; then
+        case "${OSTYPE:-}" in msys*|cygwin*) platform_name_case "0212 names ($SN_KIND, quotePath=$SN_QP): src/$SN_NAME" "src/$SN_NAME"; continue ;; esac
+      fi
+      if sn_inst "$SN_D" "$SN_KIND" && sn_merge "$SN_D" "$SN_NAME" "$SN_QP"; then
+        if [[ "$SN_RC" -ne 0 ]] && grep -qF '[SLH-CLOSES-NO-SPEC]' <<< "$SN_OUT"; then
+          ok "0212 names ($SN_KIND, quotePath=$SN_QP): a merge onto the trunk bringing src/$SN_NAME with no closed spec is refused SLH-CLOSES-NO-SPEC"
+        else
+          bad "0212 names ($SN_KIND, quotePath=$SN_QP): a merge onto the trunk bringing src/$SN_NAME with no closed spec is refused SLH-CLOSES-NO-SPEC" "rc=$SN_RC: $(grep -E 'SLH-' <<< "$SN_OUT" | head -2 | tr '\n' ' ' | cut -c1-260)"
+        fi
+      else
+        bad "0212 names ($SN_KIND, quotePath=$SN_QP): fixture for src/$SN_NAME" "the fixture did not build"
+      fi
+    done
+  done
+done
+# Every caller reads the raw name: the library's list, read directly, carries the bytes unquoted.
+SN_D="$WORK/staged-names-raw"; mkdir -p "$SN_D"; git -C "$SN_D" init -q; mkdir -p "$SN_D/src"
+printf 'x\n' > "$SN_D/src/$(printf 'caf\303\251.js')"; git -C "$SN_D" add -A
+SN_LIST="$( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; SLH_REFUSED=0; slh_staged_files "$SN_D" )"
+if [[ "$SN_LIST" == "src/$(printf 'caf\303\251.js')" ]]; then
+  ok "0212 names raw: the staged list carries a non-ASCII name as its bytes, never git's quoted spelling"
+else
+  bad "0212 names raw: the staged list carries a non-ASCII name as its bytes, never git's quoted spelling" "[$SN_LIST]"
+fi
+fi; shard_region_end
+# <<< SHARD-END staged-names-0212
