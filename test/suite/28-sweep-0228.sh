@@ -29,10 +29,16 @@ S28="$WORK/s28"; mkdir -p "$S28"
 # THE CORPUS, BOTH WAYS (spec 0228, M15 and m3). One data file, one loop: every "pass" line draws no
 # class, every "refuse" line draws exactly the class it names. The marker the file splits lines with
 # is removed here and asserted gone, so a line the loop reads is the line the file means.
-S28_P_BAD=""; S28_R_BAD=""; S28_NP=0; S28_NR=0
-while IFS=$'\t' read -r S28_K S28_A S28_B; do
-  case "$S28_K" in pass|refuse) ;; *) continue ;; esac
-  if [[ "$S28_K" == pass ]]; then S28_L="${S28_A//~~/}"; S28_NP=$((S28_NP + 1))
+S28_P_BAD=""; S28_R_BAD=""; S28_NP=0; S28_NR=0; S28_NC=0
+while IFS=$'\t' read -r S28_K S28_A S28_B S28_D; do
+  case "$S28_K" in pass|refuse|crlf) ;; *) continue ;; esac
+  # A "crlf" line is read with a carriage return before its end, as a CRLF file's added line arrives (spec 0248).
+  if [[ "$S28_K" == crlf ]]; then S28_NC=$((S28_NC + 1))
+    if [[ "$S28_A" == pass ]]; then S28_L="${S28_B//~~/}"; S28_C="$(s28_class "$S28_L"$'\r')"
+      [[ -z "$S28_C" && "$S28_L" != *~~* ]] || S28_P_BAD="$S28_P_BAD [crlf, $S28_C] $S28_B;"
+    else S28_L="${S28_D//~~/}"; S28_C="$(s28_class "$S28_L"$'\r')"
+      [[ "$S28_C" == "$S28_B" && "$S28_L" != *~~* ]] || S28_R_BAD="$S28_R_BAD [crlf, want $S28_B, got $S28_C] $S28_D;"; fi
+  elif [[ "$S28_K" == pass ]]; then S28_L="${S28_A//~~/}"; S28_NP=$((S28_NP + 1))
     S28_C="$(s28_class "$S28_L")"; [[ -z "$S28_C" && "$S28_L" != *~~* ]] || S28_P_BAD="$S28_P_BAD [$S28_C] $S28_L;"
   else S28_L="${S28_B//~~/}"; S28_NR=$((S28_NR + 1))
     S28_C="$(s28_class "$S28_L")"; [[ "$S28_C" == "$S28_A" && "$S28_L" != *~~* ]] || S28_R_BAD="$S28_R_BAD [want $S28_A, got $S28_C] $S28_B;"
@@ -44,6 +50,9 @@ else bad "0228 M15 corpus, pass half: every ordinary line draws no secret class"
 if [[ "$S28_NR" -ge 30 && -z "$S28_R_BAD" ]]; then
   ok "0228 M15 corpus, refuse half: $S28_NR key-shaped lines each draw the class they name"
 else bad "0228 M15 corpus, refuse half: every key-shaped line draws the class it names" "$S28_NR lines read; wrong:$S28_R_BAD"; fi
+if [[ "$S28_NC" -eq 5 ]]; then
+  ok "0248 the corpus's crlf kind: $S28_NC lines read with a carriage return before the line end (their verdicts are in the two halves above)"
+else bad "0248 the corpus's crlf kind: five lines read with a carriage return" "$S28_NC lines read"; fi
 # THE URL CLASS AGAINST v2.15.0 (spec 0237, fix round 6, leg 7 F3 and F4, the validator's C54 item 3, 6a): the
 # corpus's fixed "v215" list, read by v2.15.0's own URL pattern (quoted from its setlist-hook-lib.sh, the
 # SLH_SHAPED_VALUE_RE half after the "|") and by the export. v2.15.0 refuses every line; the export refuses every
@@ -239,14 +248,14 @@ fi
 # >>> SHARD-BEGIN audit-interface-0228 cost=1
 if shard_region audit-interface-0228; then
 # A4, S3.3 (spec 0228): the audit's interface is the one the library it read declares, never one the caller
-# exported. A library copy that declares none, read with SLH_LIB_INTERFACE=3 in the environment, is refused
+# exported. A library copy that declares none, read with SLH_LIB_INTERFACE=4 in the environment, is refused
 # SLH-AUDIT-LIBRARY at exit 2; the real library with the same variable exported is not.
 S28A="$WORK/s28a"; mkdir -p "$S28A/p"
 cp -R "$ROOT/scripts" "$ROOT/templates" "$S28A/p/"
 grep -v '^SLH_LIB_INTERFACE=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" > "$S28A/p/templates/git-hooks/setlist-hook-lib.sh"
 if s28_inst "$S28A/i"; then
-  S28A_RC=0; SLH_LIB_INTERFACE=3 bash "$S28A/p/scripts/trunk-audit.sh" "$S28A/i" > "$S28A/bad.out" 2>&1 || S28A_RC=$?
-  S28A_RC2=0; SLH_LIB_INTERFACE=3 bash "$ROOT/scripts/trunk-audit.sh" "$S28A/i" > "$S28A/ok.out" 2>&1 || S28A_RC2=$?
+  S28A_RC=0; SLH_LIB_INTERFACE=4 bash "$S28A/p/scripts/trunk-audit.sh" "$S28A/i" > "$S28A/bad.out" 2>&1 || S28A_RC=$?
+  S28A_RC2=0; SLH_LIB_INTERFACE=4 bash "$ROOT/scripts/trunk-audit.sh" "$S28A/i" > "$S28A/ok.out" 2>&1 || S28A_RC2=$?
   if [[ "$S28A_RC" -eq 2 ]] && grep -q 'SLH-AUDIT-LIBRARY' "$S28A/bad.out" && ! grep -q 'SLH-AUDIT-LIBRARY' "$S28A/ok.out"; then
     ok "0228 S3.3: an exported SLH_LIB_INTERFACE does not stand in for a library that declares none; the real library reads as before"
   else bad "0228 S3.3: an exported SLH_LIB_INTERFACE does not stand in for a library that declares none" "planted rc=$S28A_RC $(head -c 200 "$S28A/bad.out" | tr '\n' ' ') | control rc=$S28A_RC2 $(grep -c SLH-AUDIT-LIBRARY "$S28A/ok.out")"; fi

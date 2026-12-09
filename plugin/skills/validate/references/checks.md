@@ -120,7 +120,12 @@ Read on demand: the list in SKILL.md names each check and points here for its fu
     form no longer runs the stamped check (`.claude/hooks/forge-check.sh` absent
     from its command line), because then the required check named `setlist
     forge check` verifies nothing. Either file ABSENT is a finding recommending
-    `/setlist:upgrade`, which delivers it, except `.github/CODEOWNERS` where the
+    `/setlist:upgrade`, which delivers it, except `.github/CODEOWNERS` on an
+    instance whose `.claude/sdd.json` records `"profile": "solo"`: there its
+    absence is INFORMATION (the solo set leaves it out; `/setlist:upgrade grow`
+    delivers it), unless `.claude/stamp-record.json` names it, which means the
+    stamp wrote the full set and solo was recorded after it: say so, and keep it a
+    finding if others build here. Likewise except `.github/CODEOWNERS` where the
     project keeps its ownership file at the root or in `docs/`: that file is in
     force, nothing is delivered beside it, and the finding is each protected path
     it does not put under an owner, as the refresh's report names them. Replace
@@ -156,7 +161,7 @@ Read on demand: the list in SKILL.md names each check and points here for its fu
     "opusplan"`, say first, before anything runs, that this check spends two
     short headless sessions of the user's quota (about 0.21 USD for the
     pair), then run
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/model-probe.sh"` and quote its lines.
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/model-probe.sh" --plugin-dir "${CLAUDE_PLUGIN_ROOT}"` and quote its lines.
     It probes the plan phase and the execution phase of `opusplan` and prints
     the model each served, and a `served <phase> <id>` line per phase. Where
     `.claude/sdd.json` records `models` (the ids the bootstrap probe read),

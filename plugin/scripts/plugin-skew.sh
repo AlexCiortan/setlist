@@ -8,7 +8,7 @@
 # its plugin tree at session start, and the cache keeps every installed version
 # side by side as <cache>/<marketplace>/<plugin>/<version>/. After a marketplace
 # update, a session opened before it stays on the old tree and reports that
-# version honestly, having no way to know a newer one arrived. In the field that
+# version as it is, having no way to know a newer one arrived. In the field that
 # session read the OLD upgrade instructions and would have refreshed an instance
 # from the OLD hook bytes while reporting an upgrade. The document that would
 # have warned about the situation was itself the stale thing.
@@ -24,10 +24,23 @@
 #      checks. The refusal that protects the instance is the DIRECTION check in
 #      refresh-instance.sh, which does refuse when undeterminable.
 #
-# No check here can prove the marketplace holds nothing newer; the honest claim
+# No check here can prove the marketplace holds nothing newer; the true claim
 # is about the trees present locally, and the output says only that.
 
 set -u
+
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
+die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "plugin-skew.sh" "%t Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "plugin-skew.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
+  exit 2
+}
 
 VER_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/plugin-version.sh"
 
@@ -38,8 +51,7 @@ else
 fi
 
 if [[ ! -d "$TREE" ]]; then
-  printf 'plugin-skew.sh: not a directory: %s\n' "$TREE" >&2
-  exit 2
+  die "[ST-ARG-NOT-FOUND] not a directory: $TREE" "run the same command again with the plugin tree's directory, or with no argument for the tree it ships in."
 fi
 TREE="$(cd "$TREE" && pwd)"
 

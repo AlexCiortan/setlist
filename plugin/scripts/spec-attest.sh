@@ -34,20 +34,34 @@
 
 set -u
 
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
+die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "spec-attest.sh" "%t Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "spec-attest.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
+  exit 1
+}
+
 SPEC=""; SIGNING_FILE=""; APPROVER=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --key)      SIGNING_FILE="${2:-}"; shift 2 || exit 1 ;;
-    --approver) APPROVER="${2:-}"; shift 2 || exit 1 ;;
+    --key)      [ "$#" -ge 2 ] || die "[ST-USAGE] --key needs the path of the private signing key after it." "run /setlist:checkpoint again with only --key <path> and --approver <identity> beside the spec file."
+                SIGNING_FILE="$2"; shift 2 ;;
+    --approver) [ "$#" -ge 2 ] || die "[ST-USAGE] --approver needs an identity after it." "run /setlist:checkpoint again with only --key <path> and --approver <identity> beside the spec file."
+                APPROVER="$2"; shift 2 ;;
     -h|--help)  sed -n '2,32p' "$0"; exit 0 ;;
-    -*)         printf 'spec-attest.sh: unknown option %s\n' "$1" >&2; exit 1 ;;
+    -*)         die "[ST-USAGE] unknown option $1" "run /setlist:checkpoint again with only --key <path> and --approver <identity> beside the spec file." ;;
     *)          SPEC="$1"; shift ;;
   esac
 done
 
 if [ -z "$SPEC" ] || [ ! -f "$SPEC" ]; then
-  printf 'spec-attest.sh: no such spec file: %s\n' "${SPEC:-<none>}" >&2
-  exit 1
+  die "[ST-ARG-NOT-FOUND] no such spec file: ${SPEC:-<none>}" "run /setlist:checkpoint again with the path of the spec file, for example specs/0012-name.md."
 fi
 
 # EVERY VALUE THIS SCRIPT QUOTES GOES THROUGH THE PRINTER: the
@@ -74,20 +88,22 @@ BASE="${SPEC##*/}"
 NUM="${BASE%%-*}"
 case "$NUM" in
   [0-9][0-9][0-9][0-9]*) ;;
-  *) printf 'spec-attest.sh: %s does not begin with a spec number, so no attestation path can be derived\n' "$(sa_text "$BASE")" >&2; exit 1 ;;
+  *) die "[ST-USAGE] $BASE does not begin with a spec number, so no attestation path can be derived" "run /setlist:checkpoint again on the spec file whose name begins with its number, for example specs/0012-name.md." ;;
 esac
 
 # The custody declaration is READ rather than assumed, and a project that has
 # not declared one is told so instead of getting a document nothing will accept.
 CUSTODY=""
+# JQ IS PROBED BEFORE THE CUSTODY IS READ, so a missing jq is named as itself and never reads as an undeclared custody.
+if [ -f "$PROJ/.claude/sdd.json" ]; then
+  { command -v jq >/dev/null 2>&1 && [ "$(printf '{"probe":"x"}' | jq -r '.probe' 2>/dev/null)" = "x" ]; } \
+    || die "[ST-NO-JQ] jq is missing or does not run, so the attestation custody in .claude/sdd.json cannot be read." "install or reinstall jq (jq --version names the failure), then approve the spec again with /setlist:checkpoint."
+fi
 if [ -f "$PROJ/.claude/sdd.json" ] && command -v jq >/dev/null 2>&1; then
   CUSTODY="$(jq -r '.attestation.custody // ""' "$PROJ/.claude/sdd.json" 2>/dev/null || printf '')"
 fi
 if [ -z "$CUSTODY" ]; then
-  printf 'spec-attest.sh: .claude/sdd.json declares no attestation custody.\n' >&2
-  printf '  Refusing rather than writing a document nothing will accept. Declare it:\n' >&2
-  printf '    "attestation": {"required": true, "custody": "signer", "verify_with": ".claude/approvers.pub"}\n' >&2
-  exit 1
+  die "[ST-ATTEST-UNDECLARED] .claude/sdd.json declares no attestation custody. Refusing rather than writing a document nothing will accept." 'declare it in .claude/sdd.json as "attestation": {"required": true, "custody": "signer", "verify_with": ".claude/approvers.pub"}, then approve the spec again with /setlist:checkpoint.'
 fi
 # CUSTODY C HAS NO KEY BY DESIGN: under "forge" this writes the DOCUMENT and
 # signs nothing. The document is a claim the forge check verifies when the flip
@@ -101,11 +117,16 @@ HASH="$(bash "$ROOT/scripts/spec-hash.sh" "$SPEC")" || HASH=""
 if [ -z "$HASH" ]; then
   printf 'spec-attest.sh: could not compute the spec hash, so there is nothing to bind an approval to.\n' >&2
   printf '  A missing sha256 tool reports here rather than producing an attestation over an empty digest.\n' >&2
+  printf 'Next: do what the Next line of the message above names, then approve the spec again with /setlist:checkpoint.\n' >&2
   exit 3
 fi
 
 if [ "$FORGE_ARM" -eq 0 ] && ! command -v ssh-keygen >/dev/null 2>&1; then
-  printf 'spec-attest.sh: ssh-keygen is required to sign and is not installed.\n' >&2
+  if [ "$(type -t slh_say)" = function ]; then
+    slh_say 2 "spec-attest.sh" "[ST-TOOL-MISSING] ssh-keygen is required to sign and is not installed. Next: install OpenSSH 8.0 or later, which carries ssh-keygen -Y sign, then approve the spec again with /setlist:checkpoint."
+  else
+    printf '%s\n' "spec-attest.sh: [ST-TOOL-MISSING] ssh-keygen is required to sign and is not installed." "Next: install OpenSSH 8.0 or later, which carries ssh-keygen -Y sign, then approve the spec again with /setlist:checkpoint." >&2
+  fi
   exit 3
 fi
 
@@ -114,8 +135,7 @@ fi
 # are the same person and a mismatch is the commonest first-run failure.
 [ -n "$APPROVER" ] || APPROVER="$(git config --get user.email 2>/dev/null || printf '')"
 if [ -z "$APPROVER" ]; then
-  printf 'spec-attest.sh: no approver identity. Pass --approver, or set git user.email.\n' >&2
-  exit 1
+  die "[ST-NO-APPROVER] no approver identity." "set git user.email here (git config user.email <your address>), then approve the spec again with /setlist:checkpoint."
 fi
 
 PLUGIN_VERSION="$(jq -r '.version // ""' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null || printf '')"
@@ -170,11 +190,7 @@ else
 fi
 if ! ssh-keygen -Y sign "$@" -n setlist-attestation "$DOC" >/dev/null 2>&1; then
   rm -f "$DOC"
-  printf 'spec-attest.sh: ssh-keygen -Y sign failed, so no attestation was written.\n' >&2
-  printf '  Pass --key <path-to-private-key>, or load the key into your agent first.\n' >&2
-  printf '  Nothing partial is left behind: an unsigned document reads as an absent one\n' >&2
-  printf '  to the verifier, which would be a refusal nobody could explain.\n' >&2
-  exit 1
+  die "[ST-SIGN-FAILED] ssh-keygen -Y sign failed, so no attestation was written. Nothing partial is left behind: an unsigned document reads as an absent one to the verifier, which would be a refusal nobody could explain." "load your signing key into ssh-agent (ssh-add <path-to-private-key>), then approve the spec again with /setlist:checkpoint."
 fi
 mv "$DOC.sig" "$SIG"
 

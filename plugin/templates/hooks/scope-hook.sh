@@ -31,8 +31,8 @@ set -u
 # row H7 of the compatibility table), and an agent that receives it may still judge the
 # write harmless and proceed: a delivered warning is not an enforcement channel.
 # What refuses is the git hooks themselves, at commit, merge and push, which run
-# from the internal git state after argument parsing and ref resolution and have nothing left to spell
-# around.
+# from the internal git state after argument parsing and ref resolution and, for cooperating use, have
+# nothing left to spell around.
 #
 # THE PERMISSION PROMPT BELONGS TO THE USER. A PreToolUse hook that prints a
 # permission decision ANSWERS the permission prompt of the user, which would approve
@@ -120,6 +120,23 @@ slh_path_norm() { # slh_path_norm <path> -> SLH_PATH_NORMED
 # slh_path_abs <path>: rc 0 for an absolute path, a drive spelling counting only under MSYS
 # or Cygwin, where slh_path_norm writes one; elsewhere C:/x stays relative. LOCKSTEP too.
 slh_path_abs() { case "$1" in /*) return 0 ;; [A-Za-z]:/*) case "${OSTYPE:-}" in msys*|cygwin*) return 0 ;; esac ;; esac; return 1; }
+# THE TEXT BOUND, the hook library function of the same name byte for byte (the suite holds the two identical): a
+# value the repository chose is printed with its control bytes, escapes and directional controls gone. Reached only
+# on a path that prints, and a value of printable ASCII is used as it is, with no fork.
+slh_bound_text() { # slh_bound_text <value>: its control bytes, escapes, C1 controls, directional and line controls gone
+  local v="$1" w
+  v="${v//$'\n'/ }"; v="${v//$'\r'/ }"; v="${v//$'\t'/ }"
+  # THE CONTROL BYTES GO FIRST, THEN THE SEQUENCES TO A FIXED POINT. Deleting a control byte after the
+  # sequences were removed would rejoin one split by it, and removing one sequence could rejoin another
+  # around it, so U+202E or U+009B would reach the terminal raw. The
+  # byte patterns, under the C locale: the second control range (c2 80 to c2 9f), U+200E and U+200F, U+202A to U+202E,
+  # U+2028 and U+2029 (e2 80 ..), U+2066 to U+2069 (e2 81 a6 to a9) and U+061C (d8 9c). The loop ends: a
+  # pass that changes the value removes at least two bytes, and a pass that changes nothing stops it.
+  v="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177'; printf '|')"; v="${v%|}"
+  v="$(LC_ALL=C; while :; do w="$v"; v="${v//$'\302'[$'\200'-$'\237']/}"; v="${v//$'\342\200'[$'\216'$'\217'$'\250'$'\251'$'\252'-$'\256']/}"; v="${v//$'\342\201'[$'\246'-$'\251']/}"; v="${v//$'\330\234'/}"; [ "$v" = "$w" ] && break; done; printf '%s|' "$v")"
+  printf '%s' "${v%|}"
+}
+sh_text() { SH_TEXT="$1"; [[ "$1" != *[!\ -~]* ]] || SH_TEXT="$(slh_bound_text "$1")"; } # sh_text <value> -> SH_TEXT
 # THE INPUT IS READ BY THE SHELL, NOT BY cat, because a PATH without cat emptied the input and suppressed every deny at once.
 IFS= read -r -d '' INPUT || true
 # Normalize to an absolute path so the prefix strip below works whether file_path arrives absolute or relative (hooks run with cwd = project dir); the given and resolved forms are both kept, because they differ behind a symlink or a trailing slash.
@@ -264,7 +281,8 @@ TRUNK="$(canonical_branch "$TRUNK")"
 FILE_PATH="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')"
 slh_path_norm "$FILE_PATH"; FILE_PATH="$SLH_PATH_NORMED"
 if [[ -z "$FILE_PATH" ]]; then
-  deny SH-NO-PATH "scope hook [SH-NO-PATH]: this tool call carries neither file_path nor notebook_path, so the gate cannot tell whether the write lands on $TRUNK and will not guess. If the harness has changed its tool-input shape, update .claude/hooks/scope-hook.sh (and report it); removing this hook entry from .claude/settings.json is the deliberate way to work without the gate."
+  sh_text "$TRUNK"
+  deny SH-NO-PATH "scope hook [SH-NO-PATH]: this tool call carries neither file_path nor notebook_path, so the gate cannot tell whether the write lands on $SH_TEXT and will not guess. If the harness has changed its tool-input shape, update .claude/hooks/scope-hook.sh (and report it); removing this hook entry from .claude/settings.json is the deliberate way to work without the gate."
 fi
 # A RELATIVE PATH BELONGS TO THE SESSION, NOT THE ROOT. A path that is not
 # absolute is resolved against the payload
@@ -448,7 +466,8 @@ while IFS= read -r ROLE; do
      || [[ -n "$REL_PHYS" && ( "$REL_PHYS" == "$ROLE"/* || "$REL_PHYS" == "$ROLE" ) ]] \
      || { { [[ "$REL_L" == "$ROLE_L"/* || "$REL_L" == "$ROLE_L" ]] \
             || [[ -n "$REL_PHYS_L" && ( "$REL_PHYS_L" == "$ROLE_L"/* || "$REL_PHYS_L" == "$ROLE_L" ) ]]; } && sh_folds_case "$ROLE"; }; then
-    deny SH-TRUNK-WRITE "[SH-TRUNK-WRITE] feature code never lands directly on $TRUNK; open a spec or chore branch via /setlist:checkpoint."
+    sh_text "$TRUNK"
+    deny SH-TRUNK-WRITE "[SH-TRUNK-WRITE] feature code never lands directly on $SH_TEXT; open a spec or chore branch via /setlist:checkpoint."
   fi
 done <<< "$ROLE_PATHS"
 # A CHAIN LONGER THAN THE CAP IS REPORTED, NEVER SILENT: the

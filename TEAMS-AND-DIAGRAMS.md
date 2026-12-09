@@ -5,14 +5,15 @@ The [README](README.md) covers the loop one developer runs. This page covers wha
 ## The team
 
 - **The team round** in session zero and the retrofit asks who builds and how many at once, and how the trunk is protected. It asks who approves a spec, who may flip it ACTIVE and how long a claim may stand untouched, and writes the answers into a Team section of `product.md`.
-- **The Driver line** in a spec's header names who holds it. The checkpoint writes it at the ACTIVE flip from your declared identity or git's `user.email`, inside the hashed range, so anyone who reads the trunk sees who is building what. The driver key carries the same handle in the status record, which the board reads first.
-- **The forge check** runs as the status check `setlist forge check` on every pull request. It asks the merge the button would make what the git hooks ask, and names every pull-request edit to the enforcement paths. Require it on the trunk beside one approving review and code-owner review, which the check itself requires under `forge` custody. [Boundary](LIMITATIONS.md#forge-check-required).
+- **The Driver line** in a spec's header names who holds it. The checkpoint writes it at the ACTIVE flip from the handle you gave session zero, or the one you give when asked, never from git's identity, inside the hashed range, so anyone who reads the trunk sees who is building what. A flip with no one to ask, as in an unattended run, parks and names the one edit that ends it. The driver key carries the same handle in the status record, which the board reads first.
+- **The forge check** runs as the status check `setlist forge check` on every pull request. It asks the merge the button would make what the git hooks ask, and names every pull-request edit to the enforcement paths. Require it on the trunk beside one approving review and code-owner review, which the check itself requires under `forge` custody; the forge check alone, which stamps no ownership file, needs the review alone. [Boundary](LIMITATIONS.md#forge-check-required).
 
 ## Approval and custody
 
 - **Custody** decides what counts as a spec's approval: a signing key, or the forge's required review. A build whose approval is missing or has drifted is refused.
 - **`forge` custody** makes a spec's approval the ACTIVE flip landing on the protected trunk through the required review, with no signing key. [Boundary](LIMITATIONS.md#forge-check-required).
-- **Attestation off.** The checkpoint's hash refresh after the `Owns:` lines it appends prints what moved, the hash before and after, and any other edit it refuses.
+- **A pull request cannot switch its own approval rule off.** Where the base requires approval with a whole `attestation` block, the forge check judges a pull request that changes the block under the base's block, and the change applies from the next pull request.
+- **Attestation off.** The checkpoint declares a file and re-signs the spec in one call: it prints each file it declared and the hash before and after, and refuses any other edit to the signed range. The signed range ends at the first `## Closing report` heading outside a fenced block, so a quoted template above your `Owns:` lines stays inside it.
 - **The CODEOWNERS bridge** makes `.githooks/`, `.claude/`, `specs/attest/` and `.github/` reviewed changes, and judges every spec's `Owns:` lines against the repository's ownership file. [Boundary](LIMITATIONS.md#codeowners-bridge).
 
 ## Parallel work
@@ -24,6 +25,7 @@ The [README](README.md) covers the loop one developer runs. This page covers wha
 
 ## The gates and the session layer
 
+- **The forge check alone.** `/setlist:retrofit --forge-only` adds the forge check to a repository that wants nothing else: five files, no session layer, no git hook and no spec question. Each pull request gets the content scan, `gates.push`, the Mermaid parse and the forge reports, and no pull request can set it over a base whose `.claude/sdd.json` does not. `/setlist:retrofit` with the solo answer, on a branch of the trunk, grows it to the solo set in one step. [Boundary](LIMITATIONS.md#forge-check-required).
 - **Three gate tiers**, `gates.commit`, `gates.close` and `gates.push` in `.claude/sdd.json`, name what runs at each layer. [Boundary](LIMITATIONS.md#fast-forward).
 - **The lite spec tier** keeps the parts the gates read and refuses a lite spec past five files as `SLH-LITE-OVERSIZED`. [Boundary](LIMITATIONS.md#declarations-claim).
 - **The bypass deny**, the session layer's one refusal, stops a command that disarms the git hooks for its own run. It reads heredocs and backslash continuations as a person writes them. [Boundary](LIMITATIONS.md#hard-deny-expansion).

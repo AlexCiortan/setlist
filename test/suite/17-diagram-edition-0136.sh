@@ -1512,7 +1512,7 @@ chmod +x "$HG_BIN/git"
 HGD="$WORK/hg-r1"; hg_inst "$HGD" page; printf 'n\n' > "$HGD/NOTES.md"; git -C "$HGD" add NOTES.md
 hg_pc @none@ "$HGD"
 [[ "$HG_RC" -eq 0 ]] && ok "0195 R1 (control): a docs commit is allowed" || bad "0195 R1 (control): a docs commit is allowed" "exit $HG_RC: $(tail -2 <<< "$HG_OUT" | tr '\n' ' ')"
-hg_pc '*diff --cached --name-only*' "$HGD"
+hg_pc '*diff --cached --ignore-submodules=none --name-only*' "$HGD"
 hg_refused "0195 R1: the staged list's git killed refuses by name, never reads as a commit with nothing staged" rc
 
 # R2, the record's presence in the index (pre-commit): a failed listing was "no record", the page path.

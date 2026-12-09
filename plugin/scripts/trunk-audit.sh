@@ -54,7 +54,7 @@ set -u
 # another audit (its SLH_LIB_INTERFACE is not the one below), is refused by name at exit 2, as a
 # check that could not run: an audit that read the predicates of another release would attest to
 # rules nobody declared.
-SLH_AUDIT_WANTS_INTERFACE=3
+SLH_AUDIT_WANTS_INTERFACE=4
 SLH_AUDIT_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 SLH_AUDIT_READ=""
 SLH_AUDIT_LIB=""
@@ -62,9 +62,9 @@ case "$SLH_AUDIT_HERE" in
   */.claude/hooks) SLH_AUDIT_TRY="$(cd "$SLH_AUDIT_HERE/../.." 2>/dev/null && pwd)/.githooks/setlist-hook-lib.sh" ;;
   *) SLH_AUDIT_TRY="$(cd "$SLH_AUDIT_HERE/.." 2>/dev/null && pwd)/templates/git-hooks/setlist-hook-lib.sh" ;;
 esac
-SLH_AUDIT_READ="$SLH_AUDIT_TRY" # printed below with every byte outside printable ASCII as ?: no library, so no printer (spec 0225)
+SLH_AUDIT_READ="$SLH_AUDIT_TRY" # printed below with every byte outside printable ASCII as ?: no library, so no printer
 [[ -n "$SLH_AUDIT_HERE" && -f "$SLH_AUDIT_TRY" ]] && SLH_AUDIT_LIB="$SLH_AUDIT_TRY"
-unset SLH_LIB_INTERFACE # only the library read here may declare it, never the environment of the caller (spec 0228, S3.3)
+unset SLH_LIB_INTERFACE # only the library read here may declare it, never the environment of the caller
 if [[ -n "$SLH_AUDIT_LIB" ]]; then
   # shellcheck source=/dev/null
   . "$SLH_AUDIT_LIB"
@@ -130,7 +130,7 @@ while [[ $# -gt 0 ]]; do
     --record) AUDIT_RECORD=1; shift ;;
     --since|--until|--config-from|--remote-tip)
       if [[ $# -lt 2 ]]; then
-        slh_line "%n needs a <ref> value. A missing value used to loop forever rather than say so." "$1"; printf 'trunk-audit.sh: %s\n' "$SLH_LINE" >&2
+        slh_line_next "[SLH-AUDIT-USAGE] %n needs a <ref> value. A missing value used to loop forever rather than say so. Next: run the audit again with a ref after the option, for example --since HEAD~5." "$1"; printf 'trunk-audit.sh: %s\nNext: %s\n' "$SLH_LINE" "$SLH_NEXT" >&2
         exit 2
       fi
       case "$1" in --since) SINCE="$2"; SINCE_GIVEN=1 ;; --until) UNTIL="$2" ;; --remote-tip) REMOTE_TIP="$2" ;; *) CONFIG_FROM="$2" ;; esac
@@ -239,7 +239,7 @@ AC_GK=("" "" "" ""); AC_GV=("" "" "" ""); AC_GN=0
 audit_present() { # audit_present <rev> <path>: 0 present, 1 absent; a failed read refuses
   local __apf __apk="$1:$2" __api
   for ((__api = 0; __api < 16; __api++)); do [[ "${AC_PK[$__api]}" != "$__apk" ]] || return "${AC_PV[$__api]}"; done
-  audit_git_z "whether %n exists at %n" "$2" "$1" --literal-pathspecs ls-tree -z --name-only "$1" -- "$2" # a tree name read literally (spec 0220, fix round 6)
+  audit_git_z "whether %n exists at %n" "$2" "$1" --literal-pathspecs ls-tree -z --name-only "$1" -- "$2" # a tree name read literally
   AC_PK[$AC_PN]="$__apk"; AC_PV[$AC_PN]=1
   for __apf in ${AUDIT_Z[@]+"${AUDIT_Z[@]}"}; do [[ "$__apf" == "$2" ]] && { AC_PV[$AC_PN]=0; break; }; done
   __api=$AC_PN; AC_PN=$(( (AC_PN + 1) % 16 ))
@@ -265,13 +265,13 @@ audit_page() { # audit_page <var> <rev>: the commit specs/STATUS.md through the 
   local __agv="$1" __agi __agt
   for ((__agi = 0; __agi < 4; __agi++)); do [[ "${AC_GK[$__agi]}" != "$2" ]] || { printf -v "$__agv" '%s' "${AC_GV[$__agi]}"; return 0; }; done
   audit_file __agt "$2" specs/STATUS.md
-  AC_GK[$AC_GN]="$2"; AC_GV[$AC_GN]="$(awk "$SLH_LIVE_TEXT_AWK" <<< "$__agt")"
+  AC_GK[$AC_GN]="$2"; AC_GV[$AC_GN]="$(awk "$SLH_LIVE_TEXT_AWK" <<< "$__agt")" || tool_died awk "echo x | awk 1 (a working awk prints x)"
   printf -v "$__agv" '%s' "${AC_GV[$AC_GN]}"; AC_GN=$(( (AC_GN + 1) % 4 ))
 }
 
-[[ -d "$INSTANCE" ]] || die "not a directory: %t" "$INSTANCE"
+[[ -d "$INSTANCE" ]] || die "[SLH-AUDIT-USAGE] not a directory: %t. Next: run the audit again with the instance's directory as its argument." "$INSTANCE"
 # the jq line ending is the one the library sets, set when it was sourced above.
-command -v jq >/dev/null 2>&1 || die "jq is required to read .claude/sdd.json"
+command -v jq >/dev/null 2>&1 || die "[SLH-NO-JQ] jq is required to read .claude/sdd.json. Next: install jq, then run the push or the audit again."
 # jq is RUN and its OUTPUT compared before it reads anything (the
 # same probe the hook library runs in slh_require_toolchain): a jq that exits 0
 # printing nothing would pass `jq -e .` below and the trunk would read as empty,
@@ -336,17 +336,17 @@ if [[ -n "$CONFIG_FROM" ]]; then
   # The configuration of the commit being pushed, materialised once; a copy that
   # cannot be made refuses (exit 2), never audits under no configuration.
   CFG_TMPD="$(mktemp -d 2>/dev/null)" || CFG_TMPD=""
-  [[ -n "$CFG_TMPD" ]] || die "--config-from %n: no private workspace for the pushed commit's .claude/sdd.json; check TMPDIR" "$CONFIG_FROM"
+  [[ -n "$CFG_TMPD" ]] || die "[SLH-NO-WORKSPACE] --config-from %n: no private workspace for the pushed commit's .claude/sdd.json. Next: point TMPDIR at a writable directory, then push again." "$CONFIG_FROM"
   trap 'rm -rf "$CFG_TMPD"' EXIT
   git -C "$INSTANCE" show "$CONFIG_FROM:.claude/sdd.json" > "$CFG_TMPD/sdd.json" 2>/dev/null \
-    || die "--config-from %n: that commit carries no readable .claude/sdd.json" "$CONFIG_FROM"
+    || die "[SLH-PUSHED-CONFIG-UNREAD] --config-from %n: that commit carries no readable .claude/sdd.json. Next: run git show %n:.claude/sdd.json here to see the error; git fsck names a damaged object." "$CONFIG_FROM" "$CONFIG_FROM"
   SDD="$CFG_TMPD/sdd.json"
 fi
 # What a message calls the file: its path, or, when read from a pushed commit, the copy in that commit.
 # Formatted at the refusal that prints it, so a push that refuses nothing forks nothing for it.
 cfg_shown() { if [[ -n "${CFG_TMPD:-}" ]]; then printf '.claude/sdd.json at %s' "$(slh_bound name "$CONFIG_FROM")"; else printf '%s' "$SDD"; fi; }
-[[ -f "$SDD" ]] || die "no .claude/sdd.json at %t; this is not a framework instance" "$INSTANCE"
-jq -e . "$SDD" >/dev/null 2>&1 || die "%t does not parse" "$SDD"
+[[ -f "$SDD" ]] || die "[SLH-NOT-AN-INSTANCE] no .claude/sdd.json at %t; this is not a framework instance. Next: run the audit again with the directory that carries .claude/sdd.json." "$INSTANCE"
+jq -e . "$SDD" >/dev/null 2>&1 || die "[SLH-UNREADABLE-CONFIG] the .claude/sdd.json this audit reads does not parse. Next: run jq . on that file to find the syntax error, and jq --version only if that is clean."
 
 TRUNK="$(jq -r '.trunk // "main"' "$SDD")"
 # ONE EXPRESSION, THREE READERS.
@@ -371,7 +371,7 @@ TRUNK="$(jq -r '.trunk // "main"' "$SDD")"
 mapfile_roles() { jq -r 'if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string")' "$SDD"; }
 # THE SHAPE, in lockstep with the other two readers (1.1.0 final leg, F13).
 if [[ "$(jq -r 'if (.roles == null) then "absent" elif ((.roles | type) == "object") then "ok" else "bad" end' "$SDD" 2>/dev/null)" == "bad" ]]; then
-  die ".claude/sdd.json has a \"roles\" value that is not an object, so the role paths this audit reads cannot be established and it would report a trunk carrying unreviewed feature code as clean. Set \"roles\" to an object, or remove the key to accept the defaults."
+  die "[SLH-ROLES-SHAPE] .claude/sdd.json has a \"roles\" value that is not an object, so the role paths this audit reads cannot be established and it would report a trunk carrying unreviewed feature code as clean. Next: set \"roles\" in .claude/sdd.json to an object such as {\"src\": \"src\", \"tests\": \"tests\"}."
 fi
 # A SHALLOW CLONE CANNOT BE AUDITED. `git clone --depth 1` keeps the
 # tip and grafts away the history this walk reads, so the audit would find no
@@ -388,7 +388,17 @@ if [[ "$AUDIT_SHALLOW" == "true" ]]; then
 fi
 
 ROLES="$(mapfile_roles)"
-[[ -n "$ROLES" ]] || die "no role paths recorded in %t" "$SDD"
+# A ROLE THAT NAMES NO DIRECTORY (empty, ., ./, /, //), by the question the hook library asks: every value is
+# read, an empty one too (the x keeps the newlines a command substitution drops), before the list is used.
+_roles_all="$(mapfile_roles; printf x)"; _roles_all="${_roles_all%x}"
+while [[ -n "$_roles_all" ]]; do
+  _role="${_roles_all%%$'\n'*}"
+  case "$_roles_all" in *$'\n'*) _roles_all="${_roles_all#*$'\n'}" ;; *) _roles_all="" ;; esac
+  slh_role_norm_v "$_role"
+  [[ -n "$SLH_ROLE_NORMED" ]] || die "[SLH-ROLES-SHAPE] %t declares the role path %n in \"roles\", which names no directory: with its leading ./ and its slashes read away nothing is left, so it would mean the whole tree or nothing, and this audit would report the trunk clean whatever it carries. \
+Next: in %t, replace %n in \"roles\" with the directory your code lives in, or remove that entry." "$(cfg_shown)" "$_role" "$(cfg_shown)" "$_role"
+done
+[[ -n "$ROLES" ]] || die "[SLH-ROLES-SHAPE] no role paths recorded in %t. Next: set each value of \"roles\" in %t to a directory path string, for example \"src\"." "$SDD" "$SDD"
 
 # A GLOB IN A ROLE VALUE IS REFUSED HERE TOO, by the same question the
 # hook library asks: this reader matches `packages/*` literally while the close
@@ -441,12 +451,12 @@ EOF
 # enumeration is always one spelling short of the next one.
 case "$TRUNK" in
   HEAD|@|*@\{*\}*)
-    die "the recorded trunk %n names a POSITION rather than a branch, so which ref this audit reads would depend on where HEAD happens to point rather than on what this project protects. Record the plain branch NAME (for example \"main\") in .claude/sdd.json." "$TRUNK"
+    die "[SLH-TRUNK-NOT-A-BRANCH] the recorded trunk %n names a POSITION rather than a branch, so which ref this audit reads would depend on where HEAD happens to point rather than on what this project protects. Next: set \"trunk\" in .claude/sdd.json to the plain local branch name, for example \"main\"." "$TRUNK"
     ;;
 esac
 
 git -C "$INSTANCE" rev-parse --verify --quiet "$TRUNK" >/dev/null 2>&1 \
-  || die "the recorded trunk %n does not resolve in this repository" "$TRUNK"
+  || die "[SLH-TRUNK-NOT-A-BRANCH] the recorded trunk %n does not resolve in this repository. Next: set \"trunk\" in .claude/sdd.json to the plain local branch name, for example \"main\"." "$TRUNK"
 
 # THE TRUNK VALUE MUST NAME A LOCAL BRANCH, and "it resolves" is not that check.
 # A remote-tracking spelling resolves perfectly well, so the rev-parse
@@ -474,7 +484,7 @@ if ! git -C "$INSTANCE" show-ref --verify --quiet "refs/heads/$TRUNK" 2>/dev/nul
       ;;
   esac
   git -C "$INSTANCE" show-ref --verify --quiet "refs/heads/$TRUNK" 2>/dev/null \
-    || die "the recorded trunk %n is not a local branch in this repository, so this audit would read a ref that is not the trunk being pushed and could report it clean. Record the plain branch NAME (for example \"main\"), not a ref path such as refs/remotes/origin/main." "$TRUNK"
+    || die "[SLH-TRUNK-NOT-A-BRANCH] the recorded trunk %n is not a local branch in this repository, so this audit would read a ref that is not the trunk being pushed and could report it clean. Next: set \"trunk\" in .claude/sdd.json to the plain local branch name, for example \"main\"." "$TRUNK"
 fi
 
 # The tip to audit. --until names it explicitly; otherwise it is the trunk.
@@ -484,7 +494,7 @@ fi
 AUDIT_TIP="$TRUNK"
 if [[ -n "$UNTIL" ]]; then
   git -C "$INSTANCE" rev-parse --verify --quiet "${UNTIL}^{commit}" >/dev/null 2>&1 \
-    || die "the --until value '%t' does not resolve to a commit in this repository, so there is nothing to audit and a clean report would be a false attestation." "$UNTIL"
+    || die "[SLH-AUDIT-USAGE] the --until value '%t' does not resolve to a commit in this repository, so there is nothing to audit and a clean report would be a false attestation. Next: run the audit again with an --until that names a commit this clone holds." "$UNTIL"
   AUDIT_TIP="$UNTIL"
 fi
 # The revision git walks: the trunk as a BRANCH, spelled
@@ -518,7 +528,7 @@ AUDIT_REV="$AUDIT_TIP"
 # sdd.json in its own checkout.
 #
 # A key that cannot be USED is a refusal, never a fallback to the default: the
-# instance declared a frame and an audit that quietly walked a different one
+# instance declared a frame and an audit that silently walked a different one
 # would attest to something nobody asked for. Same reason the --until and
 # --since resolutions refuse rather than default.
 # THE BASELINE FRAME is slh_baseline_frame in the hook library, the one reader the
@@ -573,7 +583,7 @@ if [[ "$SINCE_GIVEN" -eq 0 ]]; then
     "refuse SLH-BASELINE-AT-TIP "*)
       # Framed at the tip: the floor walks from the merge-base; without one there is
       # nothing to walk from and a clean report would attest to the commits the frame skipped.
-      _tip=""; audit_git _tip "the pushed trunk tip %n" "$AUDIT_TIP" rev-parse --verify --quiet "${AUDIT_REV}^{commit}" # its status read (spec 0237, fix round 3): an empty tip read as a floor below it
+      _tip=""; audit_git _tip "the pushed trunk tip %n" "$AUDIT_TIP" rev-parse --verify --quiet "${AUDIT_REV}^{commit}" # its status read: an empty tip read as a floor below it
       if [[ -n "$FLOOR_MB" && "$FLOOR_MB" != "$_tip" ]]; then
         BASELINE_FRAME="$_tip"; DECLARED_BASELINE="$BL_SHOWN"; SINCE="$FLOOR_MB"; BASELINE_FLOOR="$FLOOR_MB"; F_ROW=F5
       else
@@ -619,7 +629,7 @@ if [[ -z "$SINCE" ]]; then
   _since_adds=""
   audit_git _since_adds "the history for the commit that introduced .claude/sdd.json" log --no-show-signature --no-color --root --format=%H --diff-filter=A ${CONFIG_FROM:+"$CONFIG_FROM"} -- .claude/sdd.json
   SINCE="$(tail -n1 <<< "$_since_adds")"
-  [[ -n "$SINCE" ]] || die "cannot find the commit that introduced .claude/sdd.json; give --since <ref>"
+  [[ -n "$SINCE" ]] || die "[SLH-BASELINE-UNRESOLVED] cannot find the commit that introduced .claude/sdd.json. Next: record as audit.baseline in .claude/sdd.json the full id of the commit this project adopted Setlist at."
 fi
 
 # The baseline must RESOLVE. Since an empty range now reports clean, a --since
@@ -627,7 +637,7 @@ fi
 # turning a typo into an attestation. Checked explicitly rather than inferred
 # from the walk being empty, because those are different facts.
 git -C "$INSTANCE" rev-parse --verify --quiet "${SINCE}^{commit}" >/dev/null 2>&1 \
-  || die "the baseline '%t' does not resolve to a commit in this repository, so the audit cannot establish what to walk. Pass a --since that names a commit on the trunk." "$SINCE"
+  || die "[SLH-BASELINE-UNRESOLVED] the baseline '%t' does not resolve to a commit in this repository, so the audit cannot establish what to walk. Next: run the audit again with a --since that names a commit on the trunk." "$SINCE"
 
 # THE HEADER VALUES AS DECLARED, BOUNDED ONLY WHEN THEY NEED TO BE (the trunk, the instance
 # path and each role by the %p kind): a value, or each
@@ -688,7 +698,7 @@ row_is_closed() { # row_is_closed <status-md-text> <spec-num>
   # appears in the number or status cell, so a space keeps the field count right.
   printf '%s\n' "$1" | sed 's/\\|/ /g' | SLH_NUM="$2" awk -F'|' '
     function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
-    # AS TEXT (spec 0237, fix round 2): a field and an ENVIRON value are both strnum, so an unpadded cell 3,
+    # AS TEXT: a field and an ENVIRON value are both strnum, so an unpadded cell 3,
     # 03 or 3.0 equalled 0003 as a number on every awk; the concatenation with "" makes each a string.
     NF >= 5 && (trim($2) "") == (ENVIRON["SLH_NUM"] "") && trim($4) == "CLOSED" { found = 1 }
     END { exit found ? 0 : 1 }
@@ -764,27 +774,16 @@ ROLESEOF
 # commit, so the per-file test starts no process.
 ROLE_N_F=(); ROLE_N_R=(); ROLE_N_L=()
 while IFS='	' read -r _nrf _nr; do
-  [[ -n "$_nr" && "$_nr" != "." ]] || continue
-  while [[ "$_nr" == ./* ]]; do _nr="${_nr#./}"; done
-  _nr="$(printf '%s' "$_nr" | tr -s '/')" || tool_died tr "echo x | tr x y (a working tr prints y)"
-  _nr="${_nr#/}"; _nr="${_nr%/}"
-  [[ -n "$_nr" && "$_nr" != "." ]] || continue
-  _nrl=""; [[ "$_nrf" != "1" ]] || _nrl="$(printf '%s' "$_nr" | tr '[:upper:]' '[:lower:]')" || tool_died tr "echo x | tr x y (a working tr prints y)"
+  [[ -n "$_nr" ]] || continue
+  slh_role_norm_v "$_nr"; _nr="$SLH_ROLE_NORMED"
+  [[ -n "$_nr" ]] || continue
+  _nrl=""; if [[ "$_nrf" == "1" ]]; then slh_fold "$_nr"; _nrl="$SLH_FOLD"; fi
   ROLE_N_F+=("$_nrf"); ROLE_N_R+=("$_nr"); ROLE_N_L+=("$_nrl")
 done <<FOLDSEOF
 $ROLE_FOLDS
 FOLDSEOF
-# The ASCII fold the C locale gives tr, A to Z and nothing else, with the trailing newlines a command
-# substitution drops dropped too, so a name folds to the bytes the tr pipeline gave it.
-audit_fold() { # audit_fold <text> -> AUDIT_FOLD
-  local v="$1"
-  v="${v//A/a}"; v="${v//B/b}"; v="${v//C/c}"; v="${v//D/d}"; v="${v//E/e}"; v="${v//F/f}"; v="${v//G/g}"
-  v="${v//H/h}"; v="${v//I/i}"; v="${v//J/j}"; v="${v//K/k}"; v="${v//L/l}"; v="${v//M/m}"; v="${v//N/n}"
-  v="${v//O/o}"; v="${v//P/p}"; v="${v//Q/q}"; v="${v//R/r}"; v="${v//S/s}"; v="${v//T/t}"; v="${v//U/u}"
-  v="${v//V/v}"; v="${v//W/w}"; v="${v//X/x}"; v="${v//Y/y}"; v="${v//Z/z}"
-  while [[ "$v" == *$'\n' ]]; do v="${v%$'\n'}"; done
-  AUDIT_FOLD="$v"
-}
+# The fold is the one copy in the library (slh_fold); this name stays for the callers below.
+audit_fold() { slh_fold "$1"; AUDIT_FOLD="$SLH_FOLD"; } # audit_fold <text> -> AUDIT_FOLD
 touches_role_file() { # touches_role_file <path> -> 0 if the path is under a role
   local f="$1" fl="" r i n=${#ROLE_N_R[@]}
   for ((i = 0; i < n; i++)); do
@@ -822,7 +821,7 @@ touches_role() { # touches_role <from> <to>
   # Read whole and for its status: a diff git could not produce would
   # read as "no role path touched", and the commit would be counted clean.
   local f
-  audit_git_z "the files changed between %n and %n" "$1" "$2" diff --no-renames -z --name-only "$1" "$2"
+  audit_git_z "the files changed between %n and %n" "$1" "$2" diff --ignore-submodules=none --no-renames -z --name-only "$1" "$2"
   for f in ${AUDIT_Z[@]+"${AUDIT_Z[@]}"}; do
     [[ -n "$f" ]] || continue
     touches_role_file "$f" && return 0
@@ -969,8 +968,7 @@ CHORES=0
 # document as empty, which would make every diagram claim below pass in silence.
 # The guard costs one test and removes the whole class.
 if [[ -z "$SLH_TEMPLATE_FENCE_AWK" ]]; then
-  printf 'trunk-audit: the template-fence reader is empty, so no Closing report can be read and no diagram claim can be checked. Refusing rather than reporting clean.\nNext: run /setlist:upgrade in this worktree to reinstall the trunk audit, then run it again.\n' >&2
-  exit 2
+  die "[SLH-AUDIT-LIBRARY] the template-fence reader is empty, so no Closing report can be read and no diagram claim can be checked. Refusing rather than reporting clean. Next: run /setlist:upgrade in this worktree to reinstall the trunk audit, then run it again."
 fi
 
 
@@ -1007,7 +1005,7 @@ audit_diagram_tokens() { # audit_diagram_tokens <base> <commit> <spec-text> -> A
   # NUL-delimited and handed on one per line, as the commit hook slh_staged_files reads them
   #: without -z a non-ASCII diagram name arrived
   # quoted, missed under "no impact" and unmatchable under "updated (...)".
-  audit_git_z "the files changed between %n and %n" "$base" "$rev" diff --no-renames -z --name-only "$base" "$rev"
+  audit_git_z "the files changed between %n and %n" "$base" "$rev" diff --ignore-submodules=none --no-renames -z --name-only "$base" "$rev"
   # One name a line for the line readers below, so a newline or carriage return inside a name is a ? here:
   # the name stays whole in the diagram-undeclared token.
   changed=""; [[ "${#AUDIT_Z[@]}" -eq 0 ]] || changed="$(printf '%s\n' "${AUDIT_Z[@]//[$'\n\r']/?}")"
@@ -1038,7 +1036,7 @@ audit_diagram_nodes() { # audit_diagram_nodes <base> <commit> <closing-nums> -> 
   AUDIT_DNODE=""
   audit_diagram_armed "$base" || return 0
   audit_git_z "the diagram files at %n" "$rev" ls-tree -r -z --name-only "$rev" -- docs/diagrams/ steering/structure.md
-  files=(${AUDIT_Z[@]+"${AUDIT_Z[@]}"}) # raw names, one element each (spec 0220, fix round 5; spec 0224: never re-split on a newline)
+  files=(${AUDIT_Z[@]+"${AUDIT_Z[@]}"}) # raw names, one element each (never re-split on a newline)
   for f in ${files[@]+"${files[@]}"}; do
     case "$f" in docs/diagrams/generated/*) continue ;; *.md) ;; *) continue ;; esac
     audit_git blob "%n at %n" "$f" "$rev" show "$rev:$f"
@@ -1110,7 +1108,7 @@ Next: rewrite that line of %t in the core grammar above." \
     return 1
   fi
   audit_git ident "the closing commit's author" log --no-show-signature --no-color -1 --format=%ae "$c"
-  lc_ident="$(printf '%s' "$ident" | tr '[:upper:]' '[:lower:]')"
+  audit_fold "$ident"; lc_ident="$AUDIT_FOLD"
   while IFS= read -r f; do
     [[ -n "$f" && "$f" != !* ]] || continue
     owners="$(printf '%s\n' "$text" | SLH_CO_FILE="$f" awk -v mode=owners "$SLH_CODEOWNERS_AWK")"
@@ -1119,7 +1117,7 @@ Next: rewrite that line of %t in the core grammar above." \
     for o in $owners; do
       case "$o" in
         @*) unresolved="$unresolved $o" ;;
-        *)  lc_o="$(printf '%s' "$o" | tr '[:upper:]' '[:lower:]')"; [[ "$lc_o" == "$lc_ident" ]] && matched=1 ;;
+        *)  audit_fold "$o"; lc_o="$AUDIT_FOLD"; [[ "$lc_o" == "$lc_ident" ]] && matched=1 ;;
       esac
       [[ "$matched" == "1" ]] && break
     done
@@ -1151,7 +1149,7 @@ rule_in_force() { # rule_in_force <commit> <major.minor> -> 0 when the sdd.json 
   local v
   [[ "$RIF_ASKED" != "$1 $2" ]] || return "$RIF_RC"
   RIF_ASKED="$1 $2"; RIF_RC=1
-  audit_stamp v "$1"   # a stamp git could not read refuses by name (spec 0184); a stamp that is absent or does not read is the pre-rule exemption this function exists to state
+  audit_stamp v "$1"   # a stamp git could not read refuses by name; a stamp that is absent or does not read is the pre-rule exemption this function exists to state
   local rc=0
   slh_version_at_least "$v" "$2" || rc=$?
   [[ "$rc" -le 1 ]] || version_compare_failed "$rc" "$1" "whether a dated rule is in force"
@@ -1276,7 +1274,7 @@ audit_owns_overlap() { # audit_owns_overlap <merge> <p1> <base> <spec-num> <decl
   # NUL-delimited: a commit is an empty record followed by its id, which
   # no file name can be, and git puts one newline before the first name of each commit. Read with
   # --name-only and no -z, a file named "@zzz" was taken for a commit id.
-  audit_git_z "the trunk's first-parent commits after %n up to %n" "$base" "$p1" -c log.diffMerges=first-parent log --no-show-signature --no-color --first-parent -m --name-only -z --no-renames --format='%x00%H' "$p1" "^$base"
+  audit_git_z "the trunk's first-parent commits after %n up to %n" "$base" "$p1" -c log.diffMerges=first-parent log --ignore-submodules=none --no-show-signature --no-color --first-parent -m --name-only -z --no-renames --format='%x00%H' "$p1" "^$base"
   ov_window="$(ov_window_commits)"
   while IFS= read -r e; do
     [[ -n "$e" ]] || continue
@@ -1297,8 +1295,8 @@ audit_owns_overlap() { # audit_owns_overlap <merge> <p1> <base> <spec-num> <decl
         # Each copy read through the live-text rule, as every page read here is: a row quoted
         # in a fence or a comment is not a close.
         closed1=""; closed0=""; pg1=""; pg0=""
-        audit_file pg1 "$e" specs/STATUS.md; pg1="$(awk "$SLH_LIVE_TEXT_AWK" <<< "$pg1")"   # an absent page at E closes nothing here
-        audit_file pg0 "$e1" specs/STATUS.md; pg0="$(awk "$SLH_LIVE_TEXT_AWK" <<< "$pg0")" # an absent page before E reads as nothing closed
+        audit_file pg1 "$e" specs/STATUS.md; pg1="$(awk "$SLH_LIVE_TEXT_AWK" <<< "$pg1")" || tool_died awk "echo x | awk 1 (a working awk prints x)" # an absent page at E closes nothing here
+        audit_file pg0 "$e1" specs/STATUS.md; pg0="$(awk "$SLH_LIVE_TEXT_AWK" <<< "$pg0")" || tool_died awk "echo x | awk 1 (a working awk prints x)" # an absent page before E reads as nothing closed
         audit_git ov_d "the page's change at %n" "$e" diff --no-color --no-ext-diff --no-textconv --text "$e1" "$e" -- specs/STATUS.md
         while IFS= read -r n; do
           [[ -n "$n" ]] || continue
@@ -1311,7 +1309,7 @@ audit_owns_overlap() { # audit_owns_overlap <merge> <p1> <base> <spec-num> <decl
         [[ -n "$n" ]] || continue
         grep -qxF -- "$n" <<< "$closed0" && continue
         audit_git_z "the spec files at %n" "$e" ls-tree -z --name-only "$e" specs/
-        audit_spec_hits "$n"; sf="$SPEC_HIT1" # raw names (spec 0220, fix round 5; spec 0224); a closed spec whose file is gone declares nothing to compare
+        audit_spec_hits "$n"; sf="$SPEC_HIT1" # raw names; a closed spec whose file is gone declares nothing to compare
         [[ -n "$sf" ]] || continue
         audit_file ov_s "$e" "$sf"
         while IFS= read -r f; do
@@ -1405,12 +1403,12 @@ audit_merge_tree() { # audit_merge_tree <merge> <p1> <p2> <short>: prints report
     audit_said 'report    %s  [SLH-MERGE-EDIT-OUTSIDE-CONFLICT] git could not compute the clean merge of this merge'"'"'s parents, so its tree was not compared. Reported, not refused.\n' "$short"
     return 0
   fi
-  for f in "${SLH_Z[@]:1}"; do conflicted="$conflicted$f"$'\n'; done # one name each, never re-split (spec 0224)
+  for f in "${SLH_Z[@]:1}"; do conflicted="$conflicted$f"$'\n'; done # one name each, never re-split
   # THE FILES THE MERGE CHANGED, read with the status git returns: read through a process
   # substitution whose status nobody read, a failed diff counted no file, the arm returned in silence and the
   # record stored the merge clean. A list git could not produce is reported by name, so the merge is said.
   if ! GIT_OBJECT_DIRECTORY="$MT_OBJDIR" GIT_ALTERNATE_OBJECT_DIRECTORIES="$MT_REALOBJ${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" \
-    slh_git_z "$INSTANCE" diff -z --name-only --no-renames "$tree" "$c"; then
+    slh_git_z "$INSTANCE" diff --ignore-submodules=none -z --name-only --no-renames "$tree" "$c"; then
     audit_said 'report    %s  [SLH-MERGE-EDIT-OUTSIDE-CONFLICT] git could not list the files this merge changed against the clean merge of its parents, so its tree was not compared. Reported, not refused.\n' "$short"
     return 0
   fi
@@ -1541,7 +1539,7 @@ $_rk_cfg"
     # current key, a full id of the length the list carries and the bucket, whole; any other line, a torn
     # last line included, names nothing.
     AUDIT_WALK="$(SLH_REC_DIGEST="$AUDIT_REC_DIGEST" awk '
-      FILENAME == ARGV[1] { if (NF == 3 && $1 == ENVIRON["SLH_REC_DIGEST"] && $3 == "c" && $2 ~ /^[0-9a-f]+$/) rec[$2] = 1; else other++; next }
+      FILENAME == ARGV[1] { if (NF == 3 && ($1 "") == (ENVIRON["SLH_REC_DIGEST"] "") && $3 == "c" && $2 ~ /^[0-9a-f]+$/) rec[$2] = 1; else other++; next }
       FNR == 1 { idn = length($0) }
       length($0) == idn && ($0 in rec) { r++; next }
       { print }
@@ -1555,7 +1553,7 @@ $_rk_cfg"
     # leaves the walk as it is and records nothing.
     if [[ -d "$_rk_dir/setlist" ]] || mkdir "$_rk_dir/setlist" 2>/dev/null; then
       if [[ "$_rk_other" -gt 0 && "$_rk_in" != /dev/null ]]; then
-        { SLH_REC_DIGEST="$AUDIT_REC_DIGEST" awk 'NF == 3 && $1 == ENVIRON["SLH_REC_DIGEST"] && $3 == "c" && $2 ~ /^[0-9a-f]+$/' "$AUDIT_REC_FILE" > "$AUDIT_REC_FILE.$$" \
+        { SLH_REC_DIGEST="$AUDIT_REC_DIGEST" awk 'NF == 3 && ($1 "") == (ENVIRON["SLH_REC_DIGEST"] "") && $3 == "c" && $2 ~ /^[0-9a-f]+$/' "$AUDIT_REC_FILE" > "$AUDIT_REC_FILE.$$" \
             && mv -f "$AUDIT_REC_FILE.$$" "$AUDIT_REC_FILE"; } 2>/dev/null || rm -f "$AUDIT_REC_FILE.$$" 2>/dev/null
       fi
       { : >> "$AUDIT_REC_FILE"; } 2>/dev/null && AUDIT_REC_W=1
@@ -1697,7 +1695,7 @@ The tier is a claim about size, and a claim the close cannot honour is refused r
   fi
   if grep -q '^!' <<< "$LIN_OWNS_OUT"; then
     audit_violation "SLH-OWNS-MALFORMED" "spec %t declares ownership outside the grammar (a glob, a directory, a quoted or empty path, or an Owns: line below the Closing report heading). One verbatim repo-relative file per \"Owns: \" line, at column 0, inside the hashed range. \
-The range ends at the FIRST line reading \"## Closing report\", fences included, because that byte-same cut is what attestation signs: a fenced or quoted copy of the Closing-report template ABOVE your declaration ends the range early, and the fix is one edit (move the declaration above the quote, or drop the quoted heading line). \
+The range ends at the first line reading \"## Closing report\" outside a fenced block, the cut attestation signs: a quoted heading outside a fence ABOVE your declaration ends the range early, and the fix is one edit (fence the quote, move the declaration above it, or drop the quoted heading line). \
 A declared set that cannot be enumerated is an exemption wearing a declaration, so this close exempts nothing until it is fixed. Next: fix the Owns: lines of spec %t through /setlist:checkpoint." "$LIN_NUM" "$LIN_NUM"
     LIN_OWNS_SHAPE_BAD=1
   elif [[ -z "$LIN_OWNS_OUT" ]]; then
@@ -1832,13 +1830,13 @@ lin_parentless() { # lin_parentless: judges a commit with no parent at all, on i
 # false-deny direction, with the two exits named. The attack
 # fails on SHAPE: src/wip.txt of still-active spec 0004 is not in closing
 # spec 0005 declared set, so the byte-identical commit that used to
-# audit "1 clean, 0 violations" refuses. The honest squash close passes
+# audit "1 clean, 0 violations" refuses. A true squash close passes
 # on shape, its files declared at checkpoint commits during the build.
 # A blockless close never reaches this arm (LIN_BLOCKLESS above), and a
 # malformed declaration already refused and exempts nothing.
 lin_per_file() { # lin_per_file: judges a declaring close file by file against its declared set and CODEOWNERS
   LIN_OWNS_VIOL=0
-  audit_git_z "the files %t brings" "$SHORT" diff --no-renames -z --name-only --diff-filter=d "$P1" "$C"
+  audit_git_z "the files %t brings" "$SHORT" diff --ignore-submodules=none --no-renames -z --name-only --diff-filter=d "$P1" "$C"
   LIN_RFS=( ${AUDIT_Z[@]+"${AUDIT_Z[@]}"} )
   for LIN_RF in ${LIN_RFS[@]+"${LIN_RFS[@]}"}; do
     [[ -n "$LIN_RF" ]] || continue
@@ -1901,7 +1899,7 @@ walk_linear() { # walk_linear: judges a commit with one parent or none; every ex
   # Did this commit COMPLIANTLY close a spec? Set by the loop below and read
   # by the touches-role decision at the end of this arm.
   LIN_CLOSED_OK=0
-  LIN_V0="$VIOLATIONS"   # a commit is counted in ONE bucket (spec 0189, F10 of the leg)
+  LIN_V0="$VIOLATIONS"   # a commit is counted in ONE bucket
   LIN_STRUCTURED=0
   LIN_NEWLY=""
   LIN_CHORE_NEW=""
@@ -1939,7 +1937,7 @@ $LIN_CF"
     # ONE PASS OVER THE TWO PAGES: the rows of this copy, in order, whose number reads CLOSED
     # here and not at the parent, by the cell test row_is_closed makes; it was asked twice per row, a
     # process pipeline each time, so a linear commit cost a pipeline per row the page had ever gained.
-    for LIN_NUM in $(awk -F'|' "$AUDIT_PAGE_FLIPS_AWK" <(printf '%s\n' "$LIN_OLD" | sed 's/\\|/ /g') <(printf '%s\n' "$LIN_NEW" | sed 's/\\|/ /g')); do  # sed: GFM escaped pipe (round 11)
+    for LIN_NUM in $(awk -F'|' "$AUDIT_PAGE_FLIPS_AWK" <(printf '%s\n' "$LIN_OLD" | sed 's/\\|/ /g') <(printf '%s\n' "$LIN_NEW" | sed 's/\\|/ /g')); do  # sed: GFM escaped pipe
       lin_page_close_one
     done
   fi
@@ -2157,9 +2155,9 @@ mrg_base() { # mrg_base: reads the merge base and the spec files the merged pare
   # would get the older, compliant spec validated and the real work never
   # looked at: a one-line amendment to a closed spec would launder an
   # unspecified change onto the trunk, and the audit would report it clean.
-  audit_git_z "the files the merged branch carries at %t" "$SHORT" diff --no-renames -z --name-only "$BASE" "$P2"
+  audit_git_z "the files the merged branch carries at %t" "$SHORT" diff --ignore-submodules=none --no-renames -z --name-only "$BASE" "$P2"
   SPECS_TOUCHED=""; SPECS_TOUCHED_Z=(); local __st
-  for __st in ${AUDIT_Z[@]+"${AUDIT_Z[@]}"}; do [[ "$__st" =~ ^specs/[0-9]+[a-z]*-[^/]*\.md$ ]] && SPECS_TOUCHED_Z+=("$__st"); done # each name as it is (spec 0224)
+  for __st in ${AUDIT_Z[@]+"${AUDIT_Z[@]}"}; do [[ "$__st" =~ ^specs/[0-9]+[a-z]*-[^/]*\.md$ ]] && SPECS_TOUCHED_Z+=("$__st"); done # each name as it is
   [[ "${#SPECS_TOUCHED_Z[@]}" -eq 0 ]] || SPECS_TOUCHED="$(printf '%s\n' "${SPECS_TOUCHED_Z[@]}")" # the flag and the report text; none is no spec on the branch, a chore below
 }
 # mrg_no_spec: a merged parent that carries no spec file: a recorded chore, an unspecced merge, or one
@@ -2377,7 +2375,7 @@ mrg_spec_page() { # mrg_spec_page: reads spec $SPEC_NUM from the page route into
   # comparison, a generic, an HTML comment. Measured:
   # `updated in this commit (added <auth> box)` was refused.
   # Stripping <...> spans and THEN requiring the answer settles both directions,
-  # because the genuine unfilled template strips to nothing and stays refused.
+  # because the real unfilled template strips to nothing and stays refused.
   # Asserted across the value space rather than at a spelling: this field has
   # been corrected three times, twice by repairing only the case reported.
   elif ! grep -qE '^(updated in this commit|no impact)([^A-Za-z]|$)' <<< "$(printf '%s' "$DIAG_ANSWER" | sed 's/<[^>]*>//g' | sed 's/^[[:space:]]*//')" \
@@ -2478,7 +2476,7 @@ mrg_parent() { # mrg_parent <merged-parent>: judges what one merged parent bring
 
   CLOSED_SOMETHING=0
   MRG_DUP_SEEN=" "
-  for SPEC_FILE in ${SPECS_TOUCHED_Z[@]+"${SPECS_TOUCHED_Z[@]}"}; do mrg_spec_one; done # one element per name (spec 0224)
+  for SPEC_FILE in ${SPECS_TOUCHED_Z[@]+"${SPECS_TOUCHED_Z[@]}"}; do mrg_spec_one; done # one element per name
 
   # A MERGE CARRYING CODE MUST CLOSE SOMETHING. Dispositioning every spec is
   # not sufficient on its own: a branch can touch exactly one spec, have that
@@ -2536,7 +2534,7 @@ mrg_injected() { # mrg_injected: refuses a merge that introduced role-path files
   # back into newlines before it was read, so a file name holding a newline
   # was judged and printed as fragments. NUL-delimited, as touches_role reads.
   # Read whole and for their status, the presence test from the tree.
-  audit_git_z "the files %t adds" "$SHORT" diff --no-renames -z --name-only --diff-filter=A "$P1" "$C"
+  audit_git_z "the files %t adds" "$SHORT" diff --ignore-submodules=none --no-renames -z --name-only --diff-filter=A "$P1" "$C"
   INJ_ADDED=( ${AUDIT_Z[@]+"${AUDIT_Z[@]}"} )
   for nf in ${INJ_ADDED[@]+"${INJ_ADDED[@]}"}; do
     [[ -n "$nf" ]] || continue

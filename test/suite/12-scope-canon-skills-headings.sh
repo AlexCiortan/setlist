@@ -176,7 +176,7 @@ SZ_SK="$ROOT/skills/new/SKILL.md"; SZ_MISS=""
 SZ_TXT="$(tr '\n' ' ' < "$SZ_SK" 2>/dev/null | tr -s ' ')"
 for sz_want in 'Say where the session stands at the end of every round of questions' \
                'the rounds its mode has left at most' \
-               'Round 1 of at most 3 (ordinary):' \
+               'Round 1 of 1 (ordinary):' \
                'Round 4 of 9 (deep):' \
                '(`Round 4b`)'; do
   case "$SZ_TXT" in *"$sz_want"*) ;; *) SZ_MISS="$SZ_MISS [$sz_want]" ;; esac
@@ -188,6 +188,77 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END session-zero-stands
+
+# THE ROUND, PINNED IN THE SKILL. Ordinary mode is one round: the first reply opens with the proof line
+# (read with plugin-version.sh), says where it stands as round 1 of 1, asks at most 15 numbered items and
+# shows the defaults table, opened by its line, before anything is written; a default phase 2 finds it
+# needs and the table did not show stops phase 2. The table is eighteen register lines, each in the
+# register's five fields with where it is recorded and how it changes later.
+# >>> SHARD-BEGIN first-round-0254 cost=1
+if shard_region first-round-0254; then
+FR_SK="$ROOT/skills/new/SKILL.md"; FR_MISS=""
+FR_TXT="$(tr '\n' ' ' < "$FR_SK" 2>/dev/null | tr -s ' ')"
+for fr_want in 'at most 15 numbered items' 'Defaults (each stands unless you name it):' \
+               'Every default phase 2 or `/scaffold` writes is shown before anything is written' \
+               'No default is taken before it is shown.' 'did not show stops phase 2' \
+               '`Round 1 of 1 (ordinary): 0 decided, <n> to answer, <m> defaults shown; next, the stamp.`' \
+               '`Setlist <version>, loaded from <directory>.`' \
+               '`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-version.sh"` prints' \
+               '`Answer the numbered items; a default stands unless you name it.`' \
+               'scripts/model-probe.sh" --which`' 'A team answer opens the team round as a second exchange.'; do
+  case "$FR_TXT" in *"$fr_want"*) ;; *) FR_MISS="$FR_MISS [$fr_want]" ;; esac
+done
+if [[ -s "$FR_SK" && -z "$FR_MISS" ]]; then
+  ok "0254 round a: the new-project skill asks one round of at most 15 numbered items, the proof line first and every default shown before anything is written"
+else
+  bad "0254 round a: the new-project skill asks one round of at most 15 numbered items, the proof line first and every default shown before anything is written" "missing from skills/new/SKILL.md:$FR_MISS"
+fi
+FR_ROWS="$(awk '/^Defaults \(each stands unless you name it\):$/ { t = 1; next } t && /^```/ { exit } t { print }' "$FR_SK")"
+FR_N="$(grep -c . <<< "$FR_ROWS")"
+FR_SHAPED="$(grep -cE '^A-nn \| [^|]+ \| [^|]+ \| [^|]+ \| recorded in [^|]+; change later by [^|]+$' <<< "$FR_ROWS")"
+# The items, a plain list under step 3 and before step 4, so a reply that copies them leaves them outside a fence.
+FR_LIST="$(awk '/The numbered items, at most 15 numbered items/ { f = 1; next } /^  4\. The defaults table/ { exit } f { print }' "$FR_SK")"
+FR_ITEMS="$(grep -cE '^     [0-9]+\. ' <<< "$FR_LIST")"
+FR_LAST="$(grep -oE '^     [0-9]+\.' <<< "$FR_LIST" | tail -n 1 | tr -d ' ')"
+[[ "$FR_LIST" != *'```'* ]] || FR_ITEMS=99
+if [[ "$FR_N" -eq 18 && "$FR_SHAPED" -eq 18 && "$FR_LAST" == "15." && "$FR_ITEMS" -eq 15 ]]; then
+  ok "0254 round b: the skill's defaults table is eighteen register lines, each saying where it is recorded and how it changes later, and its items end at 15"
+else
+  bad "0254 round b: the skill's defaults table is eighteen register lines, each saying where it is recorded and how it changes later, and its items end at 15" "lines $FR_N, shaped $FR_SHAPED, items $FR_ITEMS, last item [$FR_LAST]"
+fi
+fi; shard_region_end
+# <<< SHARD-END first-round-0254
+
+# THE HANDLE AND THE LICENCE HOLDER ARE ASKED WITH NO VALUE FILLED IN. No skill of session zero, the
+# retrofit or the checkpoint reads or offers git's address for the driver handle; Appendix C's Driver
+# paragraph and the companion page say the same, and the scaffold template takes the licence holder
+# from the answers, never from git config.
+# >>> SHARD-BEGIN handle-asked-0254 cost=1
+if shard_region handle-asked-0254; then
+HA_BAD=""
+for ha_f in skills/new/SKILL.md skills/retrofit/SKILL.md skills/checkpoint/SKILL.md; do
+  ! grep -qF 'user.email' "$ROOT/$ha_f" || HA_BAD="$HA_BAD [$ha_f reads or offers git's user.email]"
+done
+grep -qF 'item 13, asked with no value filled in' "$ROOT/skills/new/SKILL.md" || HA_BAD="$HA_BAD [new: the handle is not item 13 asked with no value]"
+grep -qF 'the holder asked with no value filled in' "$ROOT/skills/new/SKILL.md" || HA_BAD="$HA_BAD [new: the licence holder]"
+tr '\n' ' ' < "$ROOT/skills/retrofit/SKILL.md" | tr -s ' ' | grep -qF 'Ask once, with no value filled in, which handle Setlist writes' || HA_BAD="$HA_BAD [retrofit: the handle]"
+for ha_f in skills/new/SKILL.md skills/retrofit/SKILL.md; do
+  tr '\n' ' ' < "$ROOT/$ha_f" | tr -s ' ' | grep -qF "Git's identity is never read, offered or written for it." || HA_BAD="$HA_BAD [$ha_f: git never read]"
+done
+HA_APPC="$(awk '/^One header line names who holds the spec/ { f = 1 } f && /^$/ { exit } f { print }' "$ROOT/setlist-operations.md" | tr '\n' ' ' | tr -s ' ')"
+if [[ -z "$HA_APPC" || "$HA_APPC" == *"git's \`user.email\`"* || "$HA_APPC" != *"never reading or offering git's identity"* ]]; then HA_BAD="$HA_BAD [Appendix C's Driver paragraph]"; fi
+# The companion page by its source name here, by its exported name in the public repository.
+HA_TDF="$SUITE_ROOT/publish/TEAMS-AND-DIAGRAMS.md"; [[ -f "$HA_TDF" ]] || HA_TDF="$SUITE_ROOT/TEAMS-AND-DIAGRAMS.md"
+HA_TD="$(grep -F '**The Driver line**' "$HA_TDF" 2>/dev/null)"
+if [[ -z "$HA_TD" || "$HA_TD" == *'user.email'* || "$HA_TD" != *"never from git's identity"* ]]; then HA_BAD="$HA_BAD [TEAMS-AND-DIAGRAMS.md's Driver line]"; fi
+tr '\n' ' ' < "$ROOT/templates/claude/skills/scaffold/SKILL.md.tmpl" | tr -s ' ' | grep -qF 'A licence file takes its holder from the session zero answers, never from git config' || HA_BAD="$HA_BAD [scaffold template: the licence holder]"
+if [[ -z "$HA_BAD" ]]; then
+  ok "0254 handle a: the driver handle and the licence holder are asked with no value filled in, and git's address is read for neither, in the skills, Appendix C and the companion page"
+else
+  bad "0254 handle a: the driver handle and the licence holder are asked with no value filled in, and git's address is read for neither, in the skills, Appendix C and the companion page" "$HA_BAD"
+fi
+fi; shard_region_end
+# <<< SHARD-END handle-asked-0254
 
 # --- THE REMOVE COMMAND WRAPS THE UNSTAMP SCRIPT ---------------------------------
 # skills/remove/SKILL.md is a person's command over scripts/unstamp.sh: the model

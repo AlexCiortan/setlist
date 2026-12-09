@@ -22,7 +22,18 @@
 
 set -u
 
-die() { printf '%s\n' "plugin-version.sh: $*" >&2; exit 1; }
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
+die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "plugin-version.sh" "%t Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "plugin-version.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
+  exit 1
+}
 
 # A plain SemVer triple, optionally with a prerelease or build suffix that the
 # comparison below ignores. Anything else is undeterminable.
@@ -46,8 +57,8 @@ part() { # part <version> <1|2|3>
 }
 
 compare() { # compare <a> <b>
-  valid "$1" || die "not a version: '$1'"
-  valid "$2" || die "not a version: '$2'"
+  valid "$1" || die "[ST-VERSION-UNREADABLE] not a version: '$1'" "run the same command again with two versions of the form MAJOR.MINOR.PATCH, for example --compare 2.19.0 2.18.0."
+  valid "$2" || die "[ST-VERSION-UNREADABLE] not a version: '$2'" "run the same command again with two versions of the form MAJOR.MINOR.PATCH, for example --compare 2.19.0 2.18.0."
   local i a b
   for i in 1 2 3; do
     a="$(part "$1" "$i")"
@@ -55,7 +66,7 @@ compare() { # compare <a> <b>
     # Base 10, always: [[ -gt ]] read a leading zero as OCTAL, printed an
     # arithmetic error for 08 and 09, and fell through to "same" at exit 0, the
     # one answer this file must never give by accident.
-    [[ "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]] || die "not a version: '$1' or '$2' (component $i is not a number)"
+    [[ "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]] || die "[ST-VERSION-UNREADABLE] not a version: '$1' or '$2' (component $i is not a number)" "run the same command again with two versions of the form MAJOR.MINOR.PATCH, for example --compare 2.19.0 2.18.0."
     if (( 10#$a > 10#$b )); then printf 'newer\n'; return 0; fi
     if (( 10#$a < 10#$b )); then printf 'older\n'; return 0; fi
   done
@@ -64,15 +75,15 @@ compare() { # compare <a> <b>
 
 field() { # field <tree-dir> <json-key>
   local manifest="$1/.claude-plugin/plugin.json" value
-  [[ -f "$manifest" ]] || die "no plugin manifest at $manifest"
+  [[ -f "$manifest" ]] || die "[ST-VERSION-UNREADABLE] no plugin manifest at $manifest" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again."
   value="$(sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$manifest" | head -n1)"
-  [[ -n "$value" ]] || die "the manifest at $manifest declares no $2 field this script can read"
+  [[ -n "$value" ]] || die "[ST-VERSION-UNREADABLE] the manifest at $manifest declares no $2 field this script can read" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again."
   printf '%s\n' "$value"
 }
 
 MODE=version
 if [[ "${1:-}" == "--compare" ]]; then
-  [[ $# -eq 3 ]] || die "usage: plugin-version.sh --compare <a> <b>"
+  [[ $# -eq 3 ]] || die "[ST-USAGE] usage: plugin-version.sh --compare <a> <b>" "run the same command again with exactly two versions after --compare, for example --compare 2.19.0 2.18.0."
   compare "$2" "$3"
   exit 0
 elif [[ "${1:-}" == "--name" ]]; then
@@ -80,13 +91,13 @@ elif [[ "${1:-}" == "--name" ]]; then
   shift
 fi
 
-[[ $# -le 1 ]] || die "usage: plugin-version.sh [--name] [tree-dir]"
+[[ $# -le 1 ]] || die "[ST-USAGE] usage: plugin-version.sh [--name] [tree-dir]" "run the same command again with at most one directory, the plugin tree to read."
 if [[ $# -eq 1 ]]; then
   TREE="$1"
 else
   TREE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fi
-[[ -d "$TREE" ]] || die "not a directory: $TREE"
+[[ -d "$TREE" ]] || die "[ST-ARG-NOT-FOUND] not a directory: $TREE" "run the same command again with the plugin tree's directory."
 
 if [[ "$MODE" == "name" ]]; then
   field "$TREE" name
@@ -94,5 +105,5 @@ if [[ "$MODE" == "name" ]]; then
 fi
 
 VERSION="$(field "$TREE" version)"
-valid "$VERSION" || die "the manifest at $TREE/.claude-plugin/plugin.json declares an unreadable version: '$VERSION'"
+valid "$VERSION" || die "[ST-VERSION-UNREADABLE] the manifest at $TREE/.claude-plugin/plugin.json declares an unreadable version: '$VERSION'" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again."
 printf '%s\n' "$VERSION"

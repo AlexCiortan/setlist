@@ -28,7 +28,11 @@ it. Do not summarise, merge or reorder its lists. Then say what the lists mean:
 - `core.hooksPath` and `merge.ff` go back to what they were before the stamp
   where this clone recorded them, as the plan's settings lines say;
 - nothing is committed: the removal is a working-tree change for the engineer
-  to review and commit.
+  to review and commit;
+- where the forge check's workflow is removed and the trunk requires the status
+  check "setlist forge check", the pull request that removes it cannot merge
+  until that requirement is taken out of the ruleset, as the plan's forge line
+  says.
 
 When the dry run exits 1, it refused and nothing has changed. Quote its last
 line, which says why (not a Setlist instance, a path not safely inside the
@@ -44,7 +48,8 @@ on. Anything else, or no answer, ends the command with nothing changed.
 The script refuses to apply inside a Claude Code session in the instance, and
 its dry run says so in a `Note:` line. This session's settings still call the
 hooks the removal takes away, and once the bypass deny's file is gone, that
-hook blocks every later command of the session. So after the yes:
+hook blocks every later command of the session. A forge add has no session
+hooks, and the script refuses in a session all the same. So after the yes:
 
 1. Read the plugin's path with `printf '%s\n' "${CLAUDE_PLUGIN_ROOT}"`, and
    print the command with both paths written out, ready to paste:
@@ -71,3 +76,8 @@ a file it did not write, or a `.setlist-backup`. An instance stamped before
 2.16.0 has no record: only files equal to this plugin's bytes go, and every
 templated file and every directory stays. It does not uninstall the plugin
 from Claude Code; `claude plugin uninstall setlist@setlist` does that.
+
+## Gotchas (field-observed)
+
+None recorded yet for this surface. Entries come from dogfood runs and
+instance journals; nothing lands here without a real observed occurrence.

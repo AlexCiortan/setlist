@@ -44,18 +44,7 @@
 slh_bound() { # slh_bound <name|names|text> <value>
   local k="$1" v="$2" s e="" n=0 l out=""
   case "$k" in
-    text)
-      v="${v//$'\n'/ }"; v="${v//$'\r'/ }"; v="${v//$'\t'/ }"
-      # THE CONTROL BYTES GO FIRST, THEN THE SEQUENCES TO A FIXED POINT. Deleting a C0 byte after the
-      # sequences were removed would rejoin one split by it, and removing one sequence could rejoin another
-      # around it, so U+202E or U+009B would reach the terminal raw. The
-      # byte patterns, under the C locale: the C1 range (c2 80 to c2 9f), U+200E and U+200F, U+202A to U+202E,
-      # U+2028 and U+2029 (e2 80 ..), U+2066 to U+2069 (e2 81 a6 to a9) and U+061C (d8 9c). The loop ends: a
-      # pass that changes the value removes at least two bytes, and a pass that changes nothing stops it.
-      v="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177'; printf '|')"; v="${v%|}"
-      v="$(LC_ALL=C; while :; do w="$v"; v="${v//$'\302'[$'\200'-$'\237']/}"; v="${v//$'\342\200'[$'\216'$'\217'$'\250'$'\251'$'\252'-$'\256']/}"; v="${v//$'\342\201'[$'\246'-$'\251']/}"; v="${v//$'\330\234'/}"; [ "$v" = "$w" ] && break; done; printf '%s|' "$v")"
-      printf '%s' "${v%|}"
-      return 0 ;;
+    text) slh_bound_text "$v"; return 0 ;;
     names)
       while IFS= read -r l; do
         [ -n "$l" ] || continue
@@ -72,6 +61,21 @@ SLHBOUNDEOF
   [ "$s" = "$v" ] || e=" (characters outside a path set replaced with ?)"
   if [ "${#s}" -gt 80 ]; then s="${s:0:80}"; e="$e (cut at 80 characters)"; fi
   printf '"%s"%s' "$s" "$e"
+}
+# THE TEXT BOUND, ONE FUNCTION THE SCOPE HOOK CARRIES BYTE FOR BYTE: it runs whether or not the git layer
+# was stamped, so it sources nothing, and the suite holds its copy identical to this one.
+slh_bound_text() { # slh_bound_text <value>: its control bytes, escapes, C1 controls, directional and line controls gone
+  local v="$1" w
+  v="${v//$'\n'/ }"; v="${v//$'\r'/ }"; v="${v//$'\t'/ }"
+  # THE CONTROL BYTES GO FIRST, THEN THE SEQUENCES TO A FIXED POINT. Deleting a control byte after the
+  # sequences were removed would rejoin one split by it, and removing one sequence could rejoin another
+  # around it, so U+202E or U+009B would reach the terminal raw. The
+  # byte patterns, under the C locale: the second control range (c2 80 to c2 9f), U+200E and U+200F, U+202A to U+202E,
+  # U+2028 and U+2029 (e2 80 ..), U+2066 to U+2069 (e2 81 a6 to a9) and U+061C (d8 9c). The loop ends: a
+  # pass that changes the value removes at least two bytes, and a pass that changes nothing stops it.
+  v="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177'; printf '|')"; v="${v%|}"
+  v="$(LC_ALL=C; while :; do w="$v"; v="${v//$'\302'[$'\200'-$'\237']/}"; v="${v//$'\342\200'[$'\216'$'\217'$'\250'$'\251'$'\252'-$'\256']/}"; v="${v//$'\342\201'[$'\246'-$'\251']/}"; v="${v//$'\330\234'/}"; [ "$v" = "$w" ] && break; done; printf '%s|' "$v")"
+  printf '%s' "${v%|}"
 }
 SLH_Z=(); SLH_Z_RC=0; SLH_Z_WHY=""
 # shellcheck disable=SC2034  # SLH_Z_RC and SLH_Z_WHY are read by every caller
@@ -119,6 +123,29 @@ slh_line_next() { # slh_line_next <sentence> [<value>...] -> SLH_LINE the head, 
   while [[ "$r" == *%[nNtp]* ]]; do r="${r#*%[nNtp]}"; k=$((k + 1)); done
   slh_line "${f##* Next: }" "${@:$((k + 1))}"; SLH_NEXT="$SLH_LINE"
   slh_line "$h" "${@:1:$k}"
+}
+# ONE PRINTER FOR EVERY SCRIPT THAT REFUSES OR REPORTS. Each script keeps its own head, its stream and its exit
+# status, and prints nothing of its own: its die, refuse or say is one line over this. The sentence is read as
+# slh_line_next reads it, so a value never starts a line, and a Next text that is empty prints no Next line.
+slh_say() { # slh_say <1|2> <head> <sentence> [<value>...]: "<head>: <line>" on fd 1 or 2, then "Next: <next>"
+  local __fd="$1" __h="$2" __r; shift 2
+  __r="${__h//[A-Za-z0-9 ._:-]/}"; __r="${__r//\[/}"; __r="${__r//\]/}"
+  [ -n "$__h" ] && [ -z "$__r" ] || __h="setlist"
+  slh_line_next "$@"
+  if [ "$__fd" = 1 ]; then
+    printf '%s: %s\n' "$__h" "$SLH_LINE"; [ -z "$SLH_NEXT" ] || printf 'Next: %s\n' "$SLH_NEXT"
+  else
+    { printf '%s: %s\n' "$__h" "$SLH_LINE"; [ -z "$SLH_NEXT" ] || printf 'Next: %s\n' "$SLH_NEXT"; } >&2
+  fi
+}
+slh_say_items() { # slh_say_items <1|2> <indent> <text>: each non-empty line of the text bounded as text, one a line
+  local __rest="$3" __l
+  while [ -n "$__rest" ]; do
+    __l="${__rest%%$'\n'*}"
+    case "$__rest" in *$'\n'*) __rest="${__rest#*$'\n'}" ;; *) __rest="" ;; esac
+    [ -n "$__l" ] || continue
+    if [ "$1" = 1 ]; then printf '%s%s\n' "$2" "$(slh_bound text "$__l")"; else printf '%s%s\n' "$2" "$(slh_bound text "$__l")" >&2; fi
+  done
 }
 [ "${SLH_READERS_ONLY:-}" != "$$" ] || { unset SLH_READERS_ONLY; return 0; }
 
@@ -171,9 +198,10 @@ case "$(printf '["x","y"]' | command jq -r '.[]' 2>/dev/null)" in *$'\r'*) jq() 
 # was written against: a library from another release would decide the questions of that audit
 # with the answers of another release. The number moves only when a function or value the audit
 # reads changes its arguments, its outputs or its name. At 3 the version programs read the awk
-# environment array, every git list goes through slh_git_z, and the audit reads slh_line.
+# environment array, every git list goes through slh_git_z, and the audit reads slh_line. At 4 the audit folds
+# case through slh_fold and normalises a role through slh_role_norm_v, the one copy of each.
 # shellcheck disable=SC2034  # read by scripts/trunk-audit.sh, which sources this file
-SLH_LIB_INTERFACE=3
+SLH_LIB_INTERFACE=4
 
 # --- THE BASELINE FRAME (spec 0167) -------------------------------------------
 # ONE COPY, HERE. The trunk audit sources this file, and the refresh reads
@@ -396,13 +424,13 @@ SLH_SHAPED_CLASSES=(
   "an AWS access key id|${SLH_SHAPED_B}(A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}([^A-Za-z0-9]|\$)"
   "a GitHub token|${SLH_SHAPED_B}(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})"
   "a Stripe secret key|${SLH_SHAPED_B}[sr]k_(live|test)_[A-Za-z0-9]{16,}"
-  "a Slack token|${SLH_SHAPED_B}xox[abposr]-[A-Za-z0-9-]{10,}"
+  "a Slack token|${SLH_SHAPED_B}(xox[abposr]-[A-Za-z0-9-]{10,}|xapp-[0-9]+-[A-Za-z0-9-]{10,})"
   "a Google API key|${SLH_SHAPED_B}AIza[0-9A-Za-z_-]{35}([^A-Za-z0-9_-]|\$)"
   "a private key|-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----"
   "a JSON web token|(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}[.]eyJ[A-Za-z0-9_-]{10,}[.][A-Za-z0-9_-]{10,}"
 )
 SLH_SHAPED_AWK='
-# A KEY IS READ AS named() OF 2.17.0 READ IT, lowercased with "-" as "_", from its last twelve characters (the
+# A KEY IS READ AS namedk() READS IT, lowercased with "-" as "_", from its last twelve characters (the
 # longest name it tests is eleven). It is built one character at a time here: on BWK awk a gsub() allocates a
 # buffer the size of the longest record read, so one per key on a long line was a square.
 function namedk(k) { return k ~ /(api_?key|secret|secret_?key|password|passwd|token|private_?key|access_?key)$/ }
@@ -410,7 +438,7 @@ function cls(a, s,   i) { for (i = 1; i <= length(s); i++) a[substr(s, i, 1)] = 
 BEGIN { up = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; lo = "abcdefghijklmnopqrstuvwxyz"; dg = "0123456789"
   cls(cN, up lo dg "_.-"); cls(cS, up lo dg "+.-"); cls(cL, up lo); cls(cD, dg); cls(cU, up); cls(cW, up lo dg "_")
   cls(cI, up lo dg "_."); cls(cJ, up lo "_"); cls(cC, up "_"); cls(cA, lo); cls(cR, lo dg "+.-"); cls(cF, "][(){}<>$%")
-  cls(cP, "{(" up lo "_"); cls(cT, " \t;,)"); cls(cV, "/@ \t:"); cls(cB, "@ \t")
+  cls(cP, "{(" up lo "_"); cls(cT, " \t\r;,)"); cls(cV, "/@ \t:"); cls(cB, "@ \t"); cls(cX, "\"\047`(){};=#,")
   for (i = 1; i <= 26; i++) LOW[substr(up, i, 1)] = substr(lo, i, 1) }
 # THE LINE AS FIXED CHUNKS: chunk k holds characters 64k-63 to 64k, cut by halving at multiples of 64,
 # so no string operation below reads the whole line more than a constant number of times.
@@ -443,16 +471,22 @@ function nonw(x, y,   i) { if (x > y) return 0
 # THE PASSWORD IS READ FOR A REFERENCE, NOT THE AUTHORITY (spec 0237, fix round 5, leg 6 F11, the validator C49 item
 # 2h): a username that is a reference exempted the literal password after it. A ${...} or $(...) username ends at its
 # closing bracket, and the colon of the password is read after it.
-# A PORT IS DIGITS AND THEN A "/" (spec 0237, fix round 6, leg 7 F3 and F4, the validator C54 6a): digits and then a "?"
+# A PORT IS DIGITS AND THEN A "/": digits and then a "?"
 # or a "#" read as a port too, so a password of digits and then a "#" before the "@" committed, which v2.15.0 refused.
 # A "?" or "#" arm holds only where no "@" follows in the token, and the "@" at j always does, so only the "/" arm is
-# left: a port, a path and a later "@" is the declared trade of the 2.18.0 changelog. No example URL is written here:
+# left: a port, a path and a later "@" is the declared trade of the changelog. No example URL is written here:
 # this file is committed in every instance, and its own scan reads it.
-function urlat(o,   a, b, c, j, f, l, L, p, e) { a = o + 3; e = a
+function urlat(o,   a, b, c, j, f, l, L, p, e, u) { a = o + 3; e = a
   if (ch(a) == "$" && ch(a + 1) == "{") { e = nextch("}", a + 2); if (!e) return 0; e++ }
   else if (ch(a) == "$" && ch(a + 1) == "(") { e = nextch(")", a + 2); if (!e) return 0; e++ }
   b = nextin(cV, "V", e)
+  # THE USERINFO ENDS AT THE LAST AT SIGN BEFORE THE HOST: an at sign in the username is passed,
+  # so the password after the next colon is read.
+  # A password after such a username holds no slash: a git address pinned to a ref (git@host:org/repo.git@v1) is no
+  # password.
+  u = 0; while (b && ch(b) == "@") { b = nextin(cV, "V", b + 1); u = 1 }
   if (!b || ch(b) != ":") return 0
+  if (u && (c = nextin(cV, "V", b + 1)) && ch(c) == "/") return 0
   j = nextin(cB, "B", b + 1); if (!j || ch(j) != "@" || j < b + 2) return 0
   if (nextpair(b + 1) <= j - 2) return 0
   f = ch(b + 1); l = ch(j - 1); L = j - 1 - b
@@ -471,6 +505,12 @@ function urlat(o,   a, b, c, j, f, l, L, p, e) { a = o + 3; e = a
 # and no part of sixteen characters or more reads as a literal standing alone as the same value; a part with four or
 # more meets reads as a literal too. A quoted path passes with a directory and a name, two slashes; a dotted name
 # passes unquoted alone (q is 0), since a quoted string is a literal.
+# A VALUE IS ALSO READ WHOLE: it reads as a literal when it holds two
+# lone lowercase letters (lw: a lowercase letter with a capital or a digit on each side), or six places where a
+# letter meets a digit (wm), or one lone lowercase letter and three such meets, or, with no digit in it, one lone
+# lowercase letter and two capitals side by side (uq).
+# The path arm, the dotted arm and the no-digit exemption pass a value only when it does not. The counters run in
+# the same backward pass and are never reset at a separator.
 # A PART READS AS IT WOULD READ ALONE, IN THE SAME PASS: as the backward pass crosses a dot or a slash, the part to its
 # right (pe is its end) is complete, and partlit reads it once as a whole value, quoted as the whole value is; fl
 # turns to 1 when any such part reads as a literal. A start where a reference arm would pass is a literal when fl is 1;
@@ -478,7 +518,7 @@ function urlat(o,   a, b, c, j, f, l, L, p, e) { a = o + 3; e = a
 # partlit call when the part closes. Each part is read at most twice however many starts the run carries, so the line
 # stays linear. A part holds no dot and no slash, so neither reference arm can answer for it inside partlit.
 function partlit(g, n, e, q) { return litrun(g, n, e, q) }
-function litrun(g, k, ve, q,   i, t, c, nx, L, hb, hd, hl, fb, qp, dv, dot, cv, nsr, nir, cve, cnt, kk, e, r, pk, pc, po, sg, sm, ns, pe, fl, np, j) {
+function litrun(g, k, ve, q,   lw, wm, uq, nn, wl, i, t, c, nx, L, hb, hd, hl, fb, qp, dv, dot, cv, nsr, nir, cve, cnt, kk, e, r, pk, pc, po, sg, sm, ns, pe, fl, np, j) {
   if (k < 1 || ve < g[1]) return 0
   split("", cnt); hb = hd = hl = fb = qp = dv = dot = cv = sg = sm = ns = 0; nsr = nir = 0; nx = ""; cve = ch(ve); t = k
   pe = ve; fl = 0; np = 0
@@ -500,42 +540,73 @@ function litrun(g, k, ve, q,   i, t, c, nx, L, hb, hd, hl, fb, qp, dv, dot, cv, 
     if (c == "/") ns++
     if (c == "." || c == "/") { if (sg > sm) sm = sg; sg = 0 }
     else if (((c in cD) && (nx in cL)) || ((c in cL) && (nx in cD))) sg++
+    if (((c in cD) && (nx in cL)) || ((c in cL) && (nx in cD))) wm++
+    if ((nx in cA) && ((c in cU) || (c in cD)) && ((nn in cU) || (nn in cD))) lw++
+    if ((c in cU) && (nx in cU)) uq++
+    wl = (lw >= 2 || wm >= 6 || (lw >= 1 && wm >= 3) || (!hd && lw >= 1 && uq >= 1))
     while (t >= 1 && g[t] == i) { t--; L = ve - i + 1; r = 1
       if (L < 16 || hb) r = 0
       else if ((c in cA) && nsr > 0 && nsr + 2 <= ve && ch(nsr) == ":" && ch(nsr + 1) == "/" && ch(nsr + 2) == "/") r = 0
-      else if ((!q || ns >= 2) && (sg > sm ? sg : sm) < 4 && (c == "/" || ((c == "." || c == "~") && nx == "/"))) { r = fl; if (!r && c == "~") GP[++np] = i }
-      else if (!q && !dv && (sg > sm ? sg : sm) < 4 && (c in cJ) && dot) { r = fl; if (!r) GP[++np] = i }
+      else if ((!q || ns >= 2) && (sg > sm ? sg : sm) < 4 && (c == "/" || ((c == "." || c == "~") && nx == "/"))) { r = (fl || wl); if (!r && c == "~") GP[++np] = i }
+      else if (!q && !dv && (sg > sm ? sg : sm) < 4 && (c in cJ) && dot) { r = (fl || wl); if (!r) GP[++np] = i }
       else if (!cv && (c in cU) && (cve in cU)) r = 0
       else if (q && (qp || (c == "<" && cve == ">") || ((c in cJ) && nir > 0 && nir <= ve - 1 && ch(nir) == "(" && cve == ")"))) r = 0
       else if (!q && fb) r = 0
-      else if (!hd || !hl) r = 0
+      else if (!hl || (!hd && !wl)) r = 0
       else { e = 0; for (kk in cnt) e -= (cnt[kk] / L) * log(cnt[kk] / L); if (e / log(2) < 3.0) r = 0 }
       if (r) return 1 }
     if (!(c in cR)) nsr = i
     if (!(c in cI)) nir = i
-    nx = c }
+    nn = nx; nx = c }
   if (np > 0) { split("", G3); for (j = 1; j <= np; j++) G3[j] = GP[np - j + 1]; if (partlit(G3, np, pe, q)) return 1 }
   return 0 }
-# The keyed rule at the name run from r to x - 1; its last twelve characters are its key for named().
-function keyat(x, r,   c, s, ol, qp, tl, i, rx) { rx = x; c = ch(x); if (c == "\"" || c == "\047") { x++; c = ch(x) }
-  while (c == " " || c == "\t") { x++; c = ch(x) }
-  if (c == ":") ol = (ch(x + 1) == "=") ? 2 : 1
-  else if (c == "=") ol = (ch(x + 1) == ">") ? 2 : 1
-  else return 0
-  tl = ""; for (i = (r > rx - 12) ? r : rx - 12; i < rx; i++) { c = ch(i); if (c in LOW) c = LOW[c]; else if (c == "-") c = "_"; tl = tl c }
-  if (!namedk(tl)) return 0
-  s = x + ol; c = ch(s); while (c == " " || c == "\t") { s++; c = ch(s) }
+# The keyed rule at the name run from r to x - 1; its last twelve characters are its key for namedk().
+function tailk(r, rx,   i, c, tl) { tl = ""; for (i = (r > rx - 12) ? r : rx - 12; i < rx; i++) { c = ch(i); if (c in LOW) c = LOW[c]; else if (c == "-") c = "_"; tl = tl c } return tl }
+# THE VALUE IS WHAT FOLLOWS THE ASSIGNMENT: a closing quote or bracket, a "?" or "!"
+# before a ":", or a type may stand between the name and the operator. typedeq answers the "=" that ends a type
+# region starting at p, or 0: at most 64 characters, a letter in it, none of the stops in cX before it (a comma ends a
+# type, so the default of a later parameter is no value of the key), and not "==" or "=>". Its stop is found through a
+# cache moved forward only, so the line is still read once. gotype holds the Go form to one word and a blank before the
+# "=", so prose and a shell "local" are no declaration.
+function typedeq(p,   e, k) { e = nextin(cX, "X", p); if (!e || ch(e) != "=" || e - p > 64) return 0
+  k = ch(e + 1); if (k == "=" || k == ">") return 0
+  for (k = p; k < e && !(ch(k) in cL); k++) ; return (k < e) ? e : 0 }
+function gotype(p, e,   k) { if (ch(e - 1) != " " && ch(e - 1) != "\t") return 0
+  for (k = p; k < e && ch(k) != " " && ch(k) != "\t"; k++) ;
+  for (; k < e; k++) if (ch(k) != " " && ch(k) != "\t") return 0
+  return 1 }
+# The value read from s, the first character after the operator: a quoted value at once, unquoted starts batched to
+# the next end of a value and read together. 1 when it reads as a literal.
+function valat(s,   c, qp) { c = ch(s); while (c == " " || c == "\t") { s++; c = ch(s) }
   if (c == "\"" || c == "\047" || c == "`") { qp = nextch(c, s + 1); if (!qp) return 0
     split("", G1); G1[1] = s + 1; return litrun(G1, 1, qp - 1, 1) }
   if (c == "=" || c == "") return 0
   if (GK > 0 && s < GE) { G[++GK] = s; return 0 }
   if (GK > 0 && litrun(G, GK, GE - 1, 0)) { GK = 0; return 1 }
   GE = nextin(cT, "T", s); if (!GE) GE = NL + 1; split("", G); G[1] = s; GK = 1; return 0 }
+# After a ":" the plain value is read first and the typed one after it, so the typed reading only adds; a Go
+# declaration (a blank and a letter after the name) has only the typed one, and its name is tested first.
+function keyat(x, r,   c, ol, rx, y) { rx = x; c = ch(x); if (c == "\"" || c == "\047") { x++; c = ch(x) }
+  while (c == " " || c == "\t") { x++; c = ch(x) }
+  if (c == "]") { x++; c = ch(x); while (c == " " || c == "\t") { x++; c = ch(x) } }
+  if ((c == "?" || c == "!") && ch(x + 1) == ":") { x++; c = ":" }
+  if (c == ":") ol = (ch(x + 1) == "=") ? 2 : 1
+  else if (c == "=") ol = (ch(x + 1) == ">") ? 2 : 1
+  else if (x > rx && (c in cJ)) ol = 0
+  else return 0
+  if (!namedk(tailk(r, rx))) return 0
+  if (ol == 0) { y = typedeq(x); return (y && gotype(x, y)) ? valat(y + 1) : 0 }
+  if (valat(x + ol)) return 1
+  if (ol == 1 && c == ":") { y = typedeq(x + 1); if (y) return valat(y + 1) }
+  return 0 }
 { line = $0; NL = length(line)
   uu = (index(line, "://") && index(line, "@"))
   kk = (tolower(line) ~ /api[-_]?key|secret|passw(or)?d|token|private[-_]?key|access[-_]?key/)
+  # THE KEYED RULE NEEDS AN OPERATOR: keyat answers only after a "=" or a ":", so a line
+  # naming a secret word with neither is read by nothing here, and prose costs no reading.
+  if (kk && !index(line, "=") && !index(line, ":")) kk = 0
   if (!uu && !kk) next
-  # EACH LINE IS READ IN TIME LINEAR IN ITS LENGTH (spec 0237, fix round 4, the validator C44): the line is
+  # EACH LINE IS READ IN TIME LINEAR IN ITS LENGTH: the line is
   # read one character at a time from fixed chunks, every lookup moves forward from the last, and a value
   # that is a suffix of another is scored in the same backward pass. What the rules decide is the program
   # as it stood before the round (7e4a8b41), read without a regular expression over the line.
@@ -550,11 +621,17 @@ function keyat(x, r,   c, s, ol, qp, tl, i, rx) { rx = x; c = ch(x); if (c == "\
   if (kk && !kh && GK > 0 && litrun(G, GK, GE - 1, 0)) kh = 1
   if (kh) { print "a high-entropy value on a secret-named key"; exit 0 }
 }'
+# THE PROVIDER CLASSES ARE READ ONLY WHEN AN ANCHOR IS THERE: each class is case-sensitive
+# and holds one of these fixed strings, so text none of them matches matches no class, and one fixed-string grep
+# stands in for seven pattern greps on ordinary text.
 slh_shaped_class() { # slh_shaped_class <added-text> -> prints the first class that matched, 0; 1 when none
   local pair
-  for pair in "${SLH_SHAPED_CLASSES[@]}"; do
-    if LC_ALL=C grep -qE -- "${pair#*|}" <<< "$1"; then printf '%s' "${pair%%|*}"; return 0; fi
-  done
+  if LC_ALL=C grep -qF -e A3T -e AKIA -e ASIA -e ABIA -e ACCA -e ghp_ -e gho_ -e ghu_ -e ghs_ -e ghr_ -e github_pat_ \
+       -e k_live_ -e k_test_ -e xox -e xapp- -e AIza -e 'PRIVATE KEY' -e eyJ <<< "$1"; then
+    for pair in "${SLH_SHAPED_CLASSES[@]}"; do
+      if LC_ALL=C grep -qE -- "${pair#*|}" <<< "$1"; then printf '%s' "${pair%%|*}"; return 0; fi
+    done
+  fi
   pair="$(printf '%s\n' "$1" | LC_ALL=C awk "$SLH_SHAPED_AWK")" || return 2
   [ -n "$pair" ] || return 1
   printf '%s' "$pair"
@@ -603,7 +680,7 @@ SLH_SCAN_EXCLUSIONS_STATE=""
 SLH_SCAN_EMDASH=off
 slh_scan_exclusions_load() { # slh_scan_exclusions_load <proj> -> 0 with SLH_SCAN_EXCLUSIONS set, 1 after refusing
   # THE ENTRIES ARE PREFIXED AND COUNTED, because `$(jq ...)` strips trailing newlines and an empty array read as one empty entry.
-  local proj="$1" raw verdict glob_rule lit out="" declared="" seen=0
+  local proj="$1" raw verdict glob_rule lit out="" declared="" seen=0 __ds=// __s1=/ __wild="[*?/]"
   if [ -n "$SLH_SCAN_EXCLUSIONS_STATE" ]; then
     [ "$SLH_SCAN_EXCLUSIONS_STATE" = "ok" ] && return 0
     return 1
@@ -677,7 +754,7 @@ Or remove the key to scan every path. Next: set \"scan_exclusions\" to an array 
     esac
     seen=$((seen + 1))
     # NORMALISED as role paths are, because "./vendor", "/vendor" and "vendor/" name one directory.
-    glob_rule="$(printf '%s' "$glob_rule" | tr -s '/')"
+    while [ "${glob_rule#*//}" != "$glob_rule" ]; do glob_rule="${glob_rule//$__ds/$__s1}"; done # squeezed in the shell: no tool to die mid-read
     glob_rule="${glob_rule#/}"
     while [ "${glob_rule#./}" != "$glob_rule" ]; do glob_rule="${glob_rule#./}"; done
     while [ "${glob_rule%/}" != "$glob_rule" ]; do glob_rule="${glob_rule%/}"; done
@@ -698,7 +775,7 @@ Next: write the entry in \"scan_exclusions\" as git records the path, for exampl
         ;;
     esac
     # A PATTERN MUST NAME SOMETHING: all wildcards matches every path, and that is no scope.
-    lit="$(printf '%s' "$glob_rule" | tr -d '*?/')"
+    lit="${glob_rule//$__wild/}"
     if [ -z "$lit" ]; then
       SLH_SCAN_EXCLUSIONS_STATE="bad"
       slh_refuse "SLH-SCAN-EXCLUSION-CATCHALL" ".claude/sdd.json declares a scan exclusion made only of wildcards, which matches every path in the repository and would switch the em-dash and secret scans off entirely while looking like a scoping decision. The exclusion set scopes these scans to make foreign content committable; it is not an off switch. \
@@ -756,7 +833,7 @@ slh_scan_scoped_added() { # slh_scan_scoped_added <diff-text> <globs> <what-it-i
     g="$(slh_path_excluded "$p" "$globs")" || continue
     ex="$ex$p
 "
-    slh_line "%t: %n was NOT scanned (matched \"%t\" in %t scan_exclusions). Nothing in that file was read by the em-dash or secret scan." "$where" "$p" "$g" "${SLH_SCAN_CFG_SAID:-.claude/sdd.json}" # pre-push names the file it read, which may be the file of a pushed tip (spec 0226)
+    slh_line "%t: %n was NOT scanned (matched \"%t\" in %t scan_exclusions). Nothing in that file was read by the em-dash or secret scan." "$where" "$p" "$g" "${SLH_SCAN_CFG_SAID:-.claude/sdd.json}" # pre-push names the file it read, which may be the file of a pushed tip
     printf 'setlist [SLH-SCAN-EXCLUDED]: %s\n' "$SLH_LINE" >&2
   done <<EOF
 $paths
@@ -767,7 +844,7 @@ EOF
 # slh_scan_added <proj> <diff-text> <what-it-is> Reads a unified diff and refuses on added lines only, so pre-existing content is never re-judged by a later layer.
 slh_rows_newly_closed() {
   local status_new="$1" status_old="$2" num
-  printf '%s\n' "$status_new" | sed 's/\\|/ /g' | awk -F'|' 'NF >= 5 { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); if ($2 ~ /^[0-9]+[a-z]*$/) print $2 }' | while IFS= read -r num; do  # sed: GFM escaped pipe is literal, not a field separator (round 11)
+  printf '%s\n' "$status_new" | sed 's/\\|/ /g' | awk -F'|' 'NF >= 5 { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); if ($2 ~ /^[0-9]+[a-z]*$/) print $2 }' | while IFS= read -r num; do  # sed: GFM escaped pipe is literal, not a field separator
     [ -n "$num" ] || continue
     if slh_row_closed "$status_new" "$num" && ! slh_row_closed "$status_old" "$num"; then
       printf '%s\n' "$num"
@@ -866,6 +943,14 @@ SLH_CHORE_DONE_RE='^[-*+>[:space:]]*(CHORE-[0-9]+)[[:space:]]*:[[:space:]]*DONE(
 # (comments, fences, quotes, HTML blocks) before a plain grep runs over what remains.
 SLH_LIVE_TEXT_AWK='{ __l=$0; sub(/\r$/,"",__l); __para=PARA; PARA=0; if (incmt) { if (index(__l, "-->")) incmt = 0; next } if (inhtml) { if (index(tolower(__l), htag)) inhtml = 0; next } if (!fence) { while ((__ci=index(__l, "<!--")) > 0) { __after=substr(__l, __ci+2); __cj=index(__after, "-->"); if (__cj > 0) { __l = substr(__l, 1, __ci-1) substr(__after, __cj+3) } else { __l = substr(__l, 1, __ci-1); incmt = 1; break } } } __t=__l; __d=0; while (1) { __save=__t; sub(/^ ? ? ?/,"",__t); if (__t ~ /^>/) { sub(/^> ?/,"",__t); __d++ } else { __t=__save; break } } if (fence) { if (__d==fbq && !(__t ~ /^(    |\t)/)) { __x=__t; sub(/^[[:space:]]*/,"",__x); __c=substr(__x,1,1); if (__c==fch) { __m=0; while(substr(__x,__m+1,1)==__c) __m++; __raw=substr(__x,__m+1); __r=__raw; gsub(/[[:space:]]/,"",__r); if (__m>=flen && __r=="") fence=0 } } next } __hx=tolower(__t); sub(/^[[:space:]]*/,"",__hx); if (__hx ~ /^<(script|style|textarea|pre)([ \t>]|$)/) { if (__hx ~ /^<script/) htag="</script>"; else if (__hx ~ /^<style/) htag="</style>"; else if (__hx ~ /^<textarea/) htag="</textarea>"; else htag="</pre>"; if (index(__hx, htag)) { next } inhtml=1; next } __ic=__t; __peeled=0; while (1) { __s2=__ic; sub(/^ ? ? ?/,"",__ic); if (__ic ~ /^([-*+]|[0-9]+[.)])[ \t]/) { sub(/^([-*+]|[0-9]+[.)]) ?/,"",__ic); __peeled=1 } else if (__ic ~ /^>/) { sub(/^> ?/,"",__ic); __peeled=1 } else { __ic=__s2; break } } if (__peeled && __ic ~ /^(    |\t)/) { next } if (__d>0 && __t ~ /^(    |\t)/) { next } if (__d==0 && __t ~ /^(    |\t)/) { if (!__para) next } __o=__t; sub(/^([-*+]|[0-9]+[.)])[[:space:]]+/,"",__o); sub(/^[[:space:]]*/,"",__o); __c=substr(__o,1,1); if (__c=="`" || __c=="~") { __m=0; while(substr(__o,__m+1,1)==__c) __m++; __raw=substr(__o,__m+1); __r=__raw; gsub(/[[:space:]]/,"",__r); if (__m>=3 && !(__c=="`" && index(__raw,"`"))) { fence=1; fch=__c; flen=__m; fbq=__d; next } } if ((__d>0 || __peeled) && __ic ~ /^[[:space:]]*[|]/) next; print __l; if (__l ~ /^[[:space:]]*$/) { intable=0 } else if (__d==0) { __ps=__t; sub(/^[[:space:]]*/,"",__ps); if (__ps ~ /^\|?[ \t|:-]*-[ \t|:-]*$/ && index(__ps,"|")) { intable=1 } else if (index(__ps,"|") && intable) { } else { intable=0; if (!(__ps ~ /^#+([ \t]|$)/) && !(__ps ~ /^[-=]+[ \t]*$/) && !(__ps ~ /^[*_]+[ \t]*$/)) PARA=1 } } }'
 
+# THE LIVE TEXT, READ FOR ITS STATUS: an awk that stops mid-read leaves an empty page, and an empty page reads as
+# no spec active, so the approval walk and the close checks would find nothing to ask about. It refuses instead.
+slh_live_text() { # slh_live_text <text> -> SLH_LIVE, the text under the rule above; 1 after refusing an awk that stopped
+  SLH_LIVE="$(slh_text "$1" | awk "$SLH_LIVE_TEXT_AWK")" && return 0
+  SLH_REFUSED=1
+  slh_refuse "SLH-NO-TOOLCHAIN" "awk stopped while reading the live text of specs/STATUS.md, so which specs are live cannot be established, and an empty page would read as no spec at all. Hooks fail closed by design. Next: run echo x | awk 1 here; a working awk prints x."
+  return 1
+}
 SLH_REFUSED=0
 
 # Set to 1 by a CALLER (the pre-commit squash-landing branch) before slh_verify_close when the verified commit will have a SINGLE parent, where no merge asks the ownership question:
@@ -882,7 +967,7 @@ SLH_CLOSE_SINGLE_PARENT=0
 #   slh_scan_text_past_attributes <proj> commit <c>       one non-merge commit against its parent
 # The combined diff of a merge commit (--cc) prints "Binary files differ" under --text as well, so
 # the push walk does not ask it; that residue is named in Known limitations.
-slh_scan_text_past_attributes() { # slh_scan_text_past_attributes <proj> <cached|commit> [<rev>]; 2 after refusing a git read that failed (spec 0195)
+slh_scan_text_past_attributes() { # slh_scan_text_past_attributes <proj> <cached|commit> [<rev>]; 2 after refusing a git read that failed
   local proj="$1" kind="$2" rev="${3:-}" rec path head nul o st=0 lst ps
   # Each kind spells its git subcommand where it runs, because the plugin directory
   # scanner refuses a git subcommand built from a run-time array. The git arguments are unchanged.
@@ -1052,16 +1137,19 @@ SLH_RECORD_FACTS_JQ='((.specs // {})[$num]) | if . == null then "absent" elif ((
 SLH_RECORD_CHORE_FILES_JQ='(((.chores // {})[$id].files) // []) | .[]'
 
 # THE OWNERSHIP FACT: `Owns:` header lines inside the HASHED RANGE of the spec (first line to
-# the line before "## Closing report", the boundary scripts/spec-hash.sh cuts, so attestation
-# custody signs the declaration). Grammar: `Owns: ` at column 0 and ONE verbatim repo-relative
+# the line before the first "## Closing report" outside a closed fence, the boundary
+# scripts/spec-hash.sh cuts, so attestation custody signs the declaration; a fence never closed
+# hides nothing). The lines are kept and read at the end, because only a later line says whether
+# a fence closes. Grammar: `Owns: ` at column 0 and ONE verbatim repo-relative
 # path, no globs, quoting or directories, because a set you cannot enumerate is an exemption.
 # Anything outside the grammar prints as a "!" token, and the consumer REFUSES on any "!".
 # The trunk audit reads this one: its single-parent arm asks the same
 # question of the pushed history.
-SLH_OWNS_AWK='{ l=$0; sub(/\r$/,"",l) } l ~ /^##[[:space:]]*Closing report/{r=1} r!=1 && l=="Tier: lite"{t=1} l ~ /^Owns:/{ if(r==1){print "!range";next} if(substr(l,1,6) != "Owns: "){print "!shape";next} p=substr(l,7); if(p=="" || p ~ /^[ \t]/ || p ~ /[ \t]$/ || index(p,"*") || index(p,"?") || index(p,"[") || index(p,"]") || index(p,"\\") || index(p,"\"") || index(p,"\047") ||
- substr(p,1,1)=="/" || substr(p,1,2)=="./" || substr(p,length(p),1)=="/" || p ~ /(^|\/)\.\.(\/|$)/){print "!shape";next} n++; print p } END{ if(t && n>5) print "!lite-oversized" }'
+SLH_OWNS_AWK='{ A[NR]=$0; l=$0; sub(/\r$/,"",l); u=l; sub(/^[[:space:]]*/,"",u); c=substr(u,1,1); f=0; if ((c=="`" || c=="~") && l ~ /^ ? ? ?[`~]/) { m=0; while (substr(u,m+1,1)==c) m++; w=substr(u,m+1); v=w; gsub(/[[:space:]]/,"",v); if (m>=3 && !(c=="`" && index(w,"`"))) f=1 } if (f) { if (!o) { o=1; fc=c; fl=m; h=0; next } if (c==fc && m>=fl && v=="") { o=0; h=0; next } } if (!e && $0 ~ /^##[[:space:]]*Closing report/) { if (!o) e=NR; else if (!h) h=NR } }
+ END{ N=NR; if (!e && o && h) e=h; for (i=1; i<=N; i++) { l=A[i]; sub(/\r$/,"",l); r=(e && i>=e); if (!r && l=="Tier: lite") t=1; if (l !~ /^Owns:/) continue; if (r) { print "!range"; continue } if (substr(l,1,6) != "Owns: ") { print "!shape"; continue } p=substr(l,7); if (p=="" || p ~ /^[ \t]/ || p ~ /[ \t]$/ || index(p,"*") || index(p,"?") || index(p,"[") || index(p,"]") || index(p,"\\") || index(p,"\"") || index(p,"\047") ||
+ substr(p,1,1)=="/" || substr(p,1,2)=="./" || substr(p,length(p),1)=="/" || p ~ /(^|\/)\.\.(\/|$)/) { print "!shape"; continue } n++; print p } if (t && n>5) print "!lite-oversized" }'
 
-slh_record_present() { # slh_record_present <proj> <rev>  ("" means the index): 0 present, 1 absent, 2 a read that failed, refused by name (spec 0195)
+slh_record_present() { # slh_record_present <proj> <rev>  ("" means the index): 0 present, 1 absent, 2 a read that failed, refused by name
   local o st=0
   if [ -z "$2" ]; then
     slh_git_z "$1" ls-files --cached -z -- .claude/status.json || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
@@ -1114,7 +1202,8 @@ Or restore it from HEAD. Next: run jq . .claude/status.json to find the error, a
   else
     # The page, read from the index or the tree; a read that fails refuses.
     page="$(slh_git_blob "$proj" "$rev" specs/STATUS.md "the STATUS.md page${rev:+ at $rev}")" || return 1
-    slh_attest_active_specs "$(slh_text "$page" | awk "$SLH_LIVE_TEXT_AWK")"
+    slh_live_text "$page" || return 1
+    slh_attest_active_specs "$SLH_LIVE"
   fi
 }
 
@@ -1204,7 +1293,7 @@ Next: set \"trunk\" in .claude/sdd.json to the plain local branch name, for exam
   fi
 
   # AND THE CASE-VARIANT SPELLING: "MAIN" resolves on a case-insensitive filesystem, so the STORED spelling in git is returned.
-  v="$(slh_canonical_branch "$proj" "$v")" || return 1 # a listing that failed refused by name inside (spec 0237, fix round 3)
+  v="$(slh_canonical_branch "$proj" "$v")" || return 1 # a listing that failed refused by name inside
 
   printf '%s' "$v"
 }
@@ -1230,11 +1319,21 @@ Refusing rather than treating an unreadable config as a project with no feature 
   # A GLOB IN A ROLE VALUE IS REFUSED AT READ TIME: the close verification
   # expanded it against the working directory while the trunk audit matched it literally,
   # so one spelling gave two answers. A glob is not a path this layer can decide by.
-  local __roles_raw __r
-  __roles_raw="$(jq -r 'if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string")' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null \
-    | grep -v '^$' | grep -v '^\.$' || true)" # fail-open-ok: no declared role paths, the pre-feature path this reader has always taken (the comment above)
-  while IFS= read -r __r; do
-    [ -n "$__r" ] || continue
+  local __roles_raw __r __rest __roles_out=""
+  # Every value read, an empty one too: the x keeps the trailing newlines a command substitution drops.
+  __roles_raw="$(jq -r 'if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string")' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null; printf x)" # fail-open-ok: no declared role paths, the pre-feature path this reader has always taken (the comment above)
+  __rest="${__roles_raw%x}"
+  while [ -n "$__rest" ]; do
+    __r="${__rest%%$'\n'*}"
+    case "$__rest" in *$'\n'*) __rest="${__rest#*$'\n'}" ;; *) __rest="" ;; esac
+    # A ROLE THAT NAMES NO DIRECTORY (empty, ., ./, /, //) is refused: with its leading ./ and its
+    # slashes read away nothing is left, so it would mean the whole tree or nothing and guard no code.
+    slh_role_norm_v "$__r"
+    if [ -z "$SLH_ROLE_NORMED" ]; then
+      slh_refuse "SLH-ROLES-SHAPE" ".claude/sdd.json declares the role path %n in \"roles\", which names no directory: with its leading ./ and its slashes read away nothing is left, so it would mean the whole tree or nothing, and either reading guards no code. \
+Next: in .claude/sdd.json, replace %n in \"roles\" with the directory your code lives in, or remove that entry." "$__r" "$__r"
+      return 1
+    fi
     case "$__r" in
       *'*'*|*'?'*|*'['*)
         slh_refuse "SLH-ROLES-SHAPE" ".claude/sdd.json declares the role path %n, which carries a glob character (* ? [). The layers that read this list would not agree about it: the close verification would expand it against the working directory while the push-time audit matches it literally, so one spelling would mean two different sets and work could reach the trunk unchallenged. \
@@ -1256,24 +1355,39 @@ Next: replace %n in \"roles\" with the directory it means, one role per path." "
         slh_refuse "SLH-ROLES-SHAPE" ".claude/sdd.json declares the role path %n, which has a . segment after its start. Git records no path with one, so the role would match nothing at any layer and the work under it would reach the trunk unchallenged, with nothing said. Next: replace %n in \"roles\" with the directory path from the repository root." "$__r" "$__r"
         return 1 ;;
     esac
-  done <<EOF
-$__roles_raw
-EOF
-  printf '%s\n' "$__roles_raw" | grep -v '^$' || true # fail-open-ok: grep exits non-zero when the list is empty, which is the no-roles case the caller reads as no feature code
+    __roles_out="$__roles_out$__r
+"
+  done
+  printf '%s' "$__roles_out"
 }
 
 # The one normalisation every reader of a role path uses: leading ./
 # dropped, runs of / collapsed, a leading and a trailing / removed. Written out at
 # three sites, it was forgotten at a fourth, where `src/` then matched nothing.
-slh_role_norm() { # slh_role_norm <role> -> the comparable path, empty when there is none
+# THE ONE CASE FOLD: the ASCII fold the C locale gives tr, A to Z and nothing else, with the trailing newlines a
+# command substitution drops dropped too, so a name folds to the bytes the tr pipeline gave it. In the shell, so a
+# tr that dies mid-read can never turn a name into an empty answer that matches another empty one.
+slh_fold() { # slh_fold <text> -> SLH_FOLD
+  local v="$1"
+  v="${v//A/a}"; v="${v//B/b}"; v="${v//C/c}"; v="${v//D/d}"; v="${v//E/e}"; v="${v//F/f}"; v="${v//G/g}"
+  v="${v//H/h}"; v="${v//I/i}"; v="${v//J/j}"; v="${v//K/k}"; v="${v//L/l}"; v="${v//M/m}"; v="${v//N/n}"
+  v="${v//O/o}"; v="${v//P/p}"; v="${v//Q/q}"; v="${v//R/r}"; v="${v//S/s}"; v="${v//T/t}"; v="${v//U/u}"
+  v="${v//V/v}"; v="${v//W/w}"; v="${v//X/x}"; v="${v//Y/y}"; v="${v//Z/z}"
+  while [ "${v%$'\n'}" != "$v" ]; do v="${v%$'\n'}"; done
+  SLH_FOLD="$v"
+}
+slh_role_norm_v() { # slh_role_norm_v <role> -> SLH_ROLE_NORMED, the comparable path, empty when there is none; no fork
   local rp="$1"
-  local ds=// s=/ # runs of / squeezed in the shell, not by tr, which saves a fork (spec 0179)
+  local ds=// s=/ # runs of / squeezed in the shell, not by tr, which saves a fork and cannot die mid-read
   while [ "${rp#./}" != "$rp" ]; do rp="${rp#./}"; done
   while [ "${rp#*//}" != "$rp" ]; do rp="${rp//$ds/$s}"; done
   rp="${rp#/}"
   rp="${rp%/}"
   [ "$rp" = "." ] && rp=""
-  printf '%s' "$rp"
+  SLH_ROLE_NORMED="$rp"
+}
+slh_role_norm() { # slh_role_norm <role> -> the comparable path on stdout, empty when there is none
+  slh_role_norm_v "$1"; printf '%s' "$SLH_ROLE_NORMED"
 }
 
 # A BRANCH NAME IS A REF, NOT A STRING: on a case-insensitive filesystem HEAD can answer "MAIN", so names compare by the stored spelling in git.
@@ -1321,7 +1435,7 @@ SLH_CTRL_OCTAL='\0001\0002\0003\0004\0005\0006\0007\0010\0011\0012\0013\0014\001
 SLH_CTRL_CHARS="$(printf '%b' "$SLH_CTRL_OCTAL")"
 
 # Files staged for this commit, relative to HEAD (the whole index without one); the filter serves the ownership arm, which a deletion cannot fail.
-slh_staged_files() { # slh_staged_files <proj> [diff-filter]; 2 after refusing a listing that failed (spec 0195)
+slh_staged_files() { # slh_staged_files <proj> [diff-filter]; 2 after refusing a listing that failed
   # NUL-SEPARATED, AS touches_role IN THE AUDIT READS. Without -z git QUOTES a
   # name carrying a non-ASCII byte, a quote, a backslash or a control character, so
   # src/café.js failed every role test and an unspecced merge passed this hook. Each name is
@@ -1330,7 +1444,7 @@ slh_staged_files() { # slh_staged_files <proj> [diff-filter]; 2 after refusing a
   local proj="$1" filt="${2:-}" st=0 n i out="" head=""
   local -a recs=()
   git -C "$proj" rev-parse -q --verify HEAD >/dev/null 2>&1 && head=HEAD
-  slh_git_z "$proj" diff --cached --name-only -z --no-renames ${filt:+--diff-filter="$filt"} ${head:+"$head"} || st=$SLH_Z_RC
+  slh_git_z "$proj" diff --cached --ignore-submodules=none --name-only -z --no-renames ${filt:+--diff-filter="$filt"} ${head:+"$head"} || st=$SLH_Z_RC
   recs=(${SLH_Z[@]+"${SLH_Z[@]}"}); n=${#recs[@]}
   # An empty list is "nothing staged" only when git answered; a failed listing refuses.
   [ "$st" = "0" ] || { slh_git_failed "$st" "diff --cached --name-only -z" "the list of staged files"; return 2; }
@@ -1352,7 +1466,7 @@ slh_staged_files() { # slh_staged_files <proj> [diff-filter]; 2 after refusing a
       *["$SLH_CTRL_CHARS"]*)
         if [ -z "$dels" ] && [ -z "$filt" ]; then
           dels="-"
-          slh_git_z "$proj" diff --cached --name-only -z --no-renames --diff-filter=D ${head:+"$head"} || dst=$SLH_Z_RC
+          slh_git_z "$proj" diff --cached --ignore-submodules=none --name-only -z --no-renames --diff-filter=D ${head:+"$head"} || dst=$SLH_Z_RC
           drecs=(${SLH_Z[@]+"${SLH_Z[@]}"})
           [ "$dst" = "0" ] || { slh_git_failed "$dst" "diff --cached --name-only -z --diff-filter=D" "the list of staged deletions"; return 2; }
         fi
@@ -1393,7 +1507,7 @@ slh_row_closed() { # slh_row_closed <status-text> <num>
   # GFM ESCAPED PIPE: `\|` is literal in a cell, so it becomes a space before the split, which keeps CLOSED in field 4:
   printf '%s\n' "$1" | sed 's/\\|/ /g' | SLH_NUM="$2" awk -F'|' '
     function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
-    # AS TEXT (spec 0237, fix round 2): a field and an ENVIRON value are both strnum, so an unpadded cell 3,
+    # AS TEXT: a field and an ENVIRON value are both strnum, so an unpadded cell 3,
     # 03 or 3.0 equalled 0003 as a number on every awk; the concatenation with "" makes each a string.
     NF >= 4 && (trim($2) "") == (ENVIRON["SLH_NUM"] "") {
       s = toupper(trim($4))
@@ -1519,7 +1633,8 @@ slh_codeowners_load() { # slh_codeowners_load <proj> [rev] -> 0 with the file re
       # fell through to a root CODEOWNERS the forge would never consult.
       if ! text="$(cat "$proj/$cand" 2>/dev/null)"; then
         SLH_CODEOWNERS_STATE="bad"; SLH_CODEOWNERS_PATH="$cand"
-        slh_refuse "SLH-CODEOWNERS-UNREADABLE" "%t exists and cannot be read (a permissions problem, not a grammar one), so a close that declares files cannot be checked against it; an ownership file the forge would consult is not skipped as absent. Or remove it. Next: make %t readable, for example with chmod u+r %t." "$cand" "$cand" "$cand"
+        slh_refuse "SLH-CODEOWNERS-UNREADABLE" "%t exists and cannot be read (a permissions problem, not a grammar one), so a close that declares files cannot be checked against it; an ownership file the forge would consult is not skipped as absent. \
+Removing the file also clears this, and is the repository owner's decision: it gives up the ownership check, so no close is compared with the owners it names and the forge stops requiring their review. Next: make %t readable, for example with chmod u+r %t." "$cand" "$cand" "$cand"
         return 1
       fi
     fi
@@ -1540,7 +1655,7 @@ The reader accepts the core grammar the forges share (a path pattern with /, * a
 }
 slh_codeowners_owners_of() { # slh_codeowners_owners_of <file> -> the owners of the last matching pattern, space-separated (empty when none)
   [ "$SLH_CODEOWNERS_STATE" = "ok" ] || return 0
-  printf '%s\n' "$SLH_CODEOWNERS_TEXT" | SLH_CO_FILE="$1" awk -v mode=owners "$SLH_CODEOWNERS_AWK" # the file through ENVIRON, never escape-decoded (spec 0224)
+  printf '%s\n' "$SLH_CODEOWNERS_TEXT" | SLH_CO_FILE="$1" awk -v mode=owners "$SLH_CODEOWNERS_AWK" # the file through ENVIRON, never escape-decoded
 }
 # slh_owns_codeowners_check <what> <verdict-mode> <identity-kind> <identity> <file...>: an unmatched identity is reported, never refused.
 SLH_CODEOWNERS_RESOLVER=""
@@ -1548,13 +1663,13 @@ slh_owns_codeowners_check() {
   local what="$1" mode="$2" kind="$3" ident="$4"; shift 4
   local f owners o matched unresolved lc_ident lc_o ans
   [ "$SLH_CODEOWNERS_STATE" = "ok" ] || return 0
-  lc_ident="$(printf '%s' "$ident" | tr '[:upper:]' '[:lower:]')"
+  slh_fold "$ident"; lc_ident="$SLH_FOLD"
   for f in "$@"; do
     owners="$(slh_codeowners_owners_of "$f")"
     [ -n "$owners" ] || continue
     matched=0; unresolved=""
     for o in $owners; do
-      lc_o="$(printf '%s' "$o" | tr '[:upper:]' '[:lower:]')"
+      slh_fold "$o"; lc_o="$SLH_FOLD"
       case "$kind:$o" in
         email:@*)
           unresolved="$unresolved $o" ;;
@@ -1613,7 +1728,7 @@ slh_attest_load() { # slh_attest_load <proj>
   fi
   if ! command -v jq >/dev/null 2>&1; then
     SLH_ATTEST_STATE="bad"
-    slh_refuse "SLH-ATTEST-UNVERIFIABLE" "jq is required to read the attestation declaration from .claude/sdd.json and is not installed, so whether this project requires an approval attestation could not be determined. That is not the same as 'not required'. A project that does not use the integrity chain sets \"attestation\": {\"required\": false}. \
+    slh_refuse "SLH-ATTEST-UNVERIFIABLE" "jq is required to read the attestation declaration from .claude/sdd.json and is not installed, so whether this project requires an approval attestation could not be determined. That is not the same as 'not required', and it is not cleared by setting \"required\": false, because reading that setting needs jq too. \
 Next: install jq, then run the git command again."
     return 1
   fi
@@ -1642,13 +1757,14 @@ Refusing rather than treating an unread file as a project that requires nothing.
     shape)
       SLH_ATTEST_STATE="bad"
       slh_refuse "SLH-ATTEST-UNVERIFIABLE" ".claude/sdd.json has an \"attestation\" block that is not an object with string \"custody\" and \"verify_with\" values, so the custody this project claims cannot be read. Refusing rather than guessing: an unreadable custody declaration is the one state worse than declaring none, because it looks like a decision and establishes nothing. \
-Or remove the block. Next: write it as {\"required\": true, \"custody\": \"signer\", \"verify_with\": \".claude/approvers.pub\"}."
+Removing the block also clears this, and is the repository owner's decision: it gives up the approval check, so no commit is then refused for a spec nobody approved. Next: write it as {\"required\": true, \"custody\": \"signer\", \"verify_with\": \".claude/approvers.pub\"}."
       return 1
       ;;
     incomplete)
       SLH_ATTEST_STATE="bad"
       slh_refuse "SLH-ATTEST-UNVERIFIABLE" ".claude/sdd.json declares \"attestation\": {\"required\": true} without a \"custody\" and a \"verify_with\", so this project requires an approval it has given nobody a way to check. \
-THIS IS A REFUSAL AND NOT A DEFAULT: a half-configured integrity chain would verify nothing while reporting green, which is the failure this whole mechanism exists to remove. Or set \"required\": false. Next: add a \"custody\" (\"signer\", \"ci-secret\" or \"forge\") and a \"verify_with\" file to the block."
+THIS IS A REFUSAL AND NOT A DEFAULT: a half-configured integrity chain would verify nothing while reporting green, which is the failure this whole mechanism exists to remove. \
+Setting \"required\": false also clears this, and is the repository owner's decision: it gives up the approval check, so no commit is then refused for a spec nobody approved. Next: add a \"custody\" (\"signer\", \"ci-secret\" or \"forge\") and a \"verify_with\" file to the block."
       return 1
       ;;
     on) ;;
@@ -1683,10 +1799,12 @@ THIS IS A REFUSAL AND NOT A DEFAULT: a half-configured integrity chain would ver
 # is the price of the independence of the stamped hooks.
 slh_attest_hash_stdin() { # slh_attest_hash_stdin  <spec bytes on stdin>
   local out=""
+  # THE CUT: the lines before the first "## Closing report" outside a closed fence, read at the end
+  # because only a later line says whether a fence closes; a fence never closed hides nothing.
   if command -v sha256sum >/dev/null 2>&1; then
-    out="$(awk 'BEGIN{keep=1} /^##[[:space:]]*Closing report/{keep=0} keep' | grep -v '^[-*+[:space:]]*Spec-hash:' | sha256sum | cut -d' ' -f1)"
+    out="$(awk '{ L[NR] = $0; l = $0; sub(/\r$/, "", l); t = l; sub(/^[[:space:]]*/, "", t); c = substr(t, 1, 1); f = 0; if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(t, m + 1, 1) == c) m++; w = substr(t, m + 1); r = w; gsub(/[[:space:]]/, "", r); if (m >= 3 && !(c == "`" && index(w, "`"))) f = 1 } if (f) { if (!o) { o = 1; fc = c; fl = m; h = 0; next } if (c == fc && m >= fl && r == "") { o = 0; h = 0; next } } if (!e && $0 ~ /^##[[:space:]]*Closing report/) { if (!o) e = NR; else if (!h) h = NR } } END { if (!e && o && h) e = h; n = e ? e - 1 : NR; for (i = 1; i <= n; i++) print L[i] }' | grep -v '^[-*+[:space:]]*Spec-hash:' | sha256sum | cut -d' ' -f1)"
   elif command -v shasum >/dev/null 2>&1; then
-    out="$(awk 'BEGIN{keep=1} /^##[[:space:]]*Closing report/{keep=0} keep' | grep -v '^[-*+[:space:]]*Spec-hash:' | shasum -a 256 | cut -d' ' -f1)"
+    out="$(awk '{ L[NR] = $0; l = $0; sub(/\r$/, "", l); t = l; sub(/^[[:space:]]*/, "", t); c = substr(t, 1, 1); f = 0; if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(t, m + 1, 1) == c) m++; w = substr(t, m + 1); r = w; gsub(/[[:space:]]/, "", r); if (m >= 3 && !(c == "`" && index(w, "`"))) f = 1 } if (f) { if (!o) { o = 1; fc = c; fl = m; h = 0; next } if (c == fc && m >= fl && r == "") { o = 0; h = 0; next } } if (!e && $0 ~ /^##[[:space:]]*Closing report/) { if (!o) e = NR; else if (!h) h = NR } } END { if (!e && o && h) e = h; n = e ? e - 1 : NR; for (i = 1; i <= n; i++) print L[i] }' | grep -v '^[-*+[:space:]]*Spec-hash:' | shasum -a 256 | cut -d' ' -f1)"
   fi
   # PRESENT IS NOT WORKING. A hasher that exists and exits nonzero prints nothing, and an empty digest compared against a recorded one is not "no drift", it is no answer.
   printf '%s' "$out"
@@ -1699,7 +1817,7 @@ slh_attest_spec_hash() { # slh_attest_spec_hash <spec-file>
 }
 
 # READING A PATH FROM EITHER SOURCE (the working tree or a revision), so the verifier below has exactly one body.
-slh_attest_exists() { # slh_attest_exists <proj> <rev> <path>: 0 there, 1 not, 2 a read that failed at a revision, refused by name (spec 0195)
+slh_attest_exists() { # slh_attest_exists <proj> <rev> <path>: 0 there, 1 not, 2 a read that failed at a revision, refused by name
   local o st=0
   if [ -z "$2" ]; then
     [ -f "$1/$3" ]
@@ -1871,14 +1989,15 @@ slh_attest_require() { # slh_attest_require <proj> <spec-path> <where> [rev]
           *) SLH_REFUSED=1; return 1 ;;
         esac
       fi
-      local dnum; dnum="${spec##*/}"; dnum="${dnum%%-*}" # the number alone, by the expansion above: a name across a newline keeps no second line (spec 0235, row 3)
+      local dnum; dnum="${spec##*/}"; dnum="${dnum%%-*}" # the number alone, by the expansion above: a name across a newline keeps no second line
       slh_line "%t: spec %t's approval is declared under \"forge\" custody; this layer verified the document's bytes against the spec (no drift) and does NOT verify the approval, which the forge check verifies against the protected trunk when this work reaches a pull request. This is not an approval and is not treated as one here." "$where" "$dnum"
       printf 'setlist [SLH-ATTEST-DEFERRED] %s\n' "$SLH_LINE" >&2
       return 0
       ;;
     NO-ATTESTATION)
-      slh_refuse "SLH-ATTEST-MISSING" "%t: this project declares \"attestation\": {\"required\": true} and %n has no approval attestation at specs/attest/. A commit carrying feature code while that spec is ACTIVE must be covered by an approval over the spec's CURRENT bytes. \
-A project not running the integrity chain sets \"required\": false. (Declared custody: %t.) Next: approve the spec with /setlist:checkpoint in an interactive session, where the human is." \
+      slh_refuse "SLH-ATTEST-MISSING" "%t: this project declares \"attestation\": {\"required\": true} and %n has no approval attestation at specs/attest/. A commit carrying feature code while that spec is ACTIVE must be covered by an approval over the spec's CURRENT bytes (declared custody: %t). \
+Setting \"required\": false is the repository owner's decision and gives up the approval check, so feature code then lands on a spec nobody approved: \
+it clears this commit at once, and at the forge check, where the trunk already requires approval, it applies from the pull request after the one that carries it. Next: approve the spec with /setlist:checkpoint in an interactive session, where the human is." \
         "$where" "$spec" "$SLH_ATTEST_CUSTODY"
       ;;
     MALFORMED)
@@ -1948,13 +2067,11 @@ slh_attest_walk() { # slh_attest_walk <proj> <what> <tip> <rev-list-arg...>
     # what pre-commit refused; read through the reader family.
     # A commit git could not render refuses by name: read as no files, it carried no
     # feature code, and the approval check passed a push it had not read.
-    slh_git_z "$proj" show --root --name-only -z --format= --no-ext-diff --cc --no-renames --no-show-signature --no-color "$c" \
+    slh_git_z "$proj" show --root --ignore-submodules=none --name-only -z --format= --no-ext-diff --cc --no-renames --no-show-signature --no-color "$c" \
       || { slh_git_failed "$SLH_Z_RC" "show --root --name-only -z --cc $c" "the files of a commit this push publishes"; return 1; }
     while IFS= read -r rp; do
       [ -n "$rp" ] || continue
-      rp="$(printf '%s' "$rp" | tr -s '/')"; rp="${rp#/}"
-      while [ "${rp#./}" != "$rp" ]; do rp="${rp#./}"; done
-      while [ "${rp%/}" != "$rp" ]; do rp="${rp%/}"; done
+      slh_role_norm_v "$rp"; rp="$SLH_ROLE_NORMED"
       [ -n "$rp" ] || continue
       # A ROLE IS A LITERAL PREFIX, as the trunk audit reads it: read as a
       # regular expression, `c++` made grep exit 2 and `a.b` matched `axb/`.
@@ -1990,7 +2107,7 @@ Next: commit specs/STATUS.md, the spec inventory, on the branch you push, then p
     # Read with the status git returns: through a pipe a failed read gave an empty inventory, no
     # ACTIVE spec, and nothing to check.
     status_text="$(slh_git_blob "$proj" "$tip" specs/STATUS.md "the inventory this push would publish")" || { SLH_REFUSED=1; return 1; }
-    status_text="$(slh_text "$status_text" | awk "$SLH_LIVE_TEXT_AWK")"
+    slh_live_text "$status_text" || return 1; status_text="$SLH_LIVE"
     active_specs="$(slh_attest_active_specs "$status_text")"
   fi
   for num in $active_specs; do
@@ -2064,7 +2181,7 @@ slh_merged_head() { # slh_merged_head <proj>
   if [ -f "$gd/MERGE_HEAD" ]; then
     heads="$(awk 'NF' "$gd/MERGE_HEAD" 2>/dev/null)"
   else
-    heads="$(compgen -v GITHEAD_ | grep -E '^GITHEAD_[0-9a-f]{40}$' | sed 's/^GITHEAD_//' || true)" # fail-open-ok: the variable-name listing on the GITHEAD_ prefix lists only those names (spec 0193); no variable is no merge head, and nothing below is excused by an empty read
+    heads="$(compgen -v GITHEAD_ | grep -E '^GITHEAD_[0-9a-f]{40}$' | sed 's/^GITHEAD_//' || true)" # fail-open-ok: the variable-name listing on the GITHEAD_ prefix lists only those names; no variable is no merge head, and nothing below is excused by an empty read
   fi
   [ "$(grep -c . <<< "$heads")" = "1" ] && printf '%s' "$heads"
   return 0
@@ -2158,7 +2275,9 @@ slh_chain_run() { # slh_chain_run <top> <hook-name> [hook args...] -> sets SLH_C
       if [ -z "$dir" ]; then :; elif slh_path_abs "$dir"; then dir="$dir/hooks"; else dir="$top/$dir/hooks"; fi ;;
     /*) dir="$v" ;;
     [A-Za-z]:/*) if slh_path_abs "$v"; then dir="$v"; else dir="$top/$v"; fi ;;
-    '~/'*) dir="$HOME/${v#\~/}" ;;
+    # A TILDE, ~/ or ~user/, expanded as git expands core.hooksPath, by git itself on a key only the command line
+    # sets (no file of any scope read); a user git cannot expand, or no HOME, leaves the layer unreachable.
+    '~'*) dir="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c setlist.chainpath="$v" config --type=path --get setlist.chainpath 2>/dev/null)" || dir="" ;;
     *) dir="$top/$v" ;;
   esac
   if [ -z "$dir" ] || [ ! -d "$dir" ]; then
@@ -2240,7 +2359,7 @@ slh_diagram_switch_on() { # slh_diagram_switch_on <proj> <base-rev> -> 0 when ar
     t="$(git -C "$proj" show "$base:$f" 2>/dev/null)" || return 2
     grep -qE '^Synced by:' <<< "$t" && return 0
   done
-  return 1 # fail-open-ok: a tree READ IN FULL that carries neither marker leaves the half UNARMED, exactly v1.14 behaviour; a read that failed returns 2 above
+  return 1 # fail-open-ok: a tree READ IN FULL that carries neither marker leaves the half UNARMED, exactly the behaviour before the half existed; a read that failed returns 2 above
 }
 
 # The text of one file at a revision, or in the index when the revision is empty:
@@ -2467,7 +2586,7 @@ slh_diagram_outside() { # slh_diagram_outside <path> -> 0 when the path is absol
   return 1
 }
 
-slh_diagram_path_exists() { # slh_diagram_path_exists <proj> <rev-or-""> <path>: 0 exists, 1 absent, 2 a read that failed (spec 0184)
+slh_diagram_path_exists() { # slh_diagram_path_exists <proj> <rev-or-""> <path>: 0 exists, 1 absent, 2 a read that failed
   local o
   if [ -z "$2" ]; then
     slh_git_z "$1" ls-files --cached -z -- "$3" || return 2; o="${SLH_Z[0]-}"
@@ -2569,7 +2688,7 @@ slh_diagram_check_nodes() { # slh_diagram_check_nodes <proj> <base> <rev-or-""> 
         slh_refuse "SLH-DIAGRAM-STALE-NODE" "%n draws a %t %n and marks it %% spec %t, a spec this commit closes, but that path does not exist in the tree under review. A %t the closing spec introduced must be true of the tree it closes against. Next: in %n, draw the path the code actually has, or drop it." "$f" "$kind" "$label" "$sp" "$kind" "$f"
         rc=1
       else
-        slh_report "SLH-DIAGRAM-STALE-NODE" "%n draws a %t %n%t, and that path does not exist in the tree under review. This is an EARLIER spec's drawing, so it is reported and not refused. The two honest exits: redraw it in this close and name the file in the diagram field, or retire it with a note." "$f" "$kind" "$label" "$([ "$sp" != "-" ] && printf ' (%%%% spec %s)' "$sp")"
+        slh_report "SLH-DIAGRAM-STALE-NODE" "%n draws a %t %n%t, and that path does not exist in the tree under review. This is an EARLIER spec's drawing, so it is reported and not refused. The two ways out: redraw it in this close and name the file in the diagram field, or retire it with a note." "$f" "$kind" "$label" "$([ "$sp" != "-" ] && printf ' (%%%% spec %s)' "$sp")"
       fi
     done <<EOF
 $(printf '%s\n' "$blob" | awk "$SLH_DIAGRAM_NODE_AWK")
@@ -2629,7 +2748,7 @@ slh_diagram_check_lockfile() { # slh_diagram_check_lockfile <proj> <base> <rev-o
   fi
   # A listing that failed refuses by name, never as a view that is not committed.
   [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-files or ls-tree under docs/diagrams/generated/" "the committed generated view"; return 1; }
-  n=${#SLH_Z[@]}; gen=""; [ "$n" -eq 0 ] || gen="$(printf '%s\n' "${SLH_Z[@]}")"; [ "$n" -ne 1 ] || gen="${SLH_Z[0]}" # the one name exactly (spec 0224)
+  n=${#SLH_Z[@]}; gen=""; [ "$n" -eq 0 ] || gen="$(printf '%s\n' "${SLH_Z[@]}")"; [ "$n" -ne 1 ] || gen="${SLH_Z[0]}" # the one name exactly
   if [ "${n:-0}" -eq 0 ]; then
     slh_refuse "SLH-DIAGRAM-SHAPE" "this instance declares diagram_command and commits no generated view under docs/diagrams/generated/, so the lockfile has nothing to lock. Removing diagram_command also clears it. Next: commit the command's output as one file under docs/diagrams/generated/."
     return 1
@@ -2654,7 +2773,7 @@ slh_rule_in_force() { # slh_rule_in_force <proj> <major.minor> -> 0 when the .cl
   # two because they read different trees and refuse differently.
   local v
   v="$(slh_index_show "$1" .claude/sdd.json)" || return 2
-  v="$(slh_stamp_version "$v")" # a stamp that does not read is the pre-rule exemption this function exists to state; a stamp git could not read refused above (spec 0195)
+  v="$(slh_stamp_version "$v")" # a stamp that does not read is the pre-rule exemption this function exists to state; a stamp git could not read refused above
   slh_version_at_least "$v" "$2"
 }
 
@@ -2693,7 +2812,7 @@ slh_version_down_report() { # slh_version_down_report <proj>; 2 after refusing a
   if [ -n "$gd" ] && [ -f "$gd/MERGE_HEAD" ]; then
     heads="$(awk 'NF' "$gd/MERGE_HEAD" 2>/dev/null || true)" # fail-open-ok: an unreadable MERGE_HEAD compares HEAD alone, which the audit at push covers
   else
-    heads="$(compgen -v GITHEAD_ | grep -E '^GITHEAD_[0-9a-f]{40}$' | sed 's/^GITHEAD_//' || true)" # fail-open-ok: the variable-name listing on the GITHEAD_ prefix lists only those names (spec 0193); none is HEAD alone
+    heads="$(compgen -v GITHEAD_ | grep -E '^GITHEAD_[0-9a-f]{40}$' | sed 's/^GITHEAD_//' || true)" # fail-open-ok: the variable-name listing on the GITHEAD_ prefix lists only those names; none is HEAD alone
   fi
   for h in HEAD $heads; do
     t="$(slh_git_blob "$1" "$h" .claude/sdd.json "the stamp of a parent of this merge ($h)")" || return 2
@@ -3025,8 +3144,8 @@ Part 3 of the edition shows the grammar, and only /setlist:checkpoint writes thi
   else
     # LIVE TEXT AT THE SOURCE: STATUS.md is judged as rendered, stripped ONCE here so no later reader is blind by default.
     # Each page read for its status first, then through the live-text rule on the same line.
-    status_new="$(slh_index_show "$proj" specs/STATUS.md)" || { SLH_REFUSED=1; return 1; }; status_new="$(slh_text "$status_new" | awk "$SLH_LIVE_TEXT_AWK")"
-    status_old="$(slh_head_show "$proj" specs/STATUS.md)" || { SLH_REFUSED=1; return 1; }; status_old="$(slh_text "$status_old" | awk "$SLH_LIVE_TEXT_AWK")"
+    status_new="$(slh_index_show "$proj" specs/STATUS.md)" || { SLH_REFUSED=1; return 1; }; slh_live_text "$status_new" || return 1; status_new="$SLH_LIVE"
+    status_old="$(slh_head_show "$proj" specs/STATUS.md)" || { SLH_REFUSED=1; return 1; }; slh_live_text "$status_old" || return 1; status_old="$SLH_LIVE"
     newly_closed="$(slh_rows_newly_closed "$status_new" "$status_old")"
   fi
 
@@ -3112,8 +3231,8 @@ EOF
         # The page of the merged head and that of HEAD, each read for its status: a page
         # that is not there completes nothing; a read that failed refuses by name.
         local __mhp __hp
-        __mhp="$(slh_git_blob "$proj" "$__mh" specs/STATUS.md "the merged branch's STATUS.md page")" || { SLH_REFUSED=1; return 1; }; __mhp="$(slh_text "$__mhp" | awk "$SLH_LIVE_TEXT_AWK")"
-        __hp="$(slh_head_show "$proj" specs/STATUS.md)" || { SLH_REFUSED=1; return 1; }; __hp="$(slh_text "$__hp" | awk "$SLH_LIVE_TEXT_AWK")"
+        __mhp="$(slh_git_blob "$proj" "$__mh" specs/STATUS.md "the merged branch's STATUS.md page")" || { SLH_REFUSED=1; return 1; }; slh_live_text "$__mhp" || return 1; __mhp="$SLH_LIVE"
+        __hp="$(slh_head_show "$proj" specs/STATUS.md)" || { SLH_REFUSED=1; return 1; }; slh_live_text "$__hp" || return 1; __hp="$SLH_LIVE"
         closing_chores="$(slh_chores_completed "$__mhp" "$__hp")"
       fi
     fi
@@ -3191,7 +3310,7 @@ The tier is a claim about size, and a claim the close cannot honour is refused r
       if grep -q '^!' <<< "$__owns_out"; then
         if [ "$SLH_CLOSE_SINGLE_PARENT" = "1" ]; then
           slh_refuse "SLH-OWNS-MALFORMED" "spec %t declares ownership outside the grammar (a glob, a directory, a quoted or empty path, or an Owns: line below the Closing report heading). One verbatim repo-relative file per 'Owns: ' line, at column 0, inside the hashed range. \
-The range ends at the FIRST line reading '## Closing report', fences included, because that byte-same cut is what attestation signs: a fenced or quoted copy of the Closing-report template ABOVE your declaration ends the range early, and the fix is one edit (move the declaration above the quote, or drop the quoted heading line). \
+The range ends at the first line reading '## Closing report' outside a fenced block, the cut attestation signs: a quoted heading outside a fence ABOVE your declaration ends the range early, and the fix is one edit (fence the quote, move the declaration above it, or drop the quoted heading line). \
 A declared set that cannot be enumerated is an exemption wearing a declaration. Next: rewrite spec %t's Owns: lines through /setlist:checkpoint, one repo-relative file per line." \
             "$num" "$num"
         fi
@@ -3271,10 +3390,8 @@ $__cf"
       # unquoted `for` split a role holding a space into two roles and expanded a glob.
       local __is_role=0 __rp2
       while IFS= read -r __rp2; do
-        while [ "${__rp2#./}" != "$__rp2" ]; do __rp2="${__rp2#./}"; done
-        __rp2="$(printf '%s' "$__rp2" | tr -s '/')"
-        __rp2="${__rp2#/}"; __rp2="${__rp2%/}"
-        [ -n "$__rp2" ] && [ "$__rp2" != "." ] || continue
+        slh_role_norm_v "$__rp2"; __rp2="$SLH_ROLE_NORMED"
+        [ -n "$__rp2" ] || continue
         if printf '%s\n' "$__sf" | SLH_ROLE="$__rp2" awk 'index($0, ENVIRON["SLH_ROLE"] "/") == 1 || ($0 "") == (ENVIRON["SLH_ROLE"] "") { f = 1 } END { exit !f }'; then __is_role=1; break; fi
       done <<SLHOWNSROLES
 $role_paths
@@ -3292,7 +3409,14 @@ EOF
   # The CODEOWNERS check at THIS layer, at BOTH landings, ADVISORY: the identity of the merging clone is a claim:
   SLH_OWNS_DECLARED=""
   if [ "$structured" = "1" ] && [ "$__owns_declaring" = "1" ] && [ "$__owns_shape_bad" = "0" ]; then
-    SLH_OWNS_DECLARED="$(printf '%s\n' "$__owns_list" | grep . | tr '\n' ' ' | sed 's/ $//')" # fail-open-ok: an empty declared set is "nothing to compare", the reading the design itself gives
+    # Joined in the shell, one path a line, so no tool that dies mid-read empties the set step 9a compares.
+    local __od
+    while IFS= read -r __od; do
+      [ -n "$__od" ] || continue
+      SLH_OWNS_DECLARED="${SLH_OWNS_DECLARED:+$SLH_OWNS_DECLARED }$__od"
+    done <<SLHOWNSDECL
+$__owns_list
+SLHOWNSDECL
     if [ -n "$SLH_CODEOWNERS_MODE" ] && [ -n "$SLH_OWNS_DECLARED" ]; then
       if slh_codeowners_load "$proj"; then
         # shellcheck disable=SC2086  # the declared set is space-separated by construction (Owns: forbids spaces)

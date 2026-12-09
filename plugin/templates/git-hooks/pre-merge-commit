@@ -90,7 +90,7 @@ for cand in \
   if [ -n "$cand" ] && [ -f "$cand" ]; then LIB="$cand"; break; fi
 done
 if [ -z "$LIB" ]; then
-  printf 'setlist pre-merge-commit: cannot find setlist-hook-lib.sh.\n' >&2
+  printf 'setlist pre-merge-commit [SLH-LIBRARY-MISSING]: cannot find setlist-hook-lib.sh.\n' >&2
   printf '  Refusing rather than passing: a check that cannot run has not passed.\nNext: run /setlist:upgrade in this worktree to deliver the hook library, then merge again.\n' >&2
   exit 1
 fi

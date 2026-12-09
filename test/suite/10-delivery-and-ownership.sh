@@ -2757,12 +2757,23 @@ SA_GF="$WORK/sa-sd2-foreign"; rm -rf "$SA_GF"; git_init "$SA_GF"
 # cannot: .husky configured and absent (unmounted, not yet installed), which fails closed.
 git -C "$SA_GF" config core.hooksPath .husky
 bash "$ROOT/scripts/stamp.sh" "$SA_BASE" "$SA_GF" >"$WORK/sa-sd2-foreign.out" 2>&1; SA_GF_RC=$?
-SA_GF_WANT="stamp.sh: refusing to arm: a hook layer that is not Setlist's already runs from, or would be switched on at, \".husky\" (foreign: unresolvable), and git runs one layer: arming Setlist (core.hooksPath=.githooks) would switch it off, silently taking whatever runs from \".husky\" with it (gitleaks, detect-secrets and commit-msg validation are commonly wired this way, and pre-commit and lefthook wire into .git/hooks with hooksPath unset). Nothing has been written. Move those checks into .githooks/, or re-run with SETLIST_ADOPT_HOOKSPATH=1 to displace \".husky\" on purpose."
-if [[ "$SA_GF_RC" -eq 1 ]] && grep -qxF "$SA_GF_WANT" "$WORK/sa-sd2-foreign.out"; then
+SA_GF_WANT="stamp.sh: [ST-HOOKSPATH-FOREIGN] refusing to arm: a hook layer that is not Setlist's already runs from, or would be switched on at, \".husky\" (foreign: unresolvable), and git runs one layer: arming Setlist (core.hooksPath=.githooks) would switch it off, silently taking whatever runs from \".husky\" with it (gitleaks, detect-secrets and commit-msg validation are commonly wired this way, and pre-commit and lefthook wire into .git/hooks with hooksPath unset). Nothing has been written. Re-running with SETLIST_ADOPT_HOOKSPATH=1 also clears this, and is the repository owner's decision: it displaces \".husky\", and whatever runs from it stops running."
+SA_GF_NEXT="Next: put the hooks that are not Setlist's in a directory of their own outside .githooks/ that the stamp can read (where core.hooksPath names a directory that is missing, install or repair the tool that owns it), point core.hooksPath at that directory, then run the stamp again; the stamp chains a layer it can read."
+if [[ "$SA_GF_RC" -eq 1 ]] && grep -qxF "$SA_GF_WANT" "$WORK/sa-sd2-foreign.out" && grep -qxF "$SA_GF_NEXT" "$WORK/sa-sd2-foreign.out"; then
   ok "0158 stamp g2 control: a FOREIGN layer keeps the displacement refusal, byte for byte"
 else
   bad "0158 stamp g2 control: a FOREIGN layer keeps the displacement refusal, byte for byte" \
       "rc=$SA_GF_RC: $(head -c 600 "$WORK/sa-sd2-foreign.out")"
+fi
+# The Next line above, done as it reads in this state (the directory core.hooksPath names is missing): the tool
+# that owns it is installed, so the directory exists, readable, holding its hook; the stamp run again chains it.
+mkdir -p "$SA_GF/.husky"; printf '#!/bin/sh\nexit 0\n' > "$SA_GF/.husky/post-checkout"; chmod +x "$SA_GF/.husky/post-checkout"
+SA_GF_RC=0; bash "$ROOT/scripts/stamp.sh" "$SA_BASE" "$SA_GF" >"$WORK/sa-sd2-foreign-2.out" 2>&1 || SA_GF_RC=$?
+if [[ "$SA_GF_RC" -eq 0 ]] && grep -qF "boundary ARMED" "$WORK/sa-sd2-foreign-2.out" && [[ "$(jq -r '.hooks_chain // empty' "$SA_GF/.claude/sdd.json" 2>/dev/null)" == .husky ]]; then
+  ok "0251 the FOREIGN refusal's Next line, done as written with the directory missing, clears it: the stamp run again arms and chains .husky"
+else
+  bad "0251 the FOREIGN refusal's Next line, done as written with the directory missing, clears it: the stamp run again arms and chains .husky" \
+      "rc=$SA_GF_RC chain=$(jq -c '.hooks_chain' "$SA_GF/.claude/sdd.json" 2>/dev/null): $(tail -c 600 "$WORK/sa-sd2-foreign-2.out")"
 fi
 # The two deliveries give ONE second reason: the stamp's text is the refresh's
 # with the stamp's own two words (decision 4 of spec 0158), so they cannot drift.

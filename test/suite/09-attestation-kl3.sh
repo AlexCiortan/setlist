@@ -465,6 +465,64 @@ fi
 fi; shard_region_end
 # <<< SHARD-END attest-locks-09
 
+# --- THE FENCED LAYOUTS, read by the writer, the verifier and the ownership reader alike ---
+# The members of FENCE_MEMBERS (shard 1): scripts/spec-hash.sh and the library verifier each give
+# the digest of the expected range, under every awk this machine carries (the system awk, and mawk
+# and gawk where present, each through a one-line wrapper on PATH). The ownership reader reads the
+# same end: an Owns: line written just above the last kept line is declared, one written just below
+# the heading that ends the range is out of it.
+# >>> SHARD-BEGIN fence-lock-09 cost=2
+if shard_region fence-lock-09; then
+FL9_AWKS="system"
+for fl9_a in mawk gawk; do command -v "$fl9_a" >/dev/null 2>&1 && FL9_AWKS="$FL9_AWKS $fl9_a"; done
+FL9_N=0; FL9_BAD=""; FL9_OWN_BAD=""
+for fl9_a in $FL9_AWKS; do
+  FL9_PATH="$PATH"
+  if [[ "$fl9_a" != system ]]; then
+    mkdir -p "$WORK/fence-lock-09-bin-$fl9_a"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$fl9_a")" > "$WORK/fence-lock-09-bin-$fl9_a/awk"
+    chmod +x "$WORK/fence-lock-09-bin-$fl9_a/awk"
+    FL9_PATH="$WORK/fence-lock-09-bin-$fl9_a:$PATH"
+  fi
+  for fl9_m in $FENCE_MEMBERS; do
+    FL9="$WORK/fence-lock-09-$fl9_a-$fl9_m"; mkdir -p "$FL9"
+    fl9_k="$(fence_member "$fl9_m" "$FL9/spec.md")"
+    fl9_want="$(fence_expected "$FL9/spec.md" "$fl9_k")"
+    fl9_script="$(PATH="$FL9_PATH" bash "$ROOT/scripts/spec-hash.sh" "$FL9/spec.md" 2>/dev/null)"
+    fl9_lib="$(PATH="$FL9_PATH" bash -c '. "$1" >/dev/null 2>&1; slh_attest_spec_hash "$2"' _ \
+      "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$FL9/spec.md" 2>/dev/null)"
+    FL9_N=$((FL9_N + 1))
+    [[ -n "$fl9_want" && "$fl9_script" == "$fl9_want" && "$fl9_lib" == "$fl9_want" ]] || FL9_BAD="$FL9_BAD $fl9_a:$fl9_m"
+    # The ownership reader: one declaration above the last kept line, one below the ending heading.
+    fl9_total="$(LC_ALL=C awk 'END { print NR }' "$FL9/spec.md")"
+    LC_ALL=C awk -v k="$fl9_k" 'NR == k { print "Owns: src/in.txt" } { print }' "$FL9/spec.md" > "$FL9/in.md"
+    fl9_in="$(PATH="$FL9_PATH" bash -c '. "$1" >/dev/null 2>&1; awk "$SLH_OWNS_AWK" < "$2"' _ \
+      "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$FL9/in.md" 2>/dev/null)"
+    [[ "$fl9_in" == "src/in.txt" ]] || FL9_OWN_BAD="$FL9_OWN_BAD $fl9_a:$fl9_m:in=[$fl9_in]"
+    if [[ "$fl9_k" -lt "$fl9_total" ]]; then
+      LC_ALL=C awk -v k="$((fl9_k + 1))" '{ print } NR == k { print "Owns: src/out.txt" }' "$FL9/spec.md" > "$FL9/out.md"
+      fl9_out="$(PATH="$FL9_PATH" bash -c '. "$1" >/dev/null 2>&1; awk "$SLH_OWNS_AWK" < "$2"' _ \
+        "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$FL9/out.md" 2>/dev/null)"
+      [[ "$fl9_out" == "!range" ]] || FL9_OWN_BAD="$FL9_OWN_BAD $fl9_a:$fl9_m:out=[$fl9_out]"
+    fi
+  done
+done
+FL9_WANT_N=$(( 11 * $(wc -w <<< "$FL9_AWKS") ))
+if [[ "$FL9_N" -eq "$FL9_WANT_N" && -z "$FL9_BAD" ]]; then
+  ok "fence lock 09 a: the writer and the library verifier give the expected digest on all 11 fenced members under each awk ($FL9_AWKS)"
+else
+  bad "fence lock 09 a: the writer and the library verifier give the expected digest on all 11 fenced members under each awk ($FL9_AWKS)" \
+      "$FL9_N of $FL9_WANT_N read; disagreement on:$FL9_BAD"
+fi
+if [[ "$FL9_N" -eq "$FL9_WANT_N" && -z "$FL9_OWN_BAD" ]]; then
+  ok "fence lock 09 b: the ownership reader ends the range where the hash does, on all 11 fenced members under each awk"
+else
+  bad "fence lock 09 b: the ownership reader ends the range where the hash does, on all 11 fenced members under each awk" \
+      "disagreement on:$FL9_OWN_BAD"
+fi
+fi; shard_region_end
+# <<< SHARD-END fence-lock-09
+
 # --- THE PUSH LAYER'S ARM ---------------------------------------------------
 # >>> SHARD-BEGIN attest-push-arm cost=13
 if shard_region attest-push-arm; then
@@ -1282,3 +1340,79 @@ atk_passed "approval at push: a docs-only push from a sibling checkout passes"
 else skip "approval at push: the pushed tip's own configuration (ssh-keygen -Y sign is not available here)"; fi
 fi; shard_region_end
 # <<< SHARD-END attest-tip-config
+
+# --- THE CLOSE REVIEW IS WRITTEN BELOW THE SIGNED RANGE, attestation on ---
+# A spec ACTIVE and attested under "signer" custody; a build; then a close whose review failed round 1
+# with a MAJOR finding and passed round 2, written as the reference now says: both rounds in ONE
+# close-review block inside the Closing report, each report in a four-backtick fence below it, and the
+# fix in a commit of its own. Nothing above the Closing report heading moves, so the approval still
+# covers the bytes: accepted at the commit and at the push walk. Beside it, the layout the reference
+# wrote before (the findings under a Close review heading ABOVE the Closing report heading) changes
+# the signed range, and the fix commit is refused as stale. The text pin: neither the reference nor
+# the edition places anything of the review above the heading.
+# >>> SHARD-BEGIN close-below-09 cost=3
+if shard_region close-below-09; then
+CB9_HOME="$HOME"; HOME="$WORK/close-below-09-home"; export HOME; mkdir -p "$HOME"
+CB9_REF="$(tr '\n' ' ' < "$ROOT/skills/checkpoint/references/close-review-rounds.md" | tr -s ' ')"
+CB9_ED="$(tr '\n' ' ' < "$ROOT/setlist.md" | tr -s ' ')"
+if [[ "$CB9_REF" != *'## Close review, round'* && "$CB9_REF" != *'above the Closing report heading, one line'* \
+      && "$CB9_REF" == *'nothing is written above the Closing report heading'* \
+      && "$CB9_ED" != *'go into the spec under `## Close review, round N`'* \
+      && "$CB9_ED" == *'nothing of the review is written above the Closing report heading'* ]]; then
+  ok "close below 09 text: the reference and the edition write the close review in the block, nothing above the Closing report heading"
+else
+  bad "close below 09 text: the reference and the edition write the close review in the block, nothing above the Closing report heading" \
+      "close-review-rounds.md or setlist.md still places the review under a heading above the Closing report"
+fi
+if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
+cb9_fixture() { # cb9_fixture <dir>: attested, a seeded remote, the build committed through the hooks on spec/0001-thing
+  local d="$1"
+  att_fixture "$d" signer
+  mkdir -p "$d/.claude/hooks"
+  cp "$ROOT/templates/git-hooks/pre-push" "$d/.githooks/pre-push"; chmod +x "$d/.githooks/pre-push"
+  cp "$ROOT/scripts/trunk-audit.sh" "$d/.claude/hooks/trunk-audit.sh"
+  git init -q --bare "$d-rem.git"; git -C "$d" remote add origin "$d-rem.git"
+  git -C "$d" -c core.hooksPath=/dev/null push -q origin main:refs/heads/main >/dev/null 2>&1
+  git -C "$d-rem.git" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+  git -C "$d" fetch -q origin >/dev/null 2>&1
+  git -C "$d" checkout -q -b spec/0001-thing
+  att_sign "$d"
+  git -C "$d" add -A >/dev/null 2>&1
+  git -C "$d" commit -qm "the build, approved" >"$WORK/cb9-build.out" 2>&1
+}
+CB9_BLOCK=$'```close-review\nround 1: FAIL\n1: FAIL\nF1 | 1 | MAJOR | src/FEATURE.txt:1 | the file says work where criterion 1 wants done | write done\nround 2: PASS\n1: PASS\n```'
+CB9_FENCES=$'````text\nThe round 1 report, pasted verbatim.\n\n## Findings\n\nF1, MAJOR: the file says work.\n````\n\n````text\nThe round 2 report, pasted verbatim.\n\n## Findings\n\nNone.\n````'
+# The layout the reference writes: the block and its two fenced reports, all below the heading.
+CB9="$WORK/close-below-09"; cb9_fixture "$CB9"
+if grep -q 'SLH-ATTEST-OK' "$WORK/cb9-build.out"; then
+  { printf '# Spec 0001 - thing\n\nStatus: ACTIVE\n\n## Goal\nBuild the thing.\n\n## Closing report\n- What was built: the thing\n- Close review:\n\n%s\n\n%s\n' "$CB9_BLOCK" "$CB9_FENCES"; } > "$CB9/specs/0001-thing.md"
+  printf 'done\n' > "$CB9/src/FEATURE.txt"
+  git -C "$CB9" add -A >/dev/null 2>&1
+  if git -C "$CB9" commit -qm "close review rounds 1 and 2, the fix" >"$WORK/cb9-close.out" 2>&1 && grep -q 'SLH-ATTEST-OK' "$WORK/cb9-close.out"; then
+    ok "close below 09 a: with attestation on, the close review in one block with two fenced reports below the heading is accepted at the commit, the approval verified"
+  else
+    bad "close below 09 a: with attestation on, the close review in one block with two fenced reports below the heading is accepted at the commit, the approval verified" "$(tr '\n' ' ' < "$WORK/cb9-close.out" | cut -c1-400)"
+  fi
+  if env -u CLAUDE_PLUGIN_ROOT git -C "$CB9" push -q origin spec/0001-thing >"$WORK/cb9-push.out" 2>&1 && ! grep -q 'SLH-ATTEST-STALE' "$WORK/cb9-push.out"; then
+    ok "close below 09 b: the push walk accepts the same branch, the approval covering every commit it adds"
+  else
+    bad "close below 09 b: the push walk accepts the same branch, the approval covering every commit it adds" "$(tr '\n' ' ' < "$WORK/cb9-push.out" | cut -c1-400)"
+  fi
+else
+  bad "close below 09 a: with attestation on, the close review in one block with two fenced reports below the heading is accepted at the commit, the approval verified" \
+      "the fixture's approved build was not accepted: $(tr '\n' ' ' < "$WORK/cb9-build.out" | cut -c1-300)"
+fi
+# The layout the reference wrote before: the round 1 findings under a heading ABOVE the Closing report.
+CB9O="$WORK/close-below-09-old"; cb9_fixture "$CB9O"
+{ printf '# Spec 0001 - thing\n\nStatus: ACTIVE\n\n## Goal\nBuild the thing.\n\n## Close review, round 1\n\nF1 | 1 | MAJOR | src/FEATURE.txt:1 | the file says work where criterion 1 wants done | write done\n\n## Closing report\n- What was built: the thing\n- Close review:\n\n%s\n\n%s\n' "$CB9_BLOCK" "$CB9_FENCES"; } > "$CB9O/specs/0001-thing.md"
+printf 'done\n' > "$CB9O/src/FEATURE.txt"
+git -C "$CB9O" add -A >/dev/null 2>&1
+if ! git -C "$CB9O" commit -qm "close review round 1 above the heading, the fix" >"$WORK/cb9-old.out" 2>&1 && grep -q 'SLH-ATTEST-STALE' "$WORK/cb9-old.out"; then
+  ok "close below 09 c: the layout written before, findings under a heading above the Closing report, drifts the signed range and is refused SLH-ATTEST-STALE"
+else
+  bad "close below 09 c: the layout written before, findings under a heading above the Closing report, drifts the signed range and is refused SLH-ATTEST-STALE" "$(tr '\n' ' ' < "$WORK/cb9-old.out" | cut -c1-400)"
+fi
+else skip "close below 09: the attestation-on close (ssh-keygen -Y sign is not available here)"; fi
+HOME="$CB9_HOME"; export HOME
+fi; shard_region_end
+# <<< SHARD-END close-below-09

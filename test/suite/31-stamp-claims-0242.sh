@@ -49,7 +49,7 @@ S31_BEFORE="$(s31_files "$S31_T")"
 s31_stamp "$S31_T" 'mode=retrofit\n'
 if s31_folds "$S31"; then
   if [[ "$S31_RC" -eq 1 && "$S31_OUT" == *"this repository has Specs, and on this filesystem specs is the same directory"* \
-        && "$S31_OUT" == *"git mv Specs specs.tmp && git mv specs.tmp specs"* && "$S31_OUT" == *"Nothing has been written."* \
+        && "$S31_OUT" == *"Next: rename Specs with git mv (in two steps, through specs.tmp, when only the case changes)"* && "$S31_OUT" == *"Nothing has been written."* \
         && "$(s31_files "$S31_T")" == "$S31_BEFORE" && -z "$(git -C "$S31_T" config --local --get core.hooksPath)" ]]; then
     ok "0242 row 1 [folding filesystem]: a retrofit onto a tracked Specs/ is refused before any write, both renames named"
   else
@@ -175,7 +175,7 @@ printf '#!/usr/bin/env bash\nfor a in "$@"; do if [[ "$a" == sw && ! -e "%s/fire
 chmod +x "$S31/shim/jq"
 s31_refresh "$S31_T" "$S31/shim"
 S31_V="$(bash "$ROOT/scripts/plugin-version.sh" "$ROOT")"
-if [[ "$S31_RC" -eq 1 && "$S31_OUT" == *".plugin.version = \"$S31_V\", .scans = {\"emdash\": true}"* && "$S31_OUT" == *"re-run this script once jq works, which writes them all"* ]]; then
+if [[ "$S31_RC" -eq 1 && "$S31_OUT" == *".plugin.version = \"$S31_V\", .scans = {\"emdash\": true}"* && "$S31_OUT" == *"by a run of /setlist:upgrade once jq works (it writes them all) or by hand"* ]]; then
   jq --arg v "$S31_V" '.plugin.version = $v | .scans = {"emdash": true}' "$S31_T/.claude/sdd.json" > "$S31/r7.s" && mv "$S31/r7.s" "$S31_T/.claude/sdd.json"
   s31_refresh "$S31_T"
   if [[ "$(jq -r '.scans.emdash' "$S31_T/.claude/sdd.json")" == true ]]; then
@@ -277,7 +277,7 @@ else
   # The stamp, .claude/ refusing writes.
   S31_T="$S31/sc"; s31_git "$S31_T"; mkdir -p "$S31_T/.claude"; S31_B="$(s31_snap "$S31_T")"; chmod 555 "$S31_T/.claude"
   s31_stamp "$S31_T" ''; chmod 755 "$S31_T/.claude"
-  [[ "$S31_RC" -eq 1 && "$S31_OUT" == *"cannot write .claude/settings.json ("*") here; nothing has been written. Claude Code's Bash sandbox is documented to protect"* && "$(s31_snap "$S31_T")" == "$S31_B" ]] \
+  [[ "$S31_RC" -eq 1 && "$S31_OUT" == *"cannot write in .claude ("*"nothing has been written. Claude Code's Bash sandbox is documented to protect"* && "$(s31_snap "$S31_T")" == "$S31_B" ]] \
     || S31_BAD="$S31_BAD stamp .claude: rc=$S31_RC $(printf '%s' "$S31_OUT" | tail -n 1 | cut -c1-140);"
   # The stamp, .git/ refusing writes, where it arms.
   S31_T="$S31/sg"; s31_git "$S31_T"; S31_B="$(s31_snap "$S31_T"; cat "$S31_T/.git/config")"; chmod 555 "$S31_T/.git"

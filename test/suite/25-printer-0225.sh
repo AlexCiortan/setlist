@@ -120,7 +120,7 @@ BEGIN { audit = (ARGV[1] ~ /trunk-audit\.sh$/) }
   if (line ~ /\\$/) { cont = substr(line, 1, length(line) - 1); next }
   cont = ""
   if (line ~ /^[ \t]*#/) next
-  if (line ~ /^(slh_line|slh_line_next|slh_refuse|slh_report|slh_items|die|audit_violation_line|audit_violation|audit_subject|audit_what|audit_git_refuse|audit_git|audit_git_z)\(\) *\{/) { skip = (line !~ /\}[ \t]*(#.*)?$/); next }
+  if (line ~ /^(slh_line|slh_line_next|slh_say|slh_say_items|slh_refuse|slh_report|slh_items|die|audit_violation_line|audit_violation|audit_subject|audit_what|audit_git_refuse|audit_git|audit_git_z)\(\) *\{/) { skip = (line !~ /\}[ \t]*(#.*)?$/); next }
   if (skip) { if (line ~ /^\}/) skip = 0; next }
   s = line
   while (match(s, /(^|[^A-Za-z0-9_])(slh_refuse|slh_report|audit_violation_line|audit_violation) "SLH-[A-Z0-9-]+" /)) {
@@ -1100,6 +1100,12 @@ p25_d_auditlib() { # the hooks run from another directory and .githooks is gone,
   p25_ci_push "$3"
 }
 
+p25_d_auditcrash() { # the vendored audit dies by a signal: SLH-AUDIT-CRASHED, its one value the exit number
+  p25_ci "$1" "$2" auditcrash || return 1
+  printf '#!/usr/bin/env bash\nkill -9 $$\n' > "$P25_D/.claude/hooks/trunk-audit.sh"
+  p25_ci_push "$3"
+}
+
 p25_d_gitfail() { # a staged spec whose blob the chained pre-commit hook (hooks_chain, which runs
                   # first) removes from the object store: the lifecycle reader's git show fails
                   # (SLH-AUDIT-GIT-FAILED), the spec's name (C1, bidi) in the command it names
@@ -1132,7 +1138,7 @@ p25_d_refresh_drift() { # the refresh's drift report over a skill file named wit
 
 # --- the runner ----------------------------------------------------------------------------
 
-P25_DRIVERS="p25_d_pathctl p25_d_trunk p25_d_roles p25_d_chain p25_d_exclusions p25_d_gate p25_d_attest
+P25_DRIVERS="p25_d_auditcrash p25_d_pathctl p25_d_trunk p25_d_roles p25_d_chain p25_d_exclusions p25_d_gate p25_d_attest
 p25_d_attest_custody p25_d_gitfail p25_d_scan p25_d_scan_tip p25_d_scan_render p25_d_scan_range
 p25_d_attest_push p25_d_claims p25_d_config p25_d_remote p25_d_close p25_d_diagrams p25_d_squash
 p25_d_audit_page p25_d_audit_record p25_d_parentless p25_d_baseline p25_d_shallow p25_d_caseprobe
@@ -1178,6 +1184,13 @@ SLH-ATTEST-UNSIGNED|drive|p25_d_attest|spec file name, attestation custody (veri
 SLH-ATTEST-UNVERIFIABLE|drive|p25_d_attest_custody|attestation custody (custody)
 SLH-AUDIT-GIT-FAILED|drive|p25_d_gitfail|spec file name (C1, bidi: a staged name), inside the git command the refusal names; the failure made by hooks_chain removing the blob
 SLH-AUDIT-LIBRARY|drive|p25_d_auditlib|instance path
+SLH-AUDIT-CRASHED|drive|p25_d_auditcrash|none: its one value is the exit number of the audit
+SLH-AUDIT-MISSING|unreachable|-|no value from a commit or a push: the hooks print it as a raw printf of fixed text when trunk-audit.sh is absent, and the forge check through its printer (34-messages-0251.sh, hostile-0251, drives the forge check's instance hostile)
+SLH-AUDIT-USAGE|unreachable|-|printed only for a malformed command line of the audit itself, which no commit and no push composes; its one value is the option name, through %n
+SLH-LIBRARY-MISSING|unreachable|-|no value: the hooks and the forge check print it as fixed text when no hook library is found, so no printer of the library is there to call
+SLH-NO-WORKSPACE|unreachable|-|a failed mktemp, reached only by an injected fault (S13a in 07-pre-push-and-suite-audits.sh); its one value is a commit id
+SLH-NOT-AN-INSTANCE|unreachable|-|printed only by a direct audit run on a directory with no .claude/sdd.json, which no commit and no push makes; 34-messages-0251.sh (hostile-0251, trunk-audit.sh) drives its instance path hostile
+SLH-PUSHED-CONFIG-UNREAD|unreachable|-|a pushed commit whose .claude/sdd.json git cannot read back, reached only by a damaged object store; its values are commit ids
 SLH-BASELINE|unreachable|-|not a code: the family prefix in the comment 'refuse SLH-BASELINE-<CODE> <reason>' (templates/git-hooks/setlist-hook-lib.sh:210); no printer prints it
 SLH-BASELINE-UNWALKED|drive|p25_d_baseline|none a repository can make hostile: its values are a count and two short commit ids (the copy still lives under a hostile directory and pushes a hostile trunk; spec 0226, row F4)
 SLH-BASELINE-AT-TIP|drive|p25_d_baseline|none a repository can make hostile: its values are commit ids and '.claude/sdd.json at <commit>' (the copy still lives under a hostile directory and pushes a hostile trunk)
@@ -1565,8 +1578,9 @@ NL_AV="$(sed -n '/^audit_violation_line() {/,/^}/p' "$SCRIPTS/trunk-audit.sh")"
 NL_O="$(p25_lib 'eval "$2"; SHORT=c0ffee; VIOLATIONS=0; audit_violation_line SLH-T "%n could not be read." "$1"; audit_violation_line SLH-T "%t was read. Next: run x here." "$1"; audit_violation_line SLH-T "%n is a file. Next: declare %n, then close again." "$1" "$1"' "$NL_V" "$NL_AV")"
 if [[ -n "$NL_AV" && "$(nl_lines "$NL_O")" == 2 && "$(grep '^Next: ' <<< "$NL_O")" == "Next: run x here."$'\n'"Next: declare \"$NL_V\", then close again." ]]; then ok "Next line iv: the audit's violation printer takes the Next line from its sentence alone"
 else bad "Next line iv: the audit's violation printer takes the Next line from its sentence alone" "$(printf '%s' "$NL_O" | tr '\n' '|')"; fi
-NL_FS="$(sed -n '/^fc_say() {/,/^}/p' "$SCRIPTS/forge-check.sh")"
-NL_O="$(bash -c 'eval "$2"; fc_say "[FC-T]" "$1 could not be read."; fc_say "[FC-T]" "$1 was read." "run x for $1."' nl "$NL_V" "$NL_FS" 2>&1)"
+# fc_say goes through the check's one print path, so the path and its two helpers come with it.
+NL_FS="$(sed -n -e '/^fc_printer() {/p' -e '/^fc_ascii() {/p' -e '/^fc_print() {/,/^}/p' -e '/^fc_say() {/,/^}/p' "$SCRIPTS/forge-check.sh")"
+NL_O="$(p25_lib 'eval "$2"; fc_say "[FC-T]" "$1 could not be read."; fc_say "[FC-T]" "$1 was read." "run x for $1."' "$NL_V" "$NL_FS")"
 if [[ -n "$NL_FS" && "$(nl_lines "$NL_O")" == 1 && "$(grep '^Next: ' <<< "$NL_O")" == "Next: run x for $NL_V." ]]; then ok "Next line iv: the forge check prints a Next line only when its caller hands one apart"
 else bad "Next line iv: the forge check prints a Next line only when its caller hands one apart" "$(printf '%s' "$NL_O" | tr '\n' '|')"; fi
 # THE INDEX. Every line of Appendix D carries its Next line unless it is one of the reports listed here,
@@ -1610,9 +1624,12 @@ FC-CHECK-NOT-REQUIRED|{value} is protected but does not require the ch
 FC-CUSTODY-VERIFIED|spec {value} is covered by an approval under "fo
 FC-DIAGRAM-NO-RENDERER|no Mermaid renderer is on PATH (neither setlist-
 FC-ENFORCEMENT-PATH-TOUCHED|this pull request changes the enforcement layer 
+FC-ATTESTATION-FROM-BASE|this pull request changes the "attestation" bloc
 FC-FORGE-UNPROTECTED|{value} is not protected on this forge: nothing 
 FC-NO-CODE-OWNER-REVIEW|{value} requires this check but not review from 
 FC-NO-REVIEW-REQUIRED|{value} requires no approving review.
+FC-PROFILE-FORGE-OVER-SET|.claude/sdd.json records profile "forge", the fo
+FC-PROFILE-UNKNOWN|.claude/sdd.json records a profile this check do
 FC-REBASE-MERGE-ENABLED|this repository allows rebase merges; a rebase m
 FC-STRICT-NOT-REQUIRED|{value} requires this check but does not require
 SH-JQ-BROKEN|jq is installed but does not work on this machin
@@ -1640,7 +1657,7 @@ while IFS= read -r l; do
     *) NL_R=$((NL_R + 1)); grep -qxF -- "$k" <<< "$NL_REPORTS" || NL_BAD="$NL_BAD no-next:$k" ;;
   esac
 done < <(awk '$0 == "## Appendix D - The refusal index" { on = 1 } on && /^- `/' "$ROOT/setlist-operations.md")
-if [[ -z "$NL_BAD" && "$NL_R" -eq 58 && "$NL_N" -gt 0 ]]; then ok "Next line: every refusal of the refusal index carries its Next line in lower case, and the 58 reports carry none ($NL_N with)"
-else bad "Next line: every refusal of the refusal index carries its Next line in lower case, and the 58 reports carry none" "with $NL_N, without $NL_R:$(printf '%s' "$NL_BAD" | cut -c1-400)"; fi
+if [[ -z "$NL_BAD" && "$NL_R" -eq 62 && "$NL_N" -gt 0 ]]; then ok "Next line: every refusal of the refusal index carries its Next line in lower case, and the 62 reports carry none ($NL_N with)"
+else bad "Next line: every refusal of the refusal index carries its Next line in lower case, and the 62 reports carry none" "with $NL_N, without $NL_R:$(printf '%s' "$NL_BAD" | cut -c1-400)"; fi
 fi; shard_region_end # the last region of the last shard file closes itself, as shard 24 does
 # <<< SHARD-END next-line-0245

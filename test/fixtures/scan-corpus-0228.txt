@@ -1,6 +1,8 @@
 # The secret scan's corpus (spec 0228, M15), read by test/suite/28-sweep-0228.sh in one loop.
 # One entry a line, tab-separated: "pass<TAB><line>" must draw no class; "refuse<TAB><class><TAB><line>"
-# must draw that class. The loop removes the marker ~~ from every line: a refusing line is stored
+# must draw that class; "crlf<TAB>pass<TAB><line>" and "crlf<TAB>refuse<TAB><class><TAB><line>" are read with a
+# carriage return appended (spec 0248), since a raw one in this file would not survive core.autocrlf. The loop
+# removes the marker ~~ from every line: a refusing line is stored
 # split so no file in this tree carries a key-shaped literal (spec 0193), and a passing line naming a
 # variable is split so the file never pairs a credential-named variable with a remote host, which the
 # directory holds as a credential forward. Lines starting with # are notes.
@@ -188,3 +190,98 @@ pass	openai_api_key = "env(OPENAI_API_KEY)"
 pass	secret_key = "env(SECRET_VALUE_2024)"
 pass	token_url
 pass	token_type
+# Spec 0248, row 0246-L2-F2 (MAJOR): a value whose parts each read as names is still read as a whole.
+refuse	a high-entropy value on a secret-named key	aws_secret_access_key = "/1au7zetMsdrG/UQ2lsc~~fXFand/GRp38fkm+frLPQ"
+refuse	a high-entropy value on a secret-named key	AWS_SECRET_ACCESS_KEY=/d5kaaAHIeMDj/6pC8Sp~~IuojpQ/RWEMOczKbALC2F
+refuse	a high-entropy value on a secret-named key	aws_secret_access_key: '/kjvbsXGUgAk1/xWsWiO~~f1SoYH/9UVcZCwdDmxCeM'
+refuse	a high-entropy value on a secret-named key	api_key = "/7BdVKQSa3bTiU~~/bZgMxVK1EhoEl"
+refuse	a high-entropy value on a secret-named key	password = /UtrDlih4tOwuH~~/VsbBNPBkFUnM3
+refuse	a high-entropy value on a secret-named key	password = "./Y6AXfk+RfwpX/QXROZh~~hVz2UT/dzJwsfGVfUXX3l"
+refuse	a high-entropy value on a secret-named key	secret = "~/6DkihtHAw2EF/vPJsc5~~dyU329/Lt0f+cVlP+DdZD"
+refuse	a high-entropy value on a secret-named key	password = "/HymcDnbID8ECxHg/3bXSuUY~~JJclquAx/7AkieYHbbpi6AFO"
+pass	password_file = "/run/secrets/db_password_v2"
+pass	token = "/var/lib/app/tokens/service-a/current"
+pass	secret_store = "/mnt/secrets-store/k8s/app2/db"
+pass	api_key = "/opt/app/conf/keys/Prod2Key.pem"
+pass	token: /v1/oauth2/token
+# Spec 0248, row 16: a type between the name and the operator.
+refuse	a high-entropy value on a secret-named key	const apiKey: string = "UohIJgyKemHc~~487G5ttcgD9h";
+refuse	a high-entropy value on a secret-named key	apiKey?: string = "EiD3FnSIrdho~~8e1Tyw2FvPIO";
+refuse	a high-entropy value on a secret-named key	api_key: str = "PmGfGhfSL2r5~~onsPk5Cx1W4V"
+refuse	a high-entropy value on a secret-named key	api_key: Optional[str] = "tW9h3XyuKsu3~~DND07BHWbcCR"
+refuse	a high-entropy value on a secret-named key	var apiKey string = "sGdTxHgZIfK5~~P5PPssKshkxv"
+refuse	a high-entropy value on a secret-named key	const apiKey string = "EsUlkA53Bhaw~~MTUGI9TOX9nj"
+refuse	a high-entropy value on a secret-named key	let api_key: &str = "3Cx6q0Ge88Az~~qRTrx3vPBsq8";
+refuse	a high-entropy value on a secret-named key	val apiKey: String = "NiLfvYFgWa2l~~ghVUUx6KkYQB"
+refuse	a high-entropy value on a secret-named key	let apiKey: String = "wpt3bG5QOhma~~PvP8X8yysZCt"
+pass	const token: string = process.env.TOKEN ?? "";
+pass	password: str = Field(..., min_length=8)
+pass	var apiKey string = os.Getenv("API_KEY")
+pass	api_key: Optional[str] = None
+pass	def connect(token: str = DEFAULT_TOKEN_SETTING_NAME):
+pass	private readonly apiKey: string = config.get<string>("apiKey");
+pass	secretKey: string;
+pass	The token string is read at start.
+# Spec 0248, row 17: a username carrying an at sign.
+refuse	a URL carrying a password	DB=postgres://admin@myserver:KM47TtxOy~~ZFgm12HiB@myserver.example.com/app
+refuse	a URL carrying a password	smtp://alerts@example.com:2OOJRuRbG~~hXNBQ2Ukt@smtp.example.com:587
+refuse	a URL carrying a password	https://first.last@corp.example:pdBkNFBm4~~VLGMrg6R1@git.corp.example/r.git
+pass	postgres://admin@myserver:$~~{DB_PASS}@myserver.example/app
+pass	url = "https://user@host.example:8443/repo/@scope/pkg"
+pass	ssh://git@example.com/repo.git
+pass	redis://user@host:6379/0 # owner: ops@example.com
+# Spec 0248, row 18: the app-level Slack token.
+refuse	a Slack token	SLACK=xapp-1-ASNJEQ3DM2Q-4281958036720-ae17af0e2201e0d~~b4a40e256dd77f4153d346ef00c512ce3eda34eb5f08d0f26
+refuse	a Slack token	app_level = "xapp-1-A9ZL8JBSSE3-5182361129068-86a99c4b4670f53~~dfdb39d805275f4db8150a1c37cfd7c3e1444a6b035b128fa"
+pass	image: registry.example.com/xapp-1.2.3:latest
+pass	the xapp-level token is set in the app manifest
+pass	npm install xapp-cli-tools-for-slack
+# Spec 0248, row 19: a secret-named key in brackets on the left.
+refuse	a high-entropy value on a secret-named key	config["api_key"] = "gpcjg4qjAchK~~gtWyfJPolTBk"
+refuse	a high-entropy value on a secret-named key	os.environ['API_KEY'] = 'tBpKXAKPcau8~~ENeJ5rFQQMGJ'
+refuse	a high-entropy value on a secret-named key	settings[:api_key] = "jFEU0HSTYQg2~~umz0rl4AqbGu"
+refuse	a high-entropy value on a secret-named key	ENV["API_KEY"] = "lRGDwAfaLtgD~~0jK1n0jQLf6P"
+refuse	a high-entropy value on a secret-named key	$_ENV['API_KEY'] = 's95aPz7utesv~~Yv4icpDdYtRF';
+refuse	a high-entropy value on a secret-named key	process.env["API_KEY"] = "YIkgdrEGrEkE~~v14mUuYFFGh0";
+refuse	a high-entropy value on a secret-named key	data["password"]="woh1eP3LcZAn~~4HjN1fefd3L2"
+refuse	a high-entropy value on a secret-named key	cfg["db"]["password"] = "08kCriL3mKZp~~zGIfRHxQATEW"
+refuse	a high-entropy value on a secret-named key	config[ "api_key" ] = "zeX1VznpmVMP~~OVFMXq9x5qoY"
+pass	config["api_key"] = os.environ["API_KEY"]
+pass	if cfg["token"] == "expected_token_value_2024": pass
+pass	headers["Authorization"] = f"Bearer {token}"
+pass	config["api_key"] = None
+pass	data["password"] = request.form["password"]
+# Spec 0248, row 0248-R1: a random value with no digit, which v2.15.0 refuses.
+refuse	a high-entropy value on a secret-named key	password = "RqNFZOMOxAChyRCRNKHO~~JRxBkLAPUPtNzCvMoqOf"
+refuse	a high-entropy value on a secret-named key	secret = "TBBrpbMdDEpvmFbnfwWK~~eSEcBTdrdDSNvRfSOzft"
+refuse	a high-entropy value on a secret-named key	password = pQylkHDQZbBEiRwIZIPH~~yVTjNIOwwCSvNCPPoiaF
+refuse	a high-entropy value on a secret-named key	api_key = 'oEFpMayblzxsVbSFnPVi~~bHuZxVPWsKrkGgfwwNoU'
+pass	password = "correct-horse-battery-staple"
+pass	secret: "thisIsNotTheRealSecretValue"
+pass	token = getAuthTokenFromHeader
+# Spec 0248, row 0246-L2-F6: the same lines with a carriage return before the line feed.
+crlf	pass	token = config.auth.token_v2_value
+crlf	pass	api_key = os.environ.API_KEY_V2
+crlf	pass	password: /etc/app/db-pass-2024.txt
+crlf	refuse	a high-entropy value on a secret-named key	DB_PASSWORD=0E9ppEOM3w59~~cWu2wsWa3xkn
+crlf	refuse	a high-entropy value on a secret-named key	password = "7bjDj6mx7AKR~~F5seYSJUe2H1"
+# Spec 0248, the two corrections to the design reading (C1, ruling 8): the typed reading is added after the plain one,
+# so a literal after a colon is still read when an "=" follows on the line; a "?" or a "!" is skipped only before a colon,
+# so a comparison is no assignment.
+refuse	a high-entropy value on a secret-named key	password: GHNGzTdomvF6~~cofvFw1RhNz9, retries = 3
+pass	if token != "NiT8FOXQDdG4~~LJD5bceHI45N": raise ValueError
+pass	def verify(token: str, expected = "OrsVIdhsLQ45~~EWkthfOS17u2"):
+pass	constructor(token: string, fallbackHash = "T3N20aesvTDd~~KXGZg08xy2fT") {
+pass	the token is refreshed when cache_id = kHWJFSR985My~~eDDtxSSaHGM6
+pass	local token sig=6tcjZODFdJz5~~zYN7u5Ppa83L
+pass	url = git+ssh://git@github.com:org/repo.git@v1.2.0
+pass	ssh://git@host:org/repo.git@main
+refuse	a high-entropy value on a secret-named key	def connect(token: str = "x13FOE28Ykn6~~itVEBsaiYmhI", retries = 3):
+refuse	a high-entropy value on a secret-named key	var authToken oauthToken = "sRU7Q0srMePi~~859tPq9xPMDl"
+refuse	a URL carrying a password	DB=mysql://ops@corp:tVxSfUbml~~I6MF8Mlfv@db.example.com/app
+# Spec 0248, C2: a value of two random parts behind slashes is read whole with one lone lowercase letter and three
+# letter-digit meets; a path with one of the two and not the other still passes.
+refuse	a high-entropy value on a secret-named key	api_key = /T3WaFxqP+SZbc~~/r7kylRFQTddtu
+refuse	a high-entropy value on a secret-named key	password = /T3WaFxqP+SZbc~~/r7kylRFQTddtu
+pass	api_key = "/opt/x509/v1/ImportPaBundle.json"
+pass	token = "/usr/lib/x86_64/libssl3/certs2.pem"

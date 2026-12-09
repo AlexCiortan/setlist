@@ -6,6 +6,8 @@
 # Usage:
 #   refresh-instance.sh <instance-dir>            report what would change
 #   refresh-instance.sh --apply <instance-dir>    perform the refresh
+#   refresh-instance.sh [--apply] --grow <instance-dir>
+#       take a solo instance to the full set (the report, or with --apply the delivery)
 #   refresh-instance.sh --observe [--merges N] [--trunk <name>] --role <path>... <repo>
 #       what the trunk audit would have refused over the last N merges of a repository,
 # for a repository Setlist never touched; writes nothing there
@@ -44,10 +46,19 @@
 #      one.
 
 set -u
+# The list of hooks the delivery replaces with no backup is set by this script alone, never by the shell it runs in.
+unset SETLIST_DELIVER_OWN
 
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
 die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
-  printf '%s\n' "refresh-instance.sh: $1" >&2
-  [ -z "${2:-}" ] || printf 'Next: %s\n' "$2" >&2
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "refresh-instance.sh" "%t Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "refresh-instance.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
   exit 1
 }
 
@@ -55,13 +66,14 @@ die() { # die <message> [<next>]: the message, then the Next text, when given, o
 # printed through its printer (setlist_shown) like every other value an instance or a caller hands it.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$SCRIPT_DIR/setlist-delivery-lib.sh" ]] \
-  || die "scripts/setlist-delivery-lib.sh is missing, so the hook-layer ownership rule cannot be loaded and a foreign core.hooksPath could be displaced silently. Refusing to continue."
+  || die "[ST-PLUGIN-TREE-INCOMPLETE] scripts/setlist-delivery-lib.sh is missing, so the hook-layer ownership rule cannot be loaded and a foreign core.hooksPath could be displaced silently. Refusing to continue." "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:upgrade again."
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/setlist-delivery-lib.sh"
 declare -f hooks_layer_is_ours >/dev/null \
-  || die "setlist-delivery-lib.sh loaded but hooks_layer_is_ours is not defined; refusing to run with the displacement guard absent."
+  || die "[ST-PLUGIN-TREE-INCOMPLETE] setlist-delivery-lib.sh loaded but hooks_layer_is_ours is not defined; refusing to run with the displacement guard absent." "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:upgrade again."
 
 APPLY=no
+GROW=no
 # THE TWO REPORT MODES (--observe and --delta), parsed only when named
 # first, so every existing spelling of this command reads as it did.
 REPORT_MODE=""
@@ -74,38 +86,44 @@ if [[ "${1:-}" == "--observe" || "${1:-}" == "--delta" ]]; then
   while [[ $# -gt 1 ]]; do
     case "$1" in
       --merges|--trunk|--role)
-        [[ $# -ge 3 ]] || die "$1 needs a value, followed by the directory"
+        [[ $# -ge 3 ]] || die "[ST-USAGE] $1 needs a value, followed by the directory" "run the command again with a value after $1 and the directory last, for example --observe --role src ."
         case "$1" in
           --merges) OBS_MERGES="$2" ;;
-          --trunk)  [[ "$REPORT_MODE" == "observe" ]] || die "--trunk is --observe's: --delta reads the trunk the instance records"; OBS_TRUNK="$2" ;;
-          --role)   [[ "$REPORT_MODE" == "observe" ]] || die "--role is --observe's: --delta reads the roles the instance records"; OBS_ROLES[${#OBS_ROLES[@]}]="$2" ;;
+          --trunk)  [[ "$REPORT_MODE" == "observe" ]] || die "[ST-USAGE] --trunk is --observe's: --delta reads the trunk the instance records" "run --delta again without --trunk."; OBS_TRUNK="$2" ;;
+          --role)   [[ "$REPORT_MODE" == "observe" ]] || die "[ST-USAGE] --role is --observe's: --delta reads the roles the instance records" "run --delta again without --role."; OBS_ROLES[${#OBS_ROLES[@]}]="$2" ;;
         esac
         shift 2 ;;
-      *) die "--$REPORT_MODE: unknown argument '$(setlist_shown path "$1")' (usage: --observe [--merges N] [--trunk <name>] --role <path>... <repo>, or --delta [--merges N] <instance-dir>)" ;;
+      *) die "[ST-USAGE] --$REPORT_MODE: unknown argument '$(setlist_shown path "$1")'" "run the command again in the shape --observe [--merges N] [--trunk <name>] --role <path>... <repo>, or --delta [--merges N] <instance-dir>." ;;
     esac
   done
-  [[ "$OBS_MERGES" =~ ^[1-9][0-9]*$ ]] || die "--merges takes a positive whole number of merges; got '$(setlist_shown path "$OBS_MERGES")'"
-elif [[ "${1:-}" == "--apply" ]]; then
-  APPLY=yes
-  shift
+  [[ "$OBS_MERGES" =~ ^[1-9][0-9]*$ ]] || die "[ST-USAGE] --merges takes a positive whole number of merges; got '$(setlist_shown path "$OBS_MERGES")'" "run the command again with a positive whole number after --merges, for example --merges 50."
+else
+  # --apply and --grow, in either order. --grow takes the profile of the instance one step up (solo to the
+  # full set of files) and the run delivers the difference; without --apply it reports what that would do.
+  while [[ "${1:-}" == "--apply" || "${1:-}" == "--grow" ]]; do
+    # Each flag once: a flag given twice is a command line this script did not write, refused rather than read.
+    if [[ "$1" == "--apply" ]]; then [[ "$APPLY" == no ]] || die "[ST-USAGE] --apply is given twice" "run the command again with --apply once."; APPLY=yes
+    else [[ "$GROW" == no ]] || die "[ST-USAGE] --grow is given twice" "run the command again with --grow once."; GROW=yes; fi
+    shift
+  done
 fi
-[[ $# -eq 1 ]] || die "usage: refresh-instance.sh [--apply] <instance-dir>, or --observe [--merges N] [--trunk <name>] --role <path>... <repo>, or --delta [--merges N] <instance-dir>"
+[[ $# -eq 1 ]] || die "[ST-USAGE] usage: refresh-instance.sh [--apply] [--grow] <instance-dir>, or --observe [--merges N] [--trunk <name>] --role <path>... <repo>, or --delta [--merges N] <instance-dir>" "run /setlist:upgrade, which calls this script with the instance directory."
 INSTANCE="$1"
-[[ -d "$INSTANCE" ]] || die "not a directory: $(setlist_shown path "$INSTANCE")"
+[[ -d "$INSTANCE" ]] || die "[ST-ARG-NOT-FOUND] not a directory: $(setlist_shown path "$INSTANCE")" "run the command again with the instance's directory."
 
 # The private copy the report modes read (obs_clone below) is made by the one
 # function in private-copy.sh, beside this file. Sourcing fails closed: without
 # it no copy can be made, and the modes would have nothing private to read.
 [[ -f "$SCRIPT_DIR/private-copy.sh" ]] \
-  || die "scripts/private-copy.sh is missing, so the private copy the audit reads cannot be made. Nothing was written."
+  || die "[ST-PLUGIN-TREE-INCOMPLETE] scripts/private-copy.sh is missing, so the private copy the audit reads cannot be made. Nothing was written." "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:upgrade again."
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/private-copy.sh"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HOOKS="$ROOT/templates/hooks"
-[[ -d "$HOOKS" ]] || die "templates/hooks/ not found at the plugin root ($ROOT)"
+[[ -d "$HOOKS" ]] || die "[ST-PLUGIN-TREE-INCOMPLETE] templates/hooks/ not found at the plugin root ($ROOT)" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:upgrade again."
 
 PLUGIN_VERSION="$(bash "$SCRIPT_DIR/plugin-version.sh" "$ROOT")" \
-  || die "refusing to refresh: this plugin's own version is undeterminable, so the direction of the move cannot be established"
+  || die "[ST-VERSION-UNREADABLE] refusing to refresh: this plugin's own version is undeterminable, so the direction of the move cannot be established" "do what the Next line of the message above names, then run /setlist:upgrade again."
 
 # --- OBSERVE AND THE VERDICT DELTA ---------------------------------
 # Both modes ask the trunk audit what it WOULD refuse, over the last N merges on
@@ -129,18 +147,27 @@ OBS_CLONE=""
 OBS_AUDIT_OUT=""
 OBS_AUDIT_RC=0
 obs_cleanup() { [[ -z "$OBS_DIR" ]] || rm -rf "$OBS_DIR"; }
-obs_text() { # obs_text <text> -> one line, cut at 160 characters: the text bound of the family (spec 0225), C1 and bidi controls gone too
+obs_text() { # obs_text <text> -> one line, cut at 160 characters: the text bound of the family, C1 and bidi controls gone too
   slh_bound text "$1" | LC_ALL=C cut -c1-160
+}
+rf_role_norm() { # rf_role_norm <role> -> RF_ROLE_NORMED: the reading of slh_role_norm_v in the hook library, which this
+  # script does not load (it loads the reader block only); the suite holds the two equal on every shape it reads.
+  local rp="$1" ds=// s=/
+  while [ "${rp#./}" != "$rp" ]; do rp="${rp#./}"; done
+  while [ "${rp#*//}" != "$rp" ]; do rp="${rp//$ds/$s}"; done
+  rp="${rp#/}"; rp="${rp%/}"
+  [ "$rp" = "." ] && rp=""
+  RF_ROLE_NORMED="$rp"
 }
 obs_clone() { # obs_clone <repo> <trunk> -> sets OBS_CLONE, the clone at the trunk with nothing checked out (never in a subshell: the trap belongs to this shell)
   local c
   if [[ -z "$OBS_DIR" ]]; then
-    OBS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-observe.XXXXXX")" || die "no private workspace for the clone; check TMPDIR. Nothing was written."
+    OBS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-observe.XXXXXX")" || die "[ST-NO-TMPDIR] no private workspace for the clone. Nothing was written." "point TMPDIR at a writable directory, then run the command again."
     trap obs_cleanup EXIT
   fi
   c="$OBS_DIR/clone"
   private_copy -q --shared --no-checkout -b "$2" -- "$1" "$c" >/dev/null 2>&1 \
-    || die "could not make a private copy of the repository to read it (a shared copy with nothing checked out, at the trunk $(obs_text "$2"), failed). Nothing was written."
+    || die "[ST-GIT-FAILED] could not make a private copy of the repository to read it (a shared copy with nothing checked out, at the trunk $(obs_text "$2"), failed). Nothing was written." "run git fsck in the repository to name the damaged object, then run the command again."
   OBS_CLONE="$c"
 }
 obs_range() { # obs_range <repo> <tip> -> "since merges commits": the parent of the Nth-newest first-parent merge, or the root
@@ -227,25 +254,25 @@ OBS_HEADER='what the trunk audit WOULD refuse had this repository adopted Setlis
 case "$(printf '["x","y"]' | command jq -r '.[]' 2>/dev/null)" in *$'\r'*) jq() { command jq -b "$@"; } ;; esac
 if [[ "$REPORT_MODE" == "observe" ]]; then
   OBS_REPO="$INSTANCE"
-  git -C "$OBS_REPO" rev-parse --git-dir >/dev/null 2>&1 || die "--observe: $(obs_text "$OBS_REPO") is not a git repository, so there is no history to read. Nothing was written."
+  git -C "$OBS_REPO" rev-parse --git-dir >/dev/null 2>&1 || die "[ST-NOT-A-REPO] --observe: $(obs_text "$OBS_REPO") is not a git repository, so there is no history to read. Nothing was written." "run --observe again with the repository's directory as its last argument."
   [[ "$(git -C "$OBS_REPO" rev-parse --is-shallow-repository 2>/dev/null)" != "true" ]] \
-    || die "--observe: this is a shallow clone, so the merges in the range may not be here to read; fetch the full history (git fetch --unshallow) and retry. Nothing was written."
+    || die "[SLH-SHALLOW-CLONE] --observe: this is a shallow clone, so the merges in the range may not be here to read. Nothing was written." "run git fetch --unshallow here, then run --observe again."
   command -v jq >/dev/null 2>&1 && [[ "$(printf '{"probe":"x"}' | jq -r '.probe' 2>/dev/null)" == "x" ]] \
-    || die "--observe: jq is missing or not working here, and the audit reads its configuration with it. Nothing was written."
+    || die "[ST-NO-JQ] --observe: jq is missing or not working here, and the audit reads its configuration with it. Nothing was written." "install or reinstall jq (jq --version names the failure), then run --observe again."
   if [[ -z "$OBS_TRUNK" ]]; then
     OBS_TRUNK="$(git -C "$OBS_REPO" symbolic-ref --short HEAD 2>/dev/null || true)" # fail-open-ok: an empty trunk is refused on the next line
   fi
   [[ -n "$OBS_TRUNK" ]] && git -C "$OBS_REPO" rev-parse --verify --quiet "refs/heads/$OBS_TRUNK^{commit}" >/dev/null 2>&1 \
-    || die "--observe: the trunk $(obs_text "${OBS_TRUNK:-(none: HEAD is detached)}") is not a local branch here; name the branch this project merges onto with --trunk. Nothing was written."
+    || die "[SLH-TRUNK-NOT-A-BRANCH] --observe: the trunk $(obs_text "${OBS_TRUNK:-(none: HEAD is detached)}") is not a local branch here. Nothing was written." "run --observe again with --trunk <the branch this project merges onto>."
   [[ "${#OBS_ROLES[@]}" -gt 0 ]] \
-    || die "--observe: no --role given. The audit judges the commits that touch a role path (where the feature code lives: src, lib, app ...), so it needs at least one. Nothing was written."
+    || die "[ST-USAGE] --observe: no --role given. The audit judges the commits that touch a role path (where the feature code lives: src, lib, app ...), so it needs at least one. Nothing was written." "run --observe again with --role <path> for each directory your feature code lives in."
   for r in "${OBS_ROLES[@]}"; do
-    case "$r" in ''|/*|*..*|.) die "--observe: the role path $(obs_text "$r") is not a clean path relative to the repository root. Nothing was written." ;; esac
+    case "$r" in ''|/*|*..*|.) die "[ST-USAGE] --observe: the role path $(obs_text "$r") is not a clean path relative to the repository root. Nothing was written." "run --observe again with each --role a path relative to the repository root, for example --role src." ;; esac
   done
   obs_clone "$OBS_REPO" "$OBS_TRUNK"; OBS_C="$OBS_CLONE"
   mkdir -p "$OBS_C/.claude"
   jq -n --arg trunk "$OBS_TRUNK" --arg version "$PLUGIN_VERSION" '{trunk: $trunk, roles: {src: $ARGS.positional}, plugin: {version: $version}}' --args "${OBS_ROLES[@]}" > "$OBS_C/.claude/sdd.json" \
-    || die "--observe: could not write the configuration into the private clone. Nothing was written in the repository."
+    || die "[ST-WRITE-FAILED] --observe: could not write the configuration into the private clone. Nothing was written in the repository." "point TMPDIR at a writable directory with free space, then run --observe again."
   OBS_RANGE="$(obs_range "$OBS_C" "$OBS_TRUNK")" \
     || die "[SLH-AUDIT-GIT-FAILED] --observe: git could not read the history of $(obs_text "$OBS_TRUNK") (a missing or corrupt object, an object file git cannot read, or a git process killed mid-read), so observe read nothing: an answer git could not produce is not an empty answer. Nothing was written." "run git fsck in the repository to name the damaged object."
   read -r OBS_SINCE OBS_NM OBS_NC <<< "$OBS_RANGE"
@@ -281,10 +308,10 @@ SDD="$INSTANCE/.claude/sdd.json"
 # The instance path and its config path as printed: the path kind, so a
 # plain path prints as it stands and one carrying a control byte prints quoted with the byte replaced.
 SDD_SHOWN="$(setlist_shown path "$SDD")"
-[[ -f "$SDD" ]] || die "refusing to refresh: no .claude/sdd.json at $(setlist_shown path "$INSTANCE"), so this is not a framework instance (or its config is missing)"
+[[ -f "$SDD" ]] || die "[ST-NOT-AN-INSTANCE] refusing to refresh: no .claude/sdd.json at $(setlist_shown path "$INSTANCE"), so this is not a framework instance (or its config is missing)" "run /setlist:upgrade from the instance's root, the directory that carries .claude/sdd.json."
 
 command -v jq >/dev/null 2>&1 \
-  || die "refusing to refresh: jq is not installed, so the version recorded in .claude/sdd.json cannot be read and a downgrade would be indistinguishable from an upgrade. Install jq, then retry."
+  || die "[ST-NO-JQ] refusing to refresh: jq is not installed, so the version recorded in .claude/sdd.json cannot be read and a downgrade would be indistinguishable from an upgrade." "install jq, then run /setlist:upgrade again."
 
 # JQ PRESENT IS NOT JQ USABLE. jq is probed by OUTPUT before the config is
 # read. Under a jq that exits 0 printing nothing the recorded version would
@@ -293,11 +320,11 @@ command -v jq >/dev/null 2>&1 \
 # below would truncate .claude/sdd.json to zero bytes while the summary
 # reported success.
 [[ "$(printf '{"probe":"x"}' | jq -r '.probe' 2>/dev/null)" == "x" ]] \
-  || die "refusing to refresh: jq is installed but does not work here (run on a one-key document it did not print the value back: it exited nonzero, or exited 0 and printed nothing), so the version recorded in .claude/sdd.json cannot be read and a downgrade would be indistinguishable from an upgrade. \
-Run 'jq --version' to see the failure; a broken dynamic library, a wrong-architecture binary and an out-of-memory kill all look like this. Nothing was written."
+  || die "[ST-NO-JQ] refusing to refresh: jq is installed but does not work here (run on a one-key document it did not print the value back: it exited nonzero, or exited 0 and printed nothing), so the version recorded in .claude/sdd.json cannot be read and a downgrade would be indistinguishable from an upgrade. \
+A broken dynamic library, a wrong-architecture binary and an out-of-memory kill all look like this. Nothing was written." "run jq --version to see the failure, then reinstall jq."
 
 jq -e . "$SDD" >/dev/null 2>&1 \
-  || die "refusing to refresh: $SDD_SHOWN does not parse as JSON, so the recorded plugin version cannot be read. Fix the file, then retry."
+  || die "[ST-CONFIG-UNREADABLE] refusing to refresh: $SDD_SHOWN does not parse as JSON, so the recorded plugin version cannot be read." "run jq . .claude/sdd.json to find the syntax error, fix it, then run /setlist:upgrade again."
 
 # ABSENT AND UNREADABLE ARE DIFFERENT ANSWERS. When .plugin is present but
 # not an object, reading .plugin.version directly makes jq exit nonzero
@@ -309,7 +336,7 @@ jq -e . "$SDD" >/dev/null 2>&1 \
 # "forward". So that shape is refused here, and the downgrade guard cannot
 # fail open.
 if ! RECORDED="$(jq -r 'if has("plugin") and ((.plugin | type) != "object") then error("plugin-not-object") else (.plugin.version // empty) end' "$SDD" 2>/dev/null)"; then
-  die "refusing to refresh: .claude/sdd.json has a .plugin field that is not an object, so the version this instance records cannot be read and a downgrade would be indistinguishable from an upgrade. A check that could not run has not passed. Make .plugin an object, for example {\"version\": \"2.6.1\"}, then retry. Nothing was written."
+  die "[ST-CONFIG-UNREADABLE] refusing to refresh: .claude/sdd.json has a .plugin field that is not an object, so the version this instance records cannot be read and a downgrade would be indistinguishable from an upgrade. A check that could not run has not passed. Nothing was written." "set \"plugin\" in .claude/sdd.json to an object such as {\"version\": \"<the version this instance was stamped with>\"}, then run /setlist:upgrade again."
 fi
 
 # --- direction ----------------------------------------------------------------
@@ -326,16 +353,29 @@ else
     newer) DIRECTION=forward ;;
     same)  DIRECTION=same ;;
     older)
-      die "refusing to refresh: this would move the instance BACKWARDS. The instance records plugin $(setlist_shown text "$RECORDED"); this plugin tree is $PLUGIN_VERSION. Refreshing would reinstall the older enforcement files over the newer ones and report success. If the older plugin is the one you want, say so deliberately by editing .plugin.version in $SDD_SHOWN first."
+      die "[ST-REFRESH-BACKWARDS] refusing to refresh: this would move the instance BACKWARDS. The instance records plugin $(setlist_shown text "$RECORDED"); this plugin tree is $PLUGIN_VERSION. Refreshing would reinstall the older enforcement files over the newer ones and report success. If the older plugin is the one you want, say so deliberately by editing .plugin.version in $SDD_SHOWN first." "update the Setlist plugin the way it was installed (the README's Install section has the commands), restart the session, then run /setlist:upgrade again."
       ;;
     *)
       # The value is text from the instance, so it is printed through the printer family.
       __ls="${LC_ALL+1}" __lv="${LC_ALL-}"; LC_ALL=C
       slh_line "%t" "$RECORDED"
       if [[ -n "$__ls" ]]; then LC_ALL="$__lv"; else unset LC_ALL; fi
-      die "refusing to refresh: $SDD_SHOWN records a plugin version this script cannot read ('$SLH_LINE'), so the direction of the move cannot be established. Correct the value, then retry."
+      die "[ST-VERSION-UNREADABLE] refusing to refresh: $SDD_SHOWN records a plugin version this script cannot read ('$SLH_LINE'), so the direction of the move cannot be established." "set \"plugin.version\" in .claude/sdd.json to the version this instance was stamped with, for example \"2.19.0\", then run /setlist:upgrade again."
       ;;
   esac
+fi
+
+# THE PROFILE DECIDES WHAT THIS RUN DELIVERS, never what a hook decides. Absent is the full set, which is
+# every instance an earlier release stamped, so their runs read exactly as before. A value this release
+# does not know is refused: it is never taken for a smaller set, nor silently for the full one. Read after the
+# direction, so a value a newer plugin wrote meets the backwards refusal, whose answer is to update the plugin.
+PROFILE_NOW="$(setlist_profile "$SDD")" \
+  || die "[ST-PROFILE-UNKNOWN] refusing to refresh: .claude/sdd.json records \"profile\" as $PROFILE_NOW, which this plugin does not know (it knows solo and forge; absent is the full set of files). Nothing was written." "set \"profile\" in .claude/sdd.json back to the value the instance was stamped with (git log -p -- .claude/sdd.json shows it): \"forge\" for the forge check alone, which arms nothing, or \"solo\"; or remove the key for the full set, which arms the git hooks; then run /setlist:upgrade again."
+PROFILE="$PROFILE_NOW"
+[[ "$GROW" == no ]] || PROFILE="$(setlist_profile_grown "$PROFILE_NOW")"
+PROFILE_WRITE=""
+if [[ "$PROFILE" != "$PROFILE_NOW" ]]; then
+  if [[ "$PROFILE" == full ]]; then PROFILE_WRITE="-"; else PROFILE_WRITE="$PROFILE"; fi
 fi
 
 # --- session skew --------------------------------------------------------------
@@ -343,8 +383,128 @@ fi
 SKEW_OUT="$(bash "$SCRIPT_DIR/plugin-skew.sh" "$ROOT" 2>&1)"
 SKEW_RC=$?
 if [[ "$SKEW_RC" -eq 1 && "$APPLY" == "yes" ]]; then
-  printf '%s\n' "$SKEW_OUT" >&2
-  die "refusing to refresh: this session is not bound to the newest plugin tree present in the cache, so it would install the older hook bytes and report an upgrade. Restart the session, then retry."
+  slh_say_items 2 "" "$SKEW_OUT"
+  die "[ST-SESSION-STALE] refusing to refresh: this session is not bound to the newest plugin tree present in the cache, so it would install the older hook bytes and report an upgrade." "restart the Claude Code session, then run /setlist:upgrade again."
+fi
+
+# --- a forge record over another set ------------------------------------------------
+# The record of the forge check alone under a config that records another set is what a later stamp that kept it
+# leaves (a retrofit by an older plugin over the add, its config then edited as the refusal below says). Refreshed, the
+# instance would carry the hook set armed while its record names four files, and the remove reads it by that record,
+# so the refresh refuses as the stamp refuses to keep that record, before any report line.
+FG_REC_FORGE=0
+jq -e -s 'length == 1 and (.[0] | type == "object") and .[0].mode == "forge"' "$INSTANCE/.claude/stamp-record.json" >/dev/null 2>&1 && FG_REC_FORGE=1
+if [[ "$PROFILE_NOW" != forge && "$FG_REC_FORGE" -eq 1 ]]; then
+  die "[ST-FORGE-RECORD-KEPT] refusing to refresh: .claude/stamp-record.json records the forge check alone and .claude/sdd.json the $PROFILE_NOW set, so a refresh would leave that record over a larger set. Nothing was written." "in one commit take .claude/stamp-record.json out (git rm .claude/stamp-record.json): it is the forge add's, and this instance no longer reads as the forge check alone. Then run /setlist:upgrade again."
+fi
+
+# --- the forge check alone ---------------------------------------------------------
+# A forge instance carries the workflow, the check and its library, and nothing else. This run refreshes what it
+# carries and delivers nothing it does not: no session hook, no audit, no git hook, and no git setting, so an
+# upgrade never arms a repository that adopted the check alone. The version is recorded over the check and the
+# library, the hook set of this profile. Read below the session skew, so a stale session is refused here as on
+# every profile, and before any report line.
+if [[ "$PROFILE_NOW" == forge ]]; then
+  # A config that says forge on an instance that carries more than the forge set is not refreshed as forge: the
+  # library alone would be replaced beside hooks of another version, and a version recorded over two files. The
+  # sentence says what the reading found and no more; a hooks path may have been set after the add.
+  if FG_MORE="$(setlist_forge_carries_more "$INSTANCE")"; then
+    if [[ "$FG_MORE" == *"could not be read"* ]]; then
+      die "[ST-PROFILE-FORGE-OVER-SET] refusing to refresh: .claude/sdd.json records \"profile\": \"forge\", the forge check alone, and $FG_MORE, so what this instance carries cannot be established. Nothing was written." "restore .claude/stamp-record.json as the add wrote it (git log -p -- .claude/stamp-record.json shows it), then run /setlist:upgrade again."
+    fi
+    if [[ "$FG_MORE" != *"stamp-record.json"* && "$FG_MORE" != *"core.hooksPath"* ]] \
+       && jq -e '.mode == "forge"' "$INSTANCE/.claude/stamp-record.json" >/dev/null 2>&1; then
+      die "[ST-PROFILE-FORGE-OVER-SET] refusing to refresh: .claude/sdd.json and .claude/stamp-record.json record the forge check alone, and $FG_MORE, unarmed, as a grow from the forge check that did not finish leaves it (or hooks this repository added after the forge check). Nothing was written." "take out what the earlier grow wrote (git status names it; git stash -u sets it aside), then run /setlist:retrofit with profile=solo on a branch of the trunk to grow it, or run /setlist:upgrade again to refresh the check alone."
+    fi
+    # A record of another stamp over a forge config is what a retrofit by an older plugin over the add leaves: the
+    # instance is the set of that stamp, and the key is the one thing left to say so.
+    [[ "$FG_MORE" != *"records a stamp that is not the forge check alone"* ]] \
+      || die "[ST-PROFILE-FORGE-OVER-SET] refusing to refresh: .claude/sdd.json records \"profile\": \"forge\", the forge check alone, and this instance carries more than that set ($FG_MORE), so a refresh of the check alone would leave the rest at another version. Nothing was written." "the record names the set a later stamp wrote over the forge add: in one commit, remove \"profile\" from .claude/sdd.json where .github/CODEOWNERS is present, for the full set, or set it to \"solo\" where it is not, then run /setlist:upgrade again."
+    # Where the record is the one the forge add wrote, the same commit takes it out, so the refresh that follows meets no second
+    # refusal (ST-FORGE-RECORD-KEPT above).
+    FG_REC_STEP=""; [[ "$FG_REC_FORGE" -ne 1 ]] || FG_REC_STEP=", and take .claude/stamp-record.json out (git rm .claude/stamp-record.json), the forge add's record"
+    die "[ST-PROFILE-FORGE-OVER-SET] refusing to refresh: .claude/sdd.json records \"profile\": \"forge\", the forge check alone, and this instance carries more than that set ($FG_MORE), so a refresh of the check alone would leave the rest at another version. Nothing was written." "take out what the reason above names, or, where this instance is meant to carry it, in one commit remove \"profile\" from .claude/sdd.json for the full set, or set it to \"solo\" for the solo set${FG_REC_STEP}, then run /setlist:upgrade again."
+  fi
+  if [[ "$GROW" == yes ]]; then
+    die "[ST-GROW-FORGE] refusing to grow here: forge grows to solo by a stamp, not a refresh (it writes the session layer, the git hooks and the edition, merges .claude/sdd.json and records the audit frame). Nothing was written." "run /setlist:retrofit with profile=solo on a branch of the trunk: it grows the forge check to solo in one step (Part 8b). Commit the result, open the pull request and merge it before any other."
+  fi
+  setlist_hook_set_profile forge
+  FW_SRC="$ROOT/templates/root/.github/workflows/setlist-forge-check.yml"; FW_DEST="$INSTANCE/.github/workflows/setlist-forge-check.yml"
+  printf 'the profile: forge (recorded in .claude/sdd.json): the forge check alone. Only what it carries is refreshed; no local hook is delivered and no git setting is written.\n'
+  FG_NOT="$(setlist_hook_set_not_this "$ROOT" "$INSTANCE")"
+  for __r in "${SETLIST_HOOK_SET[@]}"; do
+    __d="${__r%%:*}"
+    if [[ ! -f "$INSTANCE/$__d" ]]; then printf '  %s: missing, would be delivered\n' "$(setlist_shown path "$__d")"
+    elif printf '%s\n' "$FG_NOT" | grep -qxF -- "$__d"; then printf '  %s: differs from this plugin, would be refreshed\n' "$(setlist_shown path "$__d")"
+    else printf '  %s: current\n' "$(setlist_shown path "$__d")"; fi
+  done
+  FW_MISSING=0
+  if [[ ! -e "$FW_DEST" && ! -L "$FW_DEST" ]]; then FW_MISSING=1; printf '  .github/workflows/setlist-forge-check.yml: missing, would be delivered\n'
+  elif ! cmp -s "$FW_SRC" "$FW_DEST"; then printf '  .github/workflows/setlist-forge-check.yml: differs from this plugin; it is wiring and is left as it is\n'
+  else printf '  .github/workflows/setlist-forge-check.yml: current\n'; fi
+  if [[ "$APPLY" != yes ]]; then
+    printf 'Re-run with --apply to refresh the forge check and record plugin %s in the instance.\n' "$(setlist_shown short "$PLUGIN_VERSION")"
+    exit 0
+  fi
+  # THE READING OF THE ADD, BEFORE THE FIRST WRITE AND BEFORE ANY DIRECTORY IS MADE: the write pre-flight over every
+  # destination and parent this run may write, then the own reading of the hook set. A link on the way out of the
+  # repository, a file where a directory goes, or a place that refuses a write is named, and nothing is written.
+  FG_WRITES=(.githooks/setlist-hook-lib.sh .claude/hooks/forge-check.sh .claude/sdd.json)
+  [[ "$FW_MISSING" -eq 0 ]] || FG_WRITES+=(.github/workflows/setlist-forge-check.yml)
+  PF_HITS="$(setlist_write_preflight "$INSTANCE" "${FG_WRITES[@]}")" || true # fail-open-ok: the hits are the answer, read on the next lines
+  if ! printf '%s' "$PF_HITS" | grep -q '^link|'; then
+    FG_UNSAFE="$(setlist_hook_set_unsafe "$INSTANCE")"
+    [[ -z "$FG_UNSAFE" ]] || PF_HITS="${PF_HITS}hookset|$FG_UNSAFE"$'\n'
+  fi
+  if [[ -n "$PF_HITS" ]]; then
+    setlist_preflight_refusal refresh-instance.sh "nothing was written." "run /setlist:upgrade again" "$PF_HITS"
+    exit 1
+  fi
+  # THE RECORD MOVES WITH WHAT IT NAMES. A carried file whose bytes are still the blob the forge record names was
+  # written by the add and changed by nobody: it is replaced with no backup, and the record then names the refreshed
+  # bytes, so the remove still takes the four files and the record. A file changed since the record keeps its backup and its old entry.
+  FG_REC_OWN=""
+  if [[ "$FG_REC_FORGE" -eq 1 ]]; then
+    for __p in .claude/hooks/forge-check.sh .githooks/setlist-hook-lib.sh .claude/sdd.json; do
+      __b="$(jq -r --arg p "$__p" '.files[$p] // empty' "$INSTANCE/.claude/stamp-record.json" 2>/dev/null)" || __b="" # fail-open-ok: an unread entry reads as changed since the add, which keeps the backup
+      [[ -n "$__b" && -f "$INSTANCE/$__p" && ! -L "$INSTANCE/$__p" ]] || continue
+      [[ "$(git hash-object --no-filters -- "$INSTANCE/$__p" 2>/dev/null)" == "$__b" ]] && FG_REC_OWN="$FG_REC_OWN$__p"$'\n'
+    done
+  fi
+  if [[ -n "$FG_NOT" ]]; then
+    SETLIST_DELIVER_OWN="$FG_REC_OWN" setlist_deliver_hook_set "$ROOT" "$INSTANCE" refresh-instance.sh \
+      || die "[ST-WRITE-FAILED] the forge check and its library were not delivered (named above)." "do what the Next line of the failure above names, then run /setlist:upgrade again."
+  fi
+  chmod +x "$INSTANCE/.claude/hooks/forge-check.sh" 2>/dev/null || true # fail-open-ok: the workflow runs the check through bash; the bit keeps the file as the add wrote it
+  if [[ "$FW_MISSING" -eq 1 ]]; then
+    # The directories the workflow needs are made here, after the write pre-flight above has read the path: a link or
+    # a file where a directory goes was refused there, so what is made is a plain directory inside the instance.
+    mkdir -p "$INSTANCE/.github/workflows" 2>/dev/null || true # fail-open-ok: a directory that cannot be made fails the write below, which refuses by name
+    ADV_NOTE="$(setlist_deliver_file "$FW_SRC" "$INSTANCE" ".github/workflows/setlist-forge-check.yml")" \
+      || die "[ST-WRITE-FAILED] could not deliver the workflow: ${ADV_NOTE:-the copy failed}" "remove or repair the path the reason names, then run /setlist:upgrade again."
+  fi
+  [[ -z "$(setlist_hook_set_not_this "$ROOT" "$INSTANCE")" ]] \
+    || die "[ST-WRITE-FAILED] the forge check or its library is not this plugin's bytes after the delivery, so no version is recorded." "run /setlist:upgrade again."
+  TMP="$SDD.refresh.$$"
+  { jq --arg v "$PLUGIN_VERSION" '.plugin = ((.plugin // {}) + {version: $v})' "$SDD" > "$TMP" \
+    && jq -e --arg v "$PLUGIN_VERSION" '.plugin.version == $v and .profile == "forge"' "$TMP" >/dev/null 2>&1 \
+    && mv "$TMP" "$SDD"; } \
+    || { rm -f "$TMP"; die "[ST-WRITE-FAILED] could not record plugin $PLUGIN_VERSION in $SDD_SHOWN; the old file is left in place." "run jq . .claude/sdd.json to see why jq cannot rewrite it, then run /setlist:upgrade again."; }
+  if [[ -n "$FG_REC_OWN" ]]; then
+    FG_REC_TMP="$INSTANCE/.claude/stamp-record.json.refresh.$$"; FG_REC_OK=yes
+    jq --arg v "$PLUGIN_VERSION" '.plugin_version = $v' "$INSTANCE/.claude/stamp-record.json" > "$FG_REC_TMP" 2>/dev/null || FG_REC_OK=no
+    for __p in .claude/hooks/forge-check.sh .githooks/setlist-hook-lib.sh .claude/sdd.json; do
+      [[ "$FG_REC_OWN" == *"$__p"$'\n'* && "$FG_REC_OK" == yes ]] || continue
+      __b="$(git hash-object --no-filters -- "$INSTANCE/$__p" 2>/dev/null)" && [[ -n "$__b" ]] || { FG_REC_OK=no; continue; }
+      { jq --arg p "$__p" --arg b "$__b" '.files[$p] = $b' "$FG_REC_TMP" > "$FG_REC_TMP.n" && mv "$FG_REC_TMP.n" "$FG_REC_TMP"; } 2>/dev/null || FG_REC_OK=no
+    done
+    { [[ "$FG_REC_OK" == yes ]] && jq -e '.record == 1 and .mode == "forge" and (.files | type) == "object"' "$FG_REC_TMP" >/dev/null 2>&1 \
+      && mv "$FG_REC_TMP" "$INSTANCE/.claude/stamp-record.json"; } \
+      || { rm -f "$FG_REC_TMP" "$FG_REC_TMP.n"; die "[ST-WRITE-FAILED] could not record the refreshed bytes in .claude/stamp-record.json; the check and the version are refreshed, and the old record is left in place." "run jq . .claude/stamp-record.json to see why jq cannot rewrite it, then run /setlist:upgrade again."; }
+    printf 'refresh-instance.sh: .claude/stamp-record.json now names the refreshed bytes of %s, the files the add wrote and nobody changed since.\n' "$(printf '%s' "$FG_REC_OWN" | tr '\n' ' ' | sed 's/ $//')"
+  fi
+  printf 'refresh-instance.sh: refreshed the forge check alone and recorded plugin %s in %s; nothing was armed. Commit the changed files; a .setlist-backup file named above is the previous copy, to compare and delete, not to commit.\n' "$(setlist_shown short "$PLUGIN_VERSION")" "$SDD_SHOWN"
+  exit 0
 fi
 
 # --- the four stamped enforcement files ---
@@ -469,19 +629,13 @@ FOREIGN_HOOK_NAMES_SHOWN=""
 SD2_OURS_EDITED=0
 if [[ -n "$FOREIGN_HOOKSPATH" ]] && git -C "$INSTANCE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   # The printed form beside it: the names read NUL-delimited, each bounded as a
-  # name, so a name carrying a newline prints as one; the decision below keeps reading the list as it was.
+  # name, so a name carrying a newline prints as one; the decision below reads each name whole too.
   FOREIGN_HOOK_NAMES_SHOWN="$(setlist_foreign_names_shown "$(setlist_refusal_dir "$INSTANCE" "$FOREIGN_HOOKSPATH")" 2>/dev/null)" # fail-open-ok: display only, beside the list below
   FOREIGN_HOOK_NAMES="$(hooks_layer_foreign_entries "$(setlist_refusal_dir "$INSTANCE" "$FOREIGN_HOOKSPATH")" 2>/dev/null | tr '\n' ' ')" # fail-open-ok: an empty list leaves SD2_OURS_EDITED at 0 and the DISPLACEMENT reason, which is the reason this refusal has always given
   if [[ "$FOREIGN_HOOKSPATH" == ".githooks" ]] \
      && slh_git_z "$INSTANCE" config -z --get core.hooksPath && [[ "${SLH_Z[0]-}" == ".githooks" ]] \
-     && [[ -n "${FOREIGN_HOOK_NAMES// /}" ]]; then
+     && setlist_foreign_only_delivered "$(setlist_refusal_dir "$INSTANCE" "$FOREIGN_HOOKSPATH")"; then
     SD2_OURS_EDITED=1
-    for _fh in $FOREIGN_HOOK_NAMES; do
-      case "$_fh" in
-        pre-commit|pre-merge-commit|pre-push) ;;
-        *) SD2_OURS_EDITED=0 ;;
-      esac
-    done
   fi
 fi
 # The boundary-skip decision is computed HERE, before the report, so report
@@ -517,7 +671,7 @@ fi
 # per-worktree layer) gets NONE of the six, named, unless SETLIST_ADOPT_HOOKSPATH=1.
 SET_FOREIGN=""
 if [[ -n "$GITHOOKS_SKIP_NOTE" && "${SETLIST_ADOPT_HOOKSPATH:-0}" != "1" ]]; then
-  SET_FOREIGN="$(hooks_layer_foreign_entries "$INSTANCE/.githooks" 2>/dev/null | grep -xE 'pre-commit|pre-merge-commit|pre-push|\(directory unreadable\)' | tr '\n' ' ')"
+  SET_FOREIGN="$(setlist_foreign_delivered "$INSTANCE/.githooks" 2>/dev/null | tr '\n' ' ')"
 fi
 SET_NONE_NOTE="NONE of the hook set (the three git hooks, the library, the trunk audit and the forge check) is delivered here: .githooks/ holds ${SET_FOREIGN% } under a delivered hook name, which is not this plugin's (a customised hook, or another tool's); SETLIST_ADOPT_HOOKSPATH=1 delivers them, the previous files kept as .setlist-backup."
 
@@ -1123,13 +1277,13 @@ verdict_delta() { # verdict_delta -> prints the delta; exit status 0 when both s
   local trunk tip c old new since nm nc inrange ol nl oldl newl only_new only_old l
   trunk="$(jq -r '.trunk // "main"' "$SDD" 2>/dev/null || printf 'main')" # fail-open-ok: an unreadable name falls back to main, and a trunk that is no branch refuses below
   tip="$(git -C "$INSTANCE" rev-parse --verify --quiet "refs/heads/${trunk}^{commit}" 2>/dev/null)" \
-    || die "--delta: the recorded trunk $(obs_text "$trunk") is not a local branch here, so there is no history to compare. Nothing was written."
+    || die "[SLH-TRUNK-NOT-A-BRANCH] --delta: the recorded trunk $(obs_text "$trunk") is not a local branch here, so there is no history to compare. Nothing was written." "check out the recorded trunk here once (git checkout $(obs_text "$trunk")), then run --delta again."
   # The shallow question read for its status, so a killed call never
   # reads as "not shallow".
   DELTA_SHALLOW="$(git -C "$INSTANCE" rev-parse --is-shallow-repository 2>/dev/null)" \
     || die "[SLH-AUDIT-GIT-FAILED] --delta: git could not answer whether this clone is shallow, so the range cannot be trusted to be here: an answer git could not produce is not an empty answer. Nothing was written." "run git rev-parse --is-shallow-repository here to see the failure."
   [[ "$DELTA_SHALLOW" != "true" ]] \
-    || die "--delta: this is a shallow clone, so the merges in the range may not be here to read. Nothing was written."
+    || die "[SLH-SHALLOW-CLONE] --delta: this is a shallow clone, so the merges in the range may not be here to read. Nothing was written." "run git fetch --unshallow here, then run --delta again."
   obs_clone "$INSTANCE" "$trunk"; c="$OBS_CLONE"
   mkdir -p "$c/.claude" && cp "$SDD" "$c/.claude/sdd.json"
   since="$(obs_range "$c" "$trunk")" \
@@ -1163,7 +1317,7 @@ verdict_delta() { # verdict_delta -> prints the delta; exit status 0 when both s
   jq --arg v "$PLUGIN_VERSION" --arg b "${AUDIT_BASELINE_WRITE:-}" \
     '.plugin = ((.plugin // {}) + {version: $v}) | if $b != "" then .audit = ((.audit // {}) + {baseline: $b}) else . end' \
     "$SDD" > "$c/.claude/sdd.json" 2>/dev/null \
-    || die "--delta: could not write the upgraded configuration into the private clone. Nothing was written in the instance."
+    || die "[ST-WRITE-FAILED] --delta: could not write the upgraded configuration into the private clone. Nothing was written in the instance." "point TMPDIR at a writable directory with free space, then run --delta again."
   obs_audit "$SCRIPT_DIR/trunk-audit.sh" "$c"; new="$OBS_AUDIT_OUT"
   # A FRAME AT THE TIP IS INFORMATION HERE (as the report of the refresh reads it):
   # the merge that brought the declared commit in is the tip of the trunk, so a run with no remote tip
@@ -1351,8 +1505,13 @@ if [[ -n "$CO_PROJECT" && -f "$CO_SRC" ]]; then
     codeowners_covers "$INSTANCE/$CO_PROJECT" "$__cop" || CO_LINES="${CO_LINES:+$CO_LINES; }$__col"
   done < <(grep -v -e '^#' -e '^[[:space:]]*$' "$CO_SRC" | tr '\n' '\000')
 fi
+# WHAT THE PROFILE LEAVES OUT IS NEITHER DELIVERED NOR ADVISED: under solo the ownership file belongs to the
+# full set, so this block says nothing about it and the profile line below names the state it is in.
+CO_OWN="$CO_PROJECT"
+if setlist_profile_leaves "$PROFILE" .github/CODEOWNERS; then CO_PROJECT=""; CO_LINES=""; CO_LEFT=1; else CO_LEFT=0; fi
 if [[ -f "$CO_SRC" ]]; then
   if [[ -n "$CO_PROJECT" && -z "$CO_LINES" ]]; then CO_NOTE="NOT delivered: the ownership file of this project is $CO_PROJECT, which GitHub reads in place of one in .github/, and it already puts the four protected paths under an owner, so nothing is owed"
+  elif [[ "$CO_LEFT" -eq 1 ]]; then :
   elif [[ -n "$CO_PROJECT" ]]; then CO_NOTE="NOT delivered: the ownership file of this project is $CO_PROJECT, and GitHub reads only the first of .github/CODEOWNERS, CODEOWNERS and docs/CODEOWNERS, so a new one in .github/ would replace it; add these lines for the protected paths it does not yet put under an owner, under the owner of the team: $CO_LINES"
   elif [[ ! -f "$CO_DEST" ]]; then CO_NOTE="missing, would be delivered (wiring: the ownership file with its @OWNER slot)"
   elif ! cmp -s "$CO_SRC" "$CO_DEST"; then
@@ -1366,6 +1525,29 @@ if [[ -f "$CO_SRC" ]]; then
   fi
 fi
 [[ -n "$CO_NOTE" ]] && printf '  .github/CODEOWNERS: %s\n' "$CO_NOTE"
+if [[ "$GROW" == yes && "$PROFILE" == "$PROFILE_NOW" ]]; then
+  printf 'the profile: --grow: this instance already has the full set (no "profile" in .claude/sdd.json); nothing to grow, and this run is an ordinary refresh.\n'
+elif [[ "$GROW" == yes ]]; then
+  # The full set is the one step up from every profile this plugin knows, so the grow removes the key.
+  if [[ "$APPLY" == yes ]]; then
+    printf 'the profile: --grow takes this instance from %s to full: removes "profile" from .claude/sdd.json, and what %s left out is delivered where it is missing (the ownership line above says whether it is).\n' "$(obs_text "$PROFILE_NOW")" "$(obs_text "$PROFILE_NOW")"
+  else
+    printf 'the profile: --grow takes this instance from %s to full: removes "profile" from .claude/sdd.json, and what %s left out is delivered where it is missing (the ownership line above says whether it is). Re-run with --apply --grow to do it.\n' "$(obs_text "$PROFILE_NOW")" "$(obs_text "$PROFILE_NOW")"
+  fi
+elif [[ "$PROFILE" != full ]]; then
+  if [[ -e "$CO_DEST" || -L "$CO_DEST" ]]; then
+    PROFILE_CO=".github/CODEOWNERS is present and left in place (this profile neither delivers nor removes it, and says nothing about its owners)"
+  elif [[ -n "$CO_OWN" ]]; then
+    PROFILE_CO="this project keeps its own ownership file, $CO_OWN, left as it is; the advice on the four protected paths is the full set's"
+  else
+    PROFILE_CO=".github/CODEOWNERS is a team file and is not delivered"
+    # A KEY RECORDED AFTER A FULL STAMP is said as such: the stamp record names the file the full set wrote.
+    if jq -e '.files | has(".github/CODEOWNERS")' "$INSTANCE/.claude/stamp-record.json" >/dev/null 2>&1; then
+      PROFILE_CO="$PROFILE_CO. The stamp recorded the full set here (.claude/stamp-record.json names .github/CODEOWNERS) and $PROFILE was recorded after it; if others build here, remove \"profile\" from .claude/sdd.json and run /setlist:upgrade, which delivers the file"
+    fi
+  fi
+  printf 'the profile: %s (recorded in .claude/sdd.json): %s; /setlist:upgrade grow (refresh-instance.sh --apply --grow) takes this instance to the full set.\n' "$PROFILE" "$PROFILE_CO"
+fi
 # The displacement warning is printed WHENEVER apply would refuse, not only
 # when boundary files also happen to differ (otherwise a current
 # boundary behind an unreadable directory would report "present and
@@ -1592,7 +1774,7 @@ function fencegap() {
   if (infence) printf "U\t%s\t%d\n", pfile, fstart
   infence = 0
 }
-# A FILE IS NAMED BY ITS PLACE IN THE ARGUMENT LIST (spec 0237, fix round 4): a name carrying a newline
+# A FILE IS NAMED BY ITS PLACE IN THE ARGUMENT LIST: a name carrying a newline
 # or a tab split the record it was printed into, so the report named a file that does not exist and dropped
 # the finding. The shell maps the place back to the name it passed, whole.
 FNR == 1 { flushpara(); fencegap(); while (ai < ARGC - 1) { ai++; if (ARGV[ai] == FILENAME) break }; pfile = ai }
@@ -1727,7 +1909,7 @@ fi
 # promises is out of force, and removing files from a repository someone else owns is the
 # act of its owner. The edit is printed between two fixed lines so it can be run as
 # printed, and the suite runs it exactly that way.
-RETIRED_JQ='def retired_entry: ((.type // "command") == "command") and ((.command // "") as $c | (($retired | index($c)) != null) or (($retired | index($c | split(" ")[0])) != null)); .hooks |= with_entries(((.value // []) | length) as $n | .value |= ((. // []) | map(if ((.hooks | type) == "array") '\
+RETIRED_JQ='def retired_entry: ((.type // "command") == "command") and ((.command // "") as $c | ($retired | index($c)) != null); .hooks |= with_entries(((.value // []) | length) as $n | .value |= ((. // []) | map(if ((.hooks | type) == "array") '\
 'and any(.hooks[]; retired_entry) then (.hooks |= map(select(retired_entry | not))) | select((.hooks | length) > 0) else . end)) | select(($n == 0) or ((.value | length) > 0)))'
 if [[ -n "$RETIRED_FILES" || ( -n "${RETIRED_ENTRIES:-}" && "${RETIRED_ENTRIES:-}" != "<unreadable>" ) || ( -n "${RETIRED_FORKS:-}" && "${RETIRED_FORKS:-}" != "<unreadable>" ) ]]; then
   printf 'retired hooks, NOT removed by this script (removing files from your repository is yours to do):\n'
@@ -1765,7 +1947,7 @@ fi
 # declaration somebody wrote is not for this script to rewrite. Computed HERE,
 # before the report, so report mode and apply mode describe the same future.
 GATES_WRITE=0
-GATES_STATE="$(jq -r 'if (.gates == null) then "absent" elif ((.gates | type) != "object") then "shape" elif ([.gates.commit, .gates.close, .gates.push] | map(type == "string") | all) then "present" else "shape" end' "$SDD" 2>/dev/null || printf 'unreadable')" # fail-open-ok: an unreadable answer is reported below and nothing is written for it
+GATES_STATE="$(jq -r 'if (.gates == null) then "absent" elif ((.gates | type) != "object") then "shape" elif all(.gates.commit, .gates.close, .gates.push; type == "string") then "present" else "shape" end' "$SDD" 2>/dev/null || printf 'unreadable')" # fail-open-ok: an unreadable answer is reported below and nothing is written for it
 GATES_SINGLE="$(jq -r '.gate_command // ""' "$SDD" 2>/dev/null || printf '')" # fail-open-ok: the value is only echoed into the report; the write reads the file again through jq
 case "$GATES_STATE" in
   absent)
@@ -1798,28 +1980,63 @@ fi
 # nothing is rewritten, because which directory holds the code is for the operator to decide.
 ROLE_SCAN_AWK='{ top = (NF > 1) ? $(1) : "."; k = split($NF, part, "."); ext = (k > 1) ? tolower(part[k]) : "" } ext ~ /^(c|cc|cpp|cs|go|java|js|jsx|kt|m|mjs|php|py|rb|rs|scala|sh|swift|ts|tsx|vue|dart|ex|exs|clj|lua|r|sql|hs|ml|fs|elm|erl|zig)$/ { n[top]++ } END { for (d in n) printf "%d %s%s\n", n[d], d, (tolower(d) ~ /^(test|tests|spec|__tests__|e2e|testing)$/ ? " (tests)" : "") }'
 ROLE_EMPTY=""
-while IFS= read -r ROLE_R; do
+ROLE_NONE_SHOWN=""
+# EVERY VALUE IS READ, an empty last one too, as slh_role_paths reads the same list: the x keeps the trailing
+# newlines a command substitution drops, so the report and the hooks read one list.
+ROLE_RAW="$(jq -r 'if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string")' "$SDD" 2>/dev/null; printf x)" # fail-open-ok: no role read names no role, as the hooks read it
+ROLE_REST="${ROLE_RAW%x}"
+while [[ -n "$ROLE_REST" ]]; do
+  ROLE_R="${ROLE_REST%%$'\n'*}"
+  case "$ROLE_REST" in *$'\n'*) ROLE_REST="${ROLE_REST#*$'\n'}" ;; *) ROLE_REST="" ;; esac
+  # A ROLE THAT NAMES NO DIRECTORY is the shape the commit hooks refuse (SLH-ROLES-SHAPE), read as they read
+  # it, so the report names it before the first commit after this refresh meets the refusal.
+  rf_role_norm "$ROLE_R"
+  [[ -n "$RF_ROLE_NORMED" ]] || { ROLE_NONE_SHOWN="$ROLE_NONE_SHOWN \"$(obs_text "$ROLE_R")\""; continue; }
   ROLE_R="${ROLE_R%/}"
   [[ -n "$ROLE_R" && "$ROLE_R" != "." ]] || continue
   if [[ ! -e "$INSTANCE/$ROLE_R" ]]; then
     ROLE_EMPTY="$ROLE_EMPTY \"$(obs_text "$ROLE_R")\" (does not exist)"
   elif git -C "$INSTANCE" rev-parse --git-dir >/dev/null 2>&1 \
-       && { slh_git_z "$INSTANCE" ls-files -z -- "$ROLE_R" || true; [[ "${#SLH_Z[@]}" -eq 0 ]]; }; then # fail-open-ok: an unreadable listing reads as no tracked file, a report line, as before spec 0224
+       && { slh_git_z "$INSTANCE" ls-files -z -- "$ROLE_R" || true; [[ "${#SLH_Z[@]}" -eq 0 ]]; }; then # fail-open-ok: an unreadable listing reads as no tracked file, a report line
     ROLE_EMPTY="$ROLE_EMPTY \"$(obs_text "$ROLE_R")\" (holds no tracked file)"
   fi
-done <<< "$(jq -r 'if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string")' "$SDD" 2>/dev/null)"
+done
+if [[ -n "$ROLE_NONE_SHOWN" ]]; then
+  printf '.claude/sdd.json: the role path%s names no directory: with its leading ./ and its slashes read away nothing is left, so the commit hooks refuse the first commit after this refresh [SLH-ROLES-SHAPE] with this Next line: in .claude/sdd.json, replace each such path in "roles" with the directory your code lives in, or remove that entry. Nothing is rewritten here.\n' "$ROLE_NONE_SHOWN"
+fi
 if [[ -n "$ROLE_EMPTY" ]]; then
-  slh_git_z "$INSTANCE" ls-files -z || true # fail-open-ok: an unreadable listing reports no candidates, as before; each name whole, a newline in one read as a space (spec 0224)
+  slh_git_z "$INSTANCE" ls-files -z || true # fail-open-ok: an unreadable listing reports no candidates, as before; each name whole, a newline in one read as a space
   ROLE_TOP="$(for __rt in ${SLH_Z[@]+"${SLH_Z[@]}"}; do printf '%s\n' "${__rt//$'\n'/ }"; done | awk -F/ "$ROLE_SCAN_AWK" | sort -rn | head -n 5 | awk '{ $1 = $1 " source files in"; print }' | tr '\n' ';' | sed 's/;$/./; s/;/; /g')"
   printf '.claude/sdd.json: the role path%s, so no layer judges any code by it. The tracked source files by top-level directory (the retrofit inventory scan): %s Record the directories the code lives in as "roles" (each a string or a list of strings); nothing is rewritten here.\n' \
     "$ROLE_EMPTY" "$(obs_text "${ROLE_TOP:-none found.}")"
 fi
 
+# A DIRECTORY EVERY HOOK READS, TRACKED UNDER ANOTHER SPELLING. Where the index holds a path whose first
+# directory is a case variant of specs, .claude or .githooks, a checkout on a filesystem that folds case
+# makes the two one directory, and a file written there is recorded under the spelling the index already
+# carries, where every hook reads its own spelling and finds nothing. Reported in both modes from the
+# index, so it reads the same on every filesystem; nothing is renamed here.
+SPELL_SEEN=""
+if slh_git_z "$INSTANCE" ls-files -z; then
+  for __sp in ${SLH_Z[@]+"${SLH_Z[@]}"}; do
+    [[ "$__sp" == */* ]] || continue
+    __sp="${__sp%%/*}"
+    case "$__sp" in specs|.claude|.githooks) continue ;; esac
+    case "$(setlist_name_canon "$__sp")" in specs|.claude|.githooks) ;; *) continue ;; esac
+    [[ " $SPELL_SEEN " == *" $__sp "* ]] || SPELL_SEEN="${SPELL_SEEN:+$SPELL_SEEN }$__sp"
+  done
+fi
+for __sp in $SPELL_SEEN; do
+  __sw="$(setlist_name_canon "$__sp")"; __sd="$(setlist_shown path "$__sp")"
+  printf 'refresh-instance.sh: this repository tracks %s/, a case variant of %s/: on a filesystem that folds case the two are one directory, so what is written to %s/ is recorded as %s/, where no Setlist hook reads it.\nNext: if %s/ is this project'"'"'s %s/, rename it in two steps: git mv %s %s.tmp && git mv %s.tmp %s; if it is something else, rename it to a name of your own.\n' \
+    "$__sd" "$__sw" "$__sw" "$__sd" "$__sd" "$__sw" "$__sd" "$__sw" "$__sw" "$__sw"
+done
+
 if [[ "$APPLY" != "yes" ]]; then
   if [[ -n "$CHANGED" || -n "$SF_CHANGED" ]]; then
     printf 'Report only. Diff each differing file against the plugin template before applying: a deliberate instance edit is a fork to surface in the umbrella ADR, not a file to overwrite in silence.\n'
   fi
-  printf 'Re-run with --apply to perform the refresh and record plugin %s in the instance.\n' "$PLUGIN_VERSION"
+  printf 'Re-run with --apply%s to perform the refresh and record plugin %s in the instance: a file above that reads byte-identical keeps its bytes, and a version recorded already is written again unchanged.\n' "$([[ "$GROW" == yes ]] && printf ' --grow')" "$PLUGIN_VERSION"
   exit 0
 fi
 
@@ -1850,14 +2067,15 @@ if [[ -n "$FOREIGN_HOOKSPATH" && -z "$GITHOOKS_SKIP_NOTE" && "$CHAIN_MODE" -eq 0
   # The reason that fits the shape decided at the top of this run: the refusal
   # is the same in both directions; only the reason differs.
   if [[ "$SD2_OURS_EDITED" -eq 1 ]]; then
-    die "refusing to arm: the hook layer git already runs from, $FOREIGN_HOOKSPATH_SHOWN, is Setlist's own directory, and these file(s) in it do not match any Setlist release byte for byte: $FOREIGN_HOOK_NAMES_SHOWN. \
-That is what a customised stamped hook looks like (the edition's Part 8c calls it a fork to surface), and it is also what a foreign file under a Setlist name looks like: this check decides by BYTES, deliberately, and cannot tell the two apart. Refreshing would replace them either way. Nothing has been changed. \
-If you edited them, re-run with SETLIST_ADOPT_HOOKSPATH=1 to take this plugin's versions (the previous file is kept as .setlist-backup), or move your changes into a hook of your own; if they are another tool's, move those checks out of .githooks/ first."
+    die "[ST-HOOKSPATH-FOREIGN] refusing to arm: the hook layer git already runs from, $FOREIGN_HOOKSPATH_SHOWN, is Setlist's own directory, and these file(s) in it do not match any Setlist release byte for byte: $FOREIGN_HOOK_NAMES_SHOWN. \
+That is what a customised stamped hook looks like (the edition's Part 8c calls it a fork to surface), and it is also what a foreign file under a Setlist name looks like: this check decides by BYTES, deliberately, and cannot tell the two apart. Refreshing would replace them either way. Nothing has been changed. Re-running with SETLIST_ADOPT_HOOKSPATH=1 also clears this, and is the repository owner's decision: it replaces those files with this plugin's versions (each previous file kept as .setlist-backup)." \
+      "move the listed files out of .githooks/ (keep your changes in a hook of your own), then run /setlist:upgrade again."
   fi
     # The list as the refusal printed it, a blank after the last name, or unresolvable when there is none.
     FOREIGN_HOOK_NAMES_DIE="unresolvable"; [[ -z "$FOREIGN_HOOK_NAMES" ]] || FOREIGN_HOOK_NAMES_DIE="$FOREIGN_HOOK_NAMES_SHOWN "
-    die "refusing to arm: a hook layer that is not Setlist's already runs from, or would be switched on at, $FOREIGN_HOOKSPATH_SHOWN (foreign: $FOREIGN_HOOK_NAMES_DIE), and git runs one layer: arming Setlist (core.hooksPath=.githooks) would switch it off, silently taking whatever runs from $FOREIGN_HOOKSPATH_SHOWN with it (gitleaks, detect-secrets and commit-msg validation are \
-commonly wired this way, and pre-commit and lefthook wire into .git/hooks with hooksPath unset). Nothing has been changed. Move those checks into .githooks/, or re-run with SETLIST_ADOPT_HOOKSPATH=1 to displace $FOREIGN_HOOKSPATH_SHOWN on purpose."
+    die "[ST-HOOKSPATH-FOREIGN] refusing to arm: a hook layer that is not Setlist's already runs from, or would be switched on at, $FOREIGN_HOOKSPATH_SHOWN (foreign: $FOREIGN_HOOK_NAMES_DIE), and git runs one layer: arming Setlist (core.hooksPath=.githooks) would switch it off, silently taking whatever runs from $FOREIGN_HOOKSPATH_SHOWN with it (gitleaks, detect-secrets and commit-msg validation are \
+commonly wired this way, and pre-commit and lefthook wire into .git/hooks with hooksPath unset). Nothing has been changed. Re-running with SETLIST_ADOPT_HOOKSPATH=1 also clears this, and is the repository owner's decision: it displaces $FOREIGN_HOOKSPATH_SHOWN, and whatever runs from it stops running." \
+      "put the hooks that are not Setlist's in a directory of their own outside .githooks/ that the refresh can read (where core.hooksPath names a directory that is missing, install or repair the tool that owns it), point core.hooksPath at that directory, then run /setlist:upgrade again. The refresh chains a layer it can read."
 fi
 
 # The boundary directory must be a real directory in the repository, not a
@@ -1865,41 +2083,49 @@ fi
 # the first write, on both delivery paths.
 SET_UNSAFE="$(setlist_boundary_dir_unsafe "$INSTANCE" 2>/dev/null)"
 [[ -n "$SET_UNSAFE" || -n "$SET_FOREIGN" ]] || SET_UNSAFE="$(setlist_hook_set_unsafe "$INSTANCE")"
-[[ -z "$SET_UNSAFE" ]] || die "refusing to arm: $SET_UNSAFE Nothing has been changed."
+[[ -z "$SET_UNSAFE" ]] || die "[ST-PATH-UNSAFE] refusing to arm: ${SET_UNSAFE% Remove *} Nothing has been changed." "remove the symlink or directory the message names, then run /setlist:upgrade again."
 
-# THE CONFIG THIS RUN WILL WRITE IS WRITABLE, OR NOTHING IS CHANGED. A clone whose git config refuses
-# writes (a sandbox, a read-only mount, a mode bit) took the session-hook copies and their backups,
-# then stopped at core.hooksPath. Where the run will arm, one entry of the git config of this clone is
-# written, read back and removed with its section before the first write.
-if [[ -z "$GITHOOKS_SKIP_NOTE" && -d "$GITHOOKS_SRC" ]] && git -C "$INSTANCE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  WP_ERR="$(setlist_config_probe "$INSTANCE")"
-  [[ -z "$WP_ERR" ]] || die "cannot write this clone's git config, .git/config ($(setlist_shown text "$WP_ERR")) here; nothing has been changed. Claude Code's Bash sandbox is documented to protect the .claude/ settings and hooks and .git/config; if this session runs under it, run the refresh from a terminal, or approve the unsandboxed retry when Claude Code asks."
+# EVERYTHING THIS RUN WILL WRITE CAN BE WRITTEN, OR NOTHING IS CHANGED. A directory that refuses writes (a
+# sandbox, a read-only mount, a mode bit), a file standing where a directory goes, a link on the way, or a
+# setting git would read over the one this run writes, stopped the run after it had written: the session
+# hooks and their backups, the hook set, core.hooksPath. Every destination is asked first, through the one
+# function of the delivery library the stamp asks too, fed from the lists this run writes from; where it
+# will arm, the git config of this clone is written once and read back (a probe entry, removed), and both
+# settings are read as git will read them after the write. Every hit is printed together, then one Next line.
+# Every delivered file is staged beside its place and renamed over it, even one that already holds these
+# bytes, so each is asked; a chain path already there is left as it is, so it is not.
+RF_WRITES=()
+for h in $STAMPED_HOOKS; do RF_WRITES+=(".claude/hooks/$h.sh"); done
+for f in $STAMPED_FILES; do RF_WRITES+=("$f"); done
+[[ ! -f "$CO_SRC" || -e "$CO_DEST" || -L "$CO_DEST" || -n "$CO_PROJECT" || "$CO_LEFT" -eq 1 ]] || RF_WRITES+=(.github/CODEOWNERS)
+[[ ! -f "$FCW_SRC" || -e "$FCW_DEST" || -L "$FCW_DEST" ]] || RF_WRITES+=(.github/workflows/setlist-forge-check.yml)
+if [[ -z "$SET_FOREIGN" && -d "$GITHOOKS_SRC" ]]; then
+  for __e in "${SETLIST_HOOK_SET[@]}"; do RF_WRITES+=("${__e%%:*}"); done
 fi
-
-# THE SAME CLASS AS THE GIT-HOOK COPIES BELOW. A failed copy here
-# leaves the PREVIOUS session gate in place, which is a working file, so nothing
-# downstream notices and the summary reports the hooks refreshed.
-#
-# THE REFUSAL COMES BEFORE THE FIRST WRITE, here too. These copies are the
-# first writes of apply mode, and with a bare cp a symlink at
-# .claude/hooks/close-gate.sh would have cp resolve it and write the shipped
-# gate OVER the linked file, outside the instance, with no backup, under the
-# "refreshed the four stamped hooks" success line. Every advisory destination
-# is checked before the first one is written, so this refusal can still say
-# "Nothing has been changed" and mean it.
-for h in $STAMPED_HOOKS; do
-  ADV_UNSAFE="$(setlist_deliver_dest_unsafe "$INSTANCE" ".claude/hooks/$h.sh" 2>/dev/null)"
-  [[ -z "$ADV_UNSAFE" ]] || die "refusing to refresh: $ADV_UNSAFE Nothing has been changed."
-done
-for f in $STAMPED_FILES; do
-  ADV_UNSAFE="$(setlist_deliver_dest_unsafe "$INSTANCE" "$f" 2>/dev/null)"
-  [[ -z "$ADV_UNSAFE" ]] || die "refusing to refresh: $ADV_UNSAFE Nothing has been changed."
-done
+if [[ -z "$GITHOOKS_SKIP_NOTE" && -d "$GITHOOKS_SRC" && "$CHAIN_MODE" -eq 1 ]]; then
+  for h in $CHAIN_NAMES; do [[ -e "$INSTANCE/.githooks/$h" || -L "$INSTANCE/.githooks/$h" ]] || RF_WRITES+=(".githooks/$h"); done
+fi
+RF_WRITES+=(".claude/sdd.json.refresh.$$")
+PF_HITS="$(setlist_write_preflight "$INSTANCE" "${RF_WRITES[@]}")" || true # fail-open-ok: the hits are the answer, read on the next lines
+if [[ -z "$PF_HITS" && -z "$GITHOOKS_SKIP_NOTE" && -d "$GITHOOKS_SRC" ]] && git -C "$INSTANCE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  WP_ERR="$(setlist_config_probe "$INSTANCE")"
+  if [[ -n "$WP_ERR" ]]; then
+    PF_HITS="config|cannot write this clone's git config, .git/config ($(setlist_shown text "$WP_ERR"))"$'\n'
+  else
+    for __pair in "core.hooksPath .githooks" "merge.ff false"; do
+      __h="$(setlist_config_preread "$INSTANCE" "${__pair% *}" "${__pair#* }")" || PF_HITS="$PF_HITS$__h"$'\n'
+    done
+  fi
+fi
+if [[ -n "$PF_HITS" ]]; then
+  setlist_preflight_refusal refresh-instance.sh "nothing has been changed." "run the upgrade again (/setlist:upgrade)" "$PF_HITS"
+  exit 1
+fi
 mkdir -p "$INSTANCE/.claude/hooks" \
-  || die "could not create .claude/hooks in $(setlist_shown path "$INSTANCE"); nothing was refreshed."
+  || die "[ST-WRITE-FAILED] could not create .claude/hooks in $(setlist_shown path "$INSTANCE"); nothing was refreshed." "run mkdir -p .claude/hooks in the instance to see why it fails, then run /setlist:upgrade again."
 for h in $STAMPED_HOOKS; do
   ADV_NOTE="$(setlist_deliver_file "$HOOKS/$h.sh" "$INSTANCE" ".claude/hooks/$h.sh")" \
-    || die "could not refresh .claude/hooks/$h.sh: ${ADV_NOTE:-the copy failed} Nothing has been recorded, so re-run once the cause is fixed."
+    || die "[ST-WRITE-FAILED] could not refresh .claude/hooks/$h.sh: ${ADV_NOTE:-the copy failed} Nothing has been recorded." "remove or repair the path the reason names, then run /setlist:upgrade again."
   [[ -z "$ADV_NOTE" ]] || printf 'refresh-instance.sh: %s\n' "$ADV_NOTE"
 done
 # fail-open-ok: cosmetic. A filesystem that refuses the mode bit does not
@@ -1913,9 +2139,9 @@ for h in $STAMPED_HOOKS; do
 done
 for f in $STAMPED_FILES; do
   mkdir -p "$INSTANCE/$(dirname "$f")" \
-    || die "could not create $(dirname "$f") in $(setlist_shown path "$INSTANCE"); $f was not delivered. Nothing has been recorded, so re-run once the cause is fixed."
+    || die "[ST-WRITE-FAILED] could not create $(dirname "$f") in $(setlist_shown path "$INSTANCE"); $f was not delivered. Nothing has been recorded." "run mkdir -p $(dirname "$f") in the instance to see why it fails, then run /setlist:upgrade again."
   ADV_NOTE="$(setlist_deliver_file "$(stamped_file_src "$f")" "$INSTANCE" "$f")" \
-    || die "could not deliver $f: ${ADV_NOTE:-the copy failed} Nothing has been recorded, so re-run once the cause is fixed."
+    || die "[ST-WRITE-FAILED] could not deliver $f: ${ADV_NOTE:-the copy failed} Nothing has been recorded." "remove or repair the path the reason names, then run /setlist:upgrade again."
   [[ -z "$ADV_NOTE" ]] || printf 'refresh-instance.sh: %s\n' "$ADV_NOTE"
 done
 
@@ -1943,22 +2169,22 @@ set_failed() { # the partial state after a failed write, READ from the instance 
   fi
   printf '  - .claude/sdd.json still records the PREVIOUS plugin version, deliberately:\n' >&2
   printf '    an instance must never claim a version whose boundary it does not carry.\n' >&2
-  printf '\nFix the cause above and re-run; this script is idempotent.\n' >&2
+  printf '\nNext: do what the Next line of the failure above names, then run /setlist:upgrade again.\n' >&2
   exit 1
 }
 deliver() { __sl_run refresh-instance.sh "$@" || set_failed; } # deliver <what> <cmd...>
 
-if [[ -f "$CO_SRC" && ! -e "$CO_DEST" && ! -L "$CO_DEST" && -z "$CO_PROJECT" ]]; then
+if [[ -f "$CO_SRC" && ! -e "$CO_DEST" && ! -L "$CO_DEST" && -z "$CO_PROJECT" && "$CO_LEFT" -eq 0 ]]; then
   mkdir -p "$INSTANCE/.github" # fail-open-ok: the guarded delivery below reports the failure by name
   ADV_NOTE="$(setlist_deliver_file "$CO_SRC" "$INSTANCE" ".github/CODEOWNERS")" \
-    || die "could not deliver the ownership file to .github/CODEOWNERS: ${ADV_NOTE:-the copy failed}"
+    || die "[ST-WRITE-FAILED] could not deliver the ownership file to .github/CODEOWNERS: ${ADV_NOTE:-the copy failed}" "remove or repair the path the reason names, then run /setlist:upgrade again."
   [[ -z "$ADV_NOTE" ]] || printf 'refresh-instance.sh: %s\n' "$ADV_NOTE"
 fi
 [[ -z "$CO_PROJECT" || ! -f "$CO_SRC" ]] || printf 'refresh-instance.sh: .github/CODEOWNERS %s\n' "$CO_NOTE"
 if [[ -f "$FCW_SRC" && ! -e "$FCW_DEST" && ! -L "$FCW_DEST" ]]; then
   mkdir -p "$INSTANCE/.github/workflows" # fail-open-ok: the guarded delivery below reports the failure by name
   ADV_NOTE="$(setlist_deliver_file "$FCW_SRC" "$INSTANCE" ".github/workflows/setlist-forge-check.yml")" \
-    || die "could not deliver the forge check's workflow to .github/workflows/: ${ADV_NOTE:-the copy failed}"
+    || die "[ST-WRITE-FAILED] could not deliver the forge check's workflow to .github/workflows/: ${ADV_NOTE:-the copy failed}" "remove or repair the path the reason names, then run /setlist:upgrade again."
   [[ -z "$ADV_NOTE" ]] || printf 'refresh-instance.sh: %s\n' "$ADV_NOTE"
 fi
 
@@ -1982,7 +2208,7 @@ if [[ "$LINKED" -eq 1 && -z "$SET_FOREIGN" && -z "$(setlist_hook_set_not_this "$
   LINKED_ARMED=1
   printf 'refresh-instance.sh: the settings of this linked worktree read core.hooksPath=.githooks and merge.ff=false (set from the main worktree), so the hook set delivered here is in force.\n'
 elif [[ -n "$GITHOOKS_SKIP_NOTE" ]]; then
-  printf '\nrefresh-instance.sh: git-hook boundary NOT ARMED: %s\n' "$GITHOOKS_SKIP_NOTE" >&2
+  printf '\nrefresh-instance.sh: git-hook boundary NOT ARMED: %s\n' "$(slh_bound text "$GITHOOKS_SKIP_NOTE")" >&2
 fi
 if [[ -n "$GITHOOKS_SKIP_NOTE" ]]; then
   : # the settings are those of the main worktree (or cannot be armed below the top)
@@ -1999,7 +2225,7 @@ elif [[ -d "$GITHOOKS_SRC" ]]; then
       fi
       deliver "installing the chain pass-through .githooks/$h" cp "$GITHOOKS_SRC/setlist-chain-passthrough" "$INSTANCE/.githooks/$h"
       chmod +x "$INSTANCE/.githooks/$h" 2>/dev/null || true # fail-open-ok: the test on the next line dies unless the file is executable
-      [[ -x "$INSTANCE/.githooks/$h" ]] || die "wrote the chain pass-through .githooks/$h but it is not executable; git would skip it in silence. Fix the mode, then re-run."
+      [[ -x "$INSTANCE/.githooks/$h" ]] || die "[ST-HOOK-NOT-EXECUTABLE] wrote the chain pass-through .githooks/$h but it is not executable; git would skip it in silence." "run chmod +x .githooks/$h in the instance, then run /setlist:upgrade again."
     done
   fi
   # THE TOOL OF THE HOOK ITSELF SHIPS WITH THE HOOK.
@@ -2019,9 +2245,11 @@ elif [[ -d "$GITHOOKS_SRC" ]]; then
     # Read BACK rather than trusting the writes: a config that reports success
     # and does not hold the value delivers the same inert boundary.
     { slh_git_z "$INSTANCE" config -z --get core.hooksPath && [[ "${SLH_Z[0]-}" == ".githooks" ]]; } \
-      || die "core.hooksPath was written without error but does not read back as .githooks, so the hooks would be inert. Check for a conflicting include or a repository-level override."
-    { slh_git_z "$INSTANCE" config -z --get merge.ff && [[ "${SLH_Z[0]-}" == "false" ]]; } \
-      || die "merge.ff was written without error but does not read back as false, so a fast-forward merge would bypass pre-merge-commit."
+      || die "[ST-ARM-FAILED] core.hooksPath was written without error but does not read back as .githooks, so the hooks would be inert." "run git config --show-origin --get-all core.hooksPath in the instance to find the value that wins."
+    # merge.ff is read as the one value git uses, so a value read before it that does not win (a global
+    # merge.ff = only) never fails the reading.
+    [[ "$(setlist_config_effective_bool "$INSTANCE" merge.ff)" == false ]] \
+      || die "[ST-ARM-FAILED] merge.ff was written without error but does not read back as false, so a fast-forward merge would bypass pre-merge-commit." "run git config --show-origin --get-all merge.ff in the instance to find the value that wins."
   else
     printf 'WARNING: %s is not a git work tree, so core.hooksPath and merge.ff were NOT set.\n' "$(setlist_shown path "$INSTANCE")" >&2
     printf '         The git hooks are copied but INERT until those two settings exist.\n' >&2
@@ -2059,13 +2287,18 @@ CFG_FIELDS=""
 [[ "$GATES_WRITE" -eq 0 ]] || CFG_FIELDS="$CFG_FIELDS, .gates = {\"commit\": \"\", \"close\": <the gate_command>, \"push\": <the gate_command>}"
 [[ -z "$AUDIT_BASELINE_WRITE" ]] || CFG_FIELDS="$CFG_FIELDS, .audit.baseline = \"$AUDIT_BASELINE_WRITE\""
 [[ -z "$CHAIN_WRITE" ]] || CFG_FIELDS="$CFG_FIELDS, .hooks_chain = $(setlist_shown text "$CHAIN_WRITE")"
+case "$PROFILE_WRITE" in
+  -) CFG_FIELDS="$CFG_FIELDS, del(.profile)" ;;
+  ?*) CFG_FIELDS="$CFG_FIELDS, .profile = \"$(obs_text "$PROFILE_WRITE")\"" ;;
+esac
 CFG_FIELDS="${CFG_FIELDS#, }"
-CFG_REMEDY="re-run this script once jq works, which writes them all, or record every one of these by hand: ${CFG_FIELDS:-none}"
-if ! jq --arg v "$V_WRITE" --argjson g "$GATES_WRITE" --arg ab "$AUDIT_BASELINE_WRITE" --arg hc "$CHAIN_WRITE" --argjson sw "$SCANS_WRITE" 'if ($v != "") then .plugin = ((.plugin // {}) + {version: $v}) else . end | if ($g == 1 and .gates == null) then .gates = {commit: "", close: (.gate_command // ""), push: (.gate_command // "")} else . end | if ($ab != "") then .audit = ((.audit // {}) +
+CFG_REMEDY="Before closing, record every field this write carries, by a run of /setlist:upgrade once jq works (it writes them all) or by hand: ${CFG_FIELDS:-none}."
+if ! jq --arg v "$V_WRITE" --argjson g "$GATES_WRITE" --arg ab "$AUDIT_BASELINE_WRITE" --arg hc "$CHAIN_WRITE" --argjson sw "$SCANS_WRITE" --arg pw "$PROFILE_WRITE" "$SETLIST_JQ_GATES_FROM_SINGLE"'if ($v != "") then .plugin = ((.plugin // {}) + {version: $v}) else . end | if ($g == 1) then setlist_gates_from_single else . end | if ($ab != "") then .audit = ((.audit // {}) +
  {baseline: $ab}) else . end | if ($hc != "") then .hooks_chain = $hc else . end
-    | if ($sw == 1 and .scans == null) then .scans = {emdash: true} else . end' "$SDD" > "$TMP"; then
+    | if ($sw == 1 and .scans == null) then .scans = {emdash: true} else . end
+    | if $pw == "-" then del(.profile) elif $pw != "" then .profile = $pw else . end' "$SDD" > "$TMP"; then
   rm -f "$TMP"
-  die "the hooks were refreshed but recording the plugin version in $SDD_SHOWN failed; $CFG_REMEDY. Do this before closing"
+  die "[ST-WRITE-FAILED] the hooks were refreshed but recording the plugin version in $SDD_SHOWN failed. $CFG_REMEDY" "run jq . .claude/sdd.json to see why jq cannot rewrite it, then run /setlist:upgrade again."
 fi
 # THE OUTPUT IS VALIDATED BEFORE IT REPLACES THE CONFIG, not only the jq
 # status. A jq healthy at the top of this run can die between there and
@@ -2074,27 +2307,29 @@ fi
 # be one JSON object carrying the version it claims to record, or the old
 # file stays and the refusal names the state.
 if ! [[ -s "$TMP" ]] \
-   || ! jq -e -s --arg v "$V_WRITE" --argjson g "$GATES_WRITE" --arg ab "$AUDIT_BASELINE_WRITE" --arg hc "$CHAIN_WRITE" --argjson sw "$SCANS_WRITE" 'length == 1 and (.[0] | type == "object") and ($v == "" or .[0].plugin.version == $v) and ($g == 0 or ((.[0].gates | type) == "object" and all(.[0].gates.commit, .[0].gates.close, .[0].gates.push; type == "string"))) and ($ab == "" or
+   || ! jq -e -s --arg v "$V_WRITE" --argjson g "$GATES_WRITE" --arg ab "$AUDIT_BASELINE_WRITE" --arg hc "$CHAIN_WRITE" --argjson sw "$SCANS_WRITE" --arg pw "$PROFILE_WRITE" 'length == 1 and (.[0] | type == "object") and ($v == "" or .[0].plugin.version == $v) and ($g == 0 or ((.[0].gates | type) == "object" and all(.[0].gates.commit, .[0].gates.close, .[0].gates.push; type == "string"))) and ($ab == "" or
  (.[0].audit.baseline == $ab)) and ($hc == "" or (.[0].hooks_chain == $hc))
-      and ($sw == 0 or .[0].scans.emdash == true)' "$TMP" >/dev/null 2>&1; then
+      and ($sw == 0 or .[0].scans.emdash == true)
+      and ($pw == "" or ($pw == "-" and (.[0] | has("profile") | not)) or .[0].profile == $pw)' "$TMP" >/dev/null 2>&1; then
   rm -f "$TMP"
-  die "the hooks were refreshed but the rewritten $SDD_SHOWN did not read back as one JSON object recording plugin $PLUGIN_VERSION, so the old file is left in place untouched (jq exited 0 and wrote nothing, or wrote something else). Check 'jq --version', then $CFG_REMEDY. Do this before closing"
+  die "[ST-WRITE-FAILED] the hooks were refreshed but the rewritten $SDD_SHOWN did not read back as one JSON object recording plugin $PLUGIN_VERSION, so the old file is left in place untouched (jq exited 0 and wrote nothing, or wrote something else). $CFG_REMEDY" "run jq --version to see the failure, then run /setlist:upgrade again."
 fi
 # The version is only recorded if the file really moved. A failed mv here would
 # leave the OLD sdd.json in place while the summary below announces the new
 # version.
 mv "$TMP" "$SDD" \
-  || { rm -f "$TMP"; die "the hooks and the git-hook boundary were delivered, but writing the recorded plugin version to $SDD_SHOWN failed: $CFG_REMEDY."; }
+  || { rm -f "$TMP"; die "[ST-WRITE-FAILED] the hooks and the git-hook boundary were delivered, but writing the recorded plugin version to $SDD_SHOWN failed. $CFG_REMEDY" "check that .claude/sdd.json is writable (ls -l .claude/sdd.json), then run /setlist:upgrade again."; }
 
 [[ "$SCANS_WRITE" -eq 1 ]] && printf 'refresh-instance.sh: wrote "scans": {"emdash": true} to %s, so the em-dash scan this instance had stays on; commit it with the migration, since a branch reads its own copy.\n' "$SDD_SHOWN"
 [[ "$GATES_WRITE" -eq 1 ]] && printf 'refresh-instance.sh: wrote the gates block to %s (commit empty; close and push the single gate_command), the shape the hooks already read for an absent block.\n' "$SDD_SHOWN"
 [[ -n "$AUDIT_BASELINE_WRITE" ]] && printf 'refresh-instance.sh: recorded audit.baseline %s in %s, so the trunk audit judges this history from the commit this instance was first governed at rather than from the stamp.\n' "$AUDIT_BASELINE_WRITE" "$SDD_SHOWN"
+[[ -z "$PROFILE_WRITE" ]] || printf 'refresh-instance.sh: the profile is now %s: %s %s; commit it with the delivered files.\n' "$PROFILE" "$([[ "$PROFILE_WRITE" == - ]] && printf 'removed "profile" from' || printf 'recorded "profile": "%s" in' "$PROFILE_WRITE")" "$SDD_SHOWN"
 SUM="refresh-instance.sh: refreshed the four stamped hooks and the stamped skill and agent files"
 if [[ -n "$GITHOOKS_SKIP_NOTE" ]]; then
   [[ -n "$SET_FOREIGN" ]] || SUM="$SUM, delivered the hook set (.githooks/ and the audit and forge check in .claude/hooks/)"
-  printf '%s%s; core.hooksPath and merge.ff were NOT touched (see above).\n' "$SUM" "${V_WRITE:+, and recorded plugin $V_WRITE in $SDD_SHOWN}"
+  printf '%s%s; core.hooksPath and merge.ff were NOT touched (see above). A file that was already byte-identical is unchanged.\n' "$SUM" "${V_WRITE:+, and recorded plugin $V_WRITE in $SDD_SHOWN}"
 else
-  printf '%s, delivered the git-hook boundary (.githooks/ plus core.hooksPath and merge.ff)%s\n' "$SUM" "${V_WRITE:+, and recorded plugin $V_WRITE in $SDD_SHOWN}"
+  printf '%s, delivered the git-hook boundary (.githooks/ plus core.hooksPath and merge.ff)%s. A file that was already byte-identical is unchanged.\n' "$SUM" "${V_WRITE:+, and recorded plugin $V_WRITE in $SDD_SHOWN}"
   if [[ "$CHAIN_MODE" -eq 1 && -n "$CHAIN_KEPT" ]]; then printf 'refresh-instance.sh: KEPT the recorded "hooks_chain" (%s) in .claude/sdd.json, not rewritten to the layer this clone ran from (%s): a recorded chain is the team\047s, and each Setlist git hook runs the recorded layer after its own verdict%s. Change it by hand if this clone is right.\n' "$(setlist_shown path "$CHAIN_KEPT")" "$FOREIGN_HOOKSPATH_SHOWN" "${CHAIN_NAMES:+ (pass-throughs written for: ${CHAIN_NAMES% })}"
   elif [[ "$CHAIN_MODE" -eq 1 ]]; then printf 'refresh-instance.sh: CHAINED the hook layer that ran from %s (foreign: %s): it is recorded as "hooks_chain" in .claude/sdd.json, and each Setlist git hook runs its hook of the same name after its own verdict%s. '\
 'Commit .claude/sdd.json%s with the migration.\n' "$FOREIGN_HOOKSPATH_SHOWN" "$FOREIGN_HOOK_NAMES_SHOWN" "${CHAIN_NAMES:+ (pass-throughs written for: ${CHAIN_NAMES% })}" "${CHAIN_NAMES:+ and those .githooks files}"; fi
@@ -2119,8 +2354,9 @@ printf 'Hooks load at session start, so the refreshed gates bind from the NEXT s
 # know that from the exit status, not from reading past a success line.
 [[ "$LINKED_ARMED" -eq 0 ]] || GITHOOKS_SKIP_NOTE=""
 if [[ -n "$WIRING_GAPS" || -n "$GITHOOKS_SKIP_NOTE" || -n "$V_NOT" ]]; then
-  [[ -n "$WIRING_GAPS" ]] && printf '\nINCOMPLETE: the hooks are current but .claude/settings.json still needs the edit(s) named above.\n' >&2 \
-    && printf 'Make them by hand (the file carries your own settings, so this script will not rewrite it), then re-run to confirm.\n' >&2
-  [[ -n "$GITHOOKS_SKIP_NOTE" ]] && printf '\nINCOMPLETE: the git-hook boundary is NOT in force here (see the NOT ARMED note above).\n' >&2
+  [[ -n "$WIRING_GAPS" ]] && printf '\n' >&2 \
+    && slh_say 2 refresh-instance.sh "[ST-REFRESH-INCOMPLETE] INCOMPLETE: the hooks are current but .claude/settings.json still needs the edit(s) named above. The file carries your own settings, so this script will not rewrite it. Next: make the edit(s) named above in .claude/settings.json by hand, then run the refresh again until it exits 0."
+  [[ -n "$GITHOOKS_SKIP_NOTE" ]] && printf '\n' >&2 \
+    && slh_say 2 refresh-instance.sh "[ST-REFRESH-INCOMPLETE] INCOMPLETE: the git-hook boundary is NOT in force here (see the NOT ARMED note above). Next: in a linked worktree, run /setlist:upgrade from the main worktree; below the top of a repository, make the instance its own repository."
   exit 3
 fi

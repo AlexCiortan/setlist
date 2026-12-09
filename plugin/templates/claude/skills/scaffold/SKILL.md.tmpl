@@ -19,7 +19,9 @@ name /setlist:upgrade, which delivers it and records the version.
 
    [PHASE 2 SLOT: the exact scaffold commands for this stack (init, dependency
    install, test runner, linter, typechecker, CI workflow), filled during
-   tailored generation from the Step 2 decisions.]
+   tailored generation from the Step 2 decisions. A licence file takes its
+   holder from the session zero answers, never from git config; a holder left
+   for later is asked for here before the file is written.]
 
 2. Wire the gates: tests, lint, typecheck, build. Record the single command that
    runs the FULL suite in .claude/sdd.json as "gate_command" (/setlist:checkpoint

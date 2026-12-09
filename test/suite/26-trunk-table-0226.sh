@@ -245,6 +245,9 @@ t26_r_D3() { t26_copy d3 || return 1; git -C "$T26_D" checkout -q -b sib; t26_do
 t26_empty_remote() { git init -q --bare "$T26_D-e.git"; git -C "$T26_D" remote add e "$T26_D-e.git"; }
 t26_r_D4() { t26_copy d4 && t26_direct || return 1   # a violating local main the remote does not hold
   t26_push -q origin main:staging; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-DIRECT-COMMIT]' && t26_rowline D4 && T26_OK=1; }
+t26_r_D8() { t26_copy d8 && t26_direct || return 1   # a violating local main pushed through the remote's symbolic ref onto main
+  git --git-dir="$T26_D.git" symbolic-ref refs/heads/master refs/heads/main
+  t26_push -q origin main:master; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-DIRECT-COMMIT]' && t26_rowline D8 && T26_OK=1; }
 t26_r_D7() { t26_copy d7 || return 1   # main level with the remote's main: a release cut
   t26_push -q origin main:release-1.2; [[ "$T26_RC" -eq 0 ]] && ! t26_has 'audited' && t26_rowline D7 && T26_OK=1; }
 t26_r_D5() { t26_copy d5 || return 1; t26_empty_remote; git -C "$T26_D" checkout -q -b notes; t26_docs n.md notes

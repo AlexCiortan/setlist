@@ -391,7 +391,7 @@ git -C "$ATC_F" -c core.hooksPath=/dev/null commit -qm "docs: a note"; git -C "$
 mkdir -p "$WORK/atc-fake/scripts"; atc_silent "$WORK/atc-fake/scripts/trunk-audit.sh"
 ATC_O1="$(env -u CLAUDE_PLUGIN_ROOT bash "$SCRIPTS/forge-check.sh" --instance "$ATC_F" --base main --head docs/x --forge none 2>&1)"; ATC_R1=$?
 ATC_O2="$(CLAUDE_PLUGIN_ROOT="$WORK/atc-fake" bash "$SCRIPTS/forge-check.sh" --instance "$ATC_F" --base main --head docs/x --forge none 2>&1)"; ATC_R2=$?
-if [[ "$ATC_R1" -eq 0 && "$ATC_R2" -eq 2 ]] && grep -qF "could not run: the trunk audit ended at exit 0 $ATC_LINE" <<< "$ATC_O2"; then
+if [[ "$ATC_R1" -eq 0 && "$ATC_R2" -eq 2 ]] && grep -qF "could not run: [SLH-AUDIT-CRASHED] the trunk audit ended at exit 0 $ATC_LINE" <<< "$ATC_O2"; then
   ok "0241 row 33: the forge check reads an audit that ended at 0 without its tally as could not run, and the real audit still passes"
 else bad "0241 row 33: the forge check reads an audit that ended at 0 without its tally as could not run, and the real audit still passes" "real rc $ATC_R1, silent rc $ATC_R2: $(tail -2 <<< "$ATC_O2" | tr '\n' '|' | cut -c1-300)"; fi
 # the refresh's --observe report, with this plugin's audit replaced by the stand-in in a copy of the tree
@@ -565,9 +565,9 @@ NL_TRUNK_NEXT='Next: set "trunk" in .claude/sdd.json to the local branch this pr
 nl_copy s10; jq '.trunk = "no-such-branch"' "$NL_I/.claude/sdd.json" > "$NL_I/sdd.tmp"; mv "$NL_I/sdd.tmp" "$NL_I/.claude/sdd.json"
 git -C "$NL_I" add .claude/sdd.json; git -C "$NL_I" commit -qm "config: a trunk that is no branch" --no-verify
 nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
-NL_C=1; [[ "$NL_RC" -ne 0 ]] && grep -qF '[SLH-TRUNK-NOT-A-BRANCH]' <<< "$NL_OUT" && NL_C=0
-NL_CTL_SAID="the push refused as SLH-TRUNK-NOT-A-BRANCH: $NL_C (0 is yes)"
-nl_expect "0246 round 1, S10: a push whose trunk is no local branch ends on the Next line naming the trunk key" 1 "$NL_TRUNK_NEXT" "$NL_C"
+NL_C=1; [[ "$NL_RC" -ne 0 ]] && grep -qF '[SLH-TRUNK-NOT-A-BRANCH]' <<< "$NL_OUT" && grep -qF -- 'Next: set "trunk" in .claude/sdd.json to the plain local branch name' <<< "$NL_OUT" && NL_C=0
+NL_CTL_SAID="the push refused as SLH-TRUNK-NOT-A-BRANCH, its own Next line naming the trunk key: $NL_C (0 is yes)"
+nl_expect "0246 round 1, S10: a push whose trunk is no local branch ends on the footer's Next line, the refusal above it naming the trunk key" 1 "Next: do what the Next line of the refusal above names, then push again." "$NL_C"
 NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
 
 # S11: the reduced trunk is empty, by an injected fault on a copy of the hook
@@ -576,8 +576,8 @@ nl_fault "$ROOT/templates/git-hooks/pre-push" "$NL/f11/pre-push" 'TRUNK_NAME="$(
 nl_copy s11
 nl_run "$NL_I" "" bash "$NL/f11/pre-push" origin "$NL/r.git"
 NL_CTL_SAID="the fault applied: $NL_F (0 is yes); push $NL_CTL_PUSH"
-nl_expect "0246 round 1, S11: by an injected fault (the reduced trunk is empty), the push ends on the Next line naming the trunk key" 1 \
-  "$NL_TRUNK_NEXT" "$((NL_F + NL_CTL_PUSH))"
+nl_expect "0246 round 1, S11: by an injected fault (the reduced trunk is empty, which the library never returns), the push ends on the Next line that reports it" 1 \
+  "Next: report this line, with the command that printed it, as a refusal issue in the Setlist repository." "$((NL_F + NL_CTL_PUSH))"
 NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
 
 # S12: no workspace for the pushed commits' configuration: a mktemp that fails, first on PATH
@@ -592,8 +592,8 @@ nl_fault "$ROOT/templates/git-hooks/pre-push" "$NL/f13/pre-push" '[[ -n "${CFG_T
 nl_copy s13a
 nl_run "$NL_I" "" bash "$NL/f13/pre-push" origin "$NL/r.git"
 NL_CTL_SAID="the fault applied: $NL_F (0 is yes); push $NL_CTL_PUSH"
-nl_expect "0246 round 1, S13a: by an injected fault (no workspace for the audit report), the push ends on the TMPDIR Next line" 1 \
-  "Next: point TMPDIR at a writable directory, then push again." "$((NL_F + NL_CTL_PUSH))"
+nl_expect "0246 round 1, S13a: by an injected fault (no workspace for the audit report, which the refusal before it makes unreachable), the push ends on the Next line that reports it" 1 \
+  "Next: report this line, with the command that printed it, as a refusal issue in the Setlist repository." "$((NL_F + NL_CTL_PUSH))"
 NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
 
 # S13b and S15: the stamped audit replaced by one that prints its header and ends at 0 without its tally
@@ -664,11 +664,13 @@ nl_fc "0246 round 1, S18: the forge check on an instance directory that does not
 mkdir -p "$NL/not-a-repo"
 nl_fc "0246 round 1, S18: the forge check on a directory that is not a git repository ends on the --instance Next line" "$NL_T_INST" "$NL_CTL_FC" \
   bash "$SCRIPTS/forge-check.sh" --instance "$NL/not-a-repo" --base main --head docs/x --forge none
-# a copy of the check alone, so no trunk audit is beside it, in the plugin tree or in the instance
-mkdir -p "$NL/fc-alone"; cp "$SCRIPTS/forge-check.sh" "$NL/fc-alone/"
+# a copy of the check with its library and no trunk audit beside it, in the plugin tree or in the instance (since
+# 0256 the absent audit is named after the library and the profile are read, so the library is given here)
+mkdir -p "$NL/fc-alone/scripts" "$NL/fc-alone/templates/git-hooks"; cp "$SCRIPTS/forge-check.sh" "$NL/fc-alone/scripts/"
+cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$NL/fc-alone/templates/git-hooks/"
 nl_fc "0246 round 1, S18: the forge check that cannot find trunk-audit.sh ends on the Next line naming the upgrade" \
   "run /setlist:upgrade in the instance to deliver .claude/hooks/trunk-audit.sh, then re-run the check." "$NL_CTL_FC" \
-  bash "$NL/fc-alone/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
+  bash "$NL/fc-alone/scripts/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
 # a copy of the check beside the audit, with no library beside them or in the instance
 mkdir -p "$NL/fc-nolib/scripts"; cp "$SCRIPTS/forge-check.sh" "$SCRIPTS/trunk-audit.sh" "$NL/fc-nolib/scripts/"
 nl_fc "0246 round 1, S18: the forge check that cannot find the hook library ends on the Next line naming the upgrade" \

@@ -17,19 +17,37 @@ retrofit is planning plus documentation: reading the de-facto src and tests is
 required; editing them is forbidden.
 
 Your FIRST message opens with the contract (Part 8 Step 1, which Part 8b Step 2
-follows), before any question, the observe question included. Say that this is
+follows), before any question, the observe question included (not under
+`--forge-only`). Say that this is
 an architecture session the user drives. Then three sentences: "I decide the
 stack's future, the core data model, the scope and every default I write down
 only with your approval." "I never decide boundaries, data ownership, the
 repository split or anything with a cost for you." "Ask me anything at the
 level you work at; I keep going until you stop me."
 
+## The forge check alone (`--forge-only`)
+
+With `--forge-only`, follow Part 8b's section "The forge check alone" and
+nothing else here. Ask one question, the trunk (found in section 4's order,
+confirmed by the user). Write an answers file outside the repository with
+`profile=forge` and `trunk=<the answer>`, run
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.sh" <that file> .`, show what it
+prints, and stop at a refusal with its Next line. On success: commit the five
+files on a branch and open the pull request; the check governs the merge
+button only where the trunk requires it beside a review; nothing runs at a
+commit or a push, and the check asks no spec question. To grow a forge add to
+solo later, run this skill without the flag on a branch of the trunk and answer
+one person: the stamp grows it in one step (Part 8b). Merge the grow pull
+request before any other.
+
 ## 0. Observe, on request, before anything is written
 
-When the command was invoked with `--observe`, or when the user answers yes to
-this, your FIRST question: "Before anything is written: do you want to see what
-Setlist would have refused over this repository's last 50 merges? It installs
-nothing and writes nothing." A no, or no answer, goes straight to section 1.
+Invoked with `--observe`, run the read first and ask nothing before it: steps
+1 to 3, with no question. Only when the flag was not given, your FIRST
+question: "Before anything is written: do you want to see what Setlist would
+have refused over this repository's last 50 merges? It installs nothing and
+writes nothing." A yes runs steps 1 to 3; a no, or no answer, goes straight to
+section 1.
 
 1. Find what the read needs, read-only: the trunk (the branch this project
    merges onto, in the order the upgrade skill gives) and the de-facto role
@@ -115,10 +133,12 @@ re-run after their rename.
 ## 3. Interview (Part 8b Step 2)
 
 Same rules as Part 8 Step 1, the assumption register included, plus the
-sacred-vs-disposable question. Every decision the inventory leaves open is a
-question or a register line (`A-07 | decision | default taken | why | the
-question that would change it`), answered inline: keep, change, or ask me
-later. A retrofit's defaults are mostly what the inventory found, written as
+sacred-vs-disposable question. A retrofit's ordinary mode keeps Part 2's
+stopping rule (one round is right, two is fine, three is procrastination): the
+inventory reading comes first, and the one-round shape is a new project's
+(Part 8b Step 2). Every decision the inventory leaves open is a question or a
+register line (`A-07 | decision | default taken | why | recorded in <where>;
+change later by <how>`), answered inline: keep, change, or ask me later. A retrofit's defaults are mostly what the inventory found, written as
 lines the same way. Where the inventory cannot name the deployables, the users
 and the core data, derive first as Part 8 Step 1 says: the open decisions in
 order of consequence, three at a time, before proposing anything. Recommendations inline, the stopping rule on the rounds,
@@ -134,6 +154,13 @@ a spec, who may flip it ACTIVE, and what happens to a claim nobody touches for N
 days. The answers write a Team section in `steering/product.md`; the stale-claim
 answer becomes `"stale_days": <N>` in `.claude/sdd.json` after the stamp, and who
 may flip ACTIVE feeds the attestation, a register line that stays OFF by default.
+An answer of one person writes `profile=solo` into the answers file (the solo
+set: no `.github/CODEOWNERS`, no ownership advice). Where the repository already
+has `.claude/sdd.json` the stamp keeps that file and refuses, before any write,
+a profile that differs from the one it records (`ST-PROFILE-KEPT`): add
+`"profile": "solo"` to it by hand first, or leave the profile line out. A config
+that records `"profile": "forge"` is the one exception: the solo answer grows it
+(Part 8b).
 
 Show the `diagram_command` default as a register line in this round too, DEFAULT
 NONE, its question: is there a
@@ -152,7 +179,7 @@ reads the committed redline. Mocks the codebase already keeps elsewhere are
 committed there too, and the answer is the answers file's `design_surface`.
 
 Verify the environment in this round too: the `opusplan` live probe
-(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/model-probe.sh"`, two short headless
+(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/model-probe.sh" --plugin-dir "${CLAUDE_PLUGIN_ROOT}"`, two short headless
 sessions of the user's quota, said before it runs; keep its `served planning`
 and `served execution` ids for the answers file), and
 `command -v jq`. The stamp refuses before it writes anything when `jq` is
@@ -186,14 +213,16 @@ trunk=<the branch this project merges onto, a plain local branch name>
 sizing=<ordinary | deep | estate, the mode the sizing selected>
 system_spec=<an estate of repositories only: the system spec's path from this repository, or its URL>
 user_email=<the driver handle the user gave, or leave the line out>
+profile=<solo when the team round answered one person; otherwise leave the line out>
 mode=retrofit
 ```
 
-Ask once, as a register line, which handle Setlist writes into each spec's
-`Driver:` line and the status record, both tracked and pushed: offer the
-`git config user.email` this repository reads, or another handle. Write the
-answer as `user_email`; with none, or with no one to ask, leave the line out,
-and say that the first flip then writes git's `user.email`.
+Ask once, with no value filled in, which handle Setlist writes into each
+spec's `Driver:` line and the status record, both tracked and pushed. Git's
+identity is never read, offered or written for it. Write the answer as
+`user_email`; with none, or with no one to ask, leave the line out, and say
+that the first flip then asks for it, and that a flip with no one to ask parks
+until `identity.user_email` is declared in `.claude/sdd.json`.
 
 For an estate of several repositories, write `system.md` and its bootstrap
 plan first (section 5, Part 8 Step 3), one step per repository the user
@@ -227,7 +256,9 @@ four protected paths (`/.githooks/`, `/.claude/`, `/specs/attest/`,
 `/.github/`) under the team's own owner rather than replacing the file. So is a
 `CODEOWNERS` at the root or in `docs/`: the forge reads only the first of the three
 places, so the stamp delivers nothing to `.github/` beside it and prints the four
-lines, and phase 2 adds them to that file under the team's own owner. The
+lines, and phase 2 adds them to that file under the team's own owner. Both are the
+full set's: under `profile=solo` the stamp leaves any ownership file as it is and
+prints no lines, phase 2 adds none, and `/setlist:upgrade grow` restores the advice. The
 forge check, its workflow and the `gates` block are stamped as for a new
 instance; requiring the check on the trunk is the team's act at
 the forge, named in the hand-off. The stamp emits no
@@ -256,7 +287,8 @@ graph, which for this edition means SEEDING `docs/diagrams/` from the inventory
 you already read (see below); the queue per Step 4 (spec 0001 is characterization tests around the
 de-facto core abstraction unless its Goal justifies otherwise); the whole
 retrofit landing as ONE commit on the default branch with message prefix
-`framework:`; and the Step 5 hand-off lines in RUNBOOK.md.
+`framework:` (a grow of a forge add: on its branch, by pull request); and the
+Step 5 hand-off lines in RUNBOOK.md.
 
 For an estate of several repositories, phase 2 first writes the system spec:
 `system.md` in the system repository, from the inventory, with the

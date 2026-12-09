@@ -1,4 +1,4 @@
-# Dated additions and edition deltas, v1.7 to v1.27
+# Dated additions and edition deltas, v1.7 to v1.28
 
 Read on demand from `/setlist:upgrade` (its SKILL.md names when).
 
@@ -72,6 +72,12 @@ Read on demand from `/setlist:upgrade` (its SKILL.md names when).
   commit time, and nothing refuses). Do NOT add it silently: no key means no check, which is the correct
   default, and writing whatever `git config user.email` currently returns would
   ratify a possibly-wrong value rather than declare an intended one. Ask.
+  The same key is the Driver handle, and the checkpoint never reads git's identity for it.
+  When `identity.user_email` is absent, ask for the Driver handle, offering no value, and
+  write only what you are told, as `"identity": {"user_email": "<handle>"}` in
+  `.claude/sdd.json` in this chore's commit, saying so to the human. With no answer,
+  write nothing and tell the human the next flip asks again, and an unattended flip
+  parks, its line naming the edit that ends it.
 - **Mention the new `Spec-hash:` field, and migrate NOTHING** (BL-005, edition
   v1.7). Existing specs simply lack it and acquire one at their next transition
   to ACTIVE. Do not back-fill hashes across historical specs: a hash computed
@@ -264,16 +270,21 @@ Read on demand from `/setlist:upgrade` (its SKILL.md names when).
   2.17.0 that has no `scans` key, so it keeps the scan it had, and a branch cut
   before the upgrade commit reads the scan off until it carries the key (each
   hook reads the checkout's or the pushed tip's own copy). Offer the stamped
-  `CLAUDE.md`'s golden rules 10 and 1 for the human to take or decline. The
-  refresh records `plugin.version` 2.17.0.
+  `CLAUDE.md`'s golden rules 10 and 1 for the human to take or decline. Rule 1
+  has two variants in the template: where `scans.emdash` in `.claude/sdd.json`
+  is true after the refresh, offer the lines marked `{{IF:EMDASH}}`, otherwise
+  those marked `{{IF:NOEMDASH}}`, with the marker taken off, as the stamp does.
+  The refresh records `plugin.version` 2.17.0.
 - **The v1.26 delta (plugin 2.18.0): the refusal line, the audit record, the
   index**. The refresh delivers the hook set as one, as in v1.25; the library
   prints the refusal index's line last on a refused commit, merge or push, and
   the audit keeps `.git/setlist/audit-record` in each clone, so tell the human
   the first push after the upgrade walks the whole frame once. The edition's
   three files are replaced, so the project's copy carries Appendix D. Nothing
-  is migrated and no stamped rule or settings entry is offered. The refresh
-  records `plugin.version` 2.18.0.
+  is migrated and no stamped settings entry is offered. Offer the stamped
+  `CLAUDE.md`'s golden rule 13 its new sentence from the template ("Planning is
+  never forked, ...") for the human to take or decline. The refresh records
+  `plugin.version` 2.18.0.
 - **The v1.27 delta (plugin 2.19.0): the Next line, the stamp's refusals**. The
   refresh delivers the hook set as one, as in v1.25; every git hook and session
   hook differs from 2.18.0 in comments and in printed refusals, each refusal
@@ -281,4 +292,21 @@ Read on demand from `/setlist:upgrade` (its SKILL.md names when).
   files are replaced, so the project's copy carries the Next lines in Appendix
   D. Nothing is migrated and no stamped rule or settings entry is offered. The
   refresh records `plugin.version` 2.19.0.
+- **The v1.28 delta (plugin 2.20.0): the hashed range outside a fence, the role
+  that names nothing, the handle asked, the solo set and the forge check
+  alone**. The refresh delivers the hook set as one, as in v1.25. The hashed
+  range ends at the first `## Closing report` line outside a fenced block; a
+  role that names no directory is refused `SLH-ROLES-SHAPE`; a crashed or
+  unfinished audit is refused `SLH-AUDIT-CRASHED`; the forge check reads
+  `"profile"` from the base; every script refuses by code with one Next line.
+  Before its first write the refresh checks every directory and both git
+  settings. An instance with no `"profile"` key reads as the full set. Tell the
+  human the three things that can meet the instance: a role of `""`, `.`, `./`
+  or `/` is refused at the first commit until it names real code paths; a spec
+  approved before the upgrade that quotes the Closing report heading in a fence
+  above its real one reads SPEC DRIFT and, with attestation on, needs
+  re-approval; and where `identity.user_email` is absent, ask for the Driver
+  handle with no value filled in. Nothing is migrated and no stamped rule or
+  settings entry is offered. The edition's three files are replaced as in every
+  upgrade. The refresh records `plugin.version` 2.20.0.
 - Record all of this inside the umbrella ADR.

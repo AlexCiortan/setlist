@@ -23,7 +23,10 @@ gotchas) after a hook denial, before pasting a report, and before any push or se
    connection strings, passwords), no build cruft, no em-dashes in new content
    where the instance's em-dash scan is on (`scans.emdash`).
    The pre-commit git hook enforces the same mechanically; fix findings rather
-   than argue with the hook.
+   than argue with the hook. Under `"profile": "forge"` (the forge check alone,
+   Part 8b) no git hook runs, so this check is the only one before the forge,
+   and the forge asks no spec question: say so before starting a spec's
+   lifecycle there.
 3. Commit with a clean spec-scoped message, Conventional-Commits style with the
    spec number: `type(NNNN): summary` (chores: `chore: summary`). Small,
    frequent, reviewable commits.
@@ -230,13 +233,15 @@ this command skips is a fact the machine never learns:
   sixth line: the cap is the tier's, and the close would refuse it as
   `SLH-LITE-OVERSIZED`; the legitimate moves are dropping the tier line or
   splitting. Under declared attestation custody, read the attestation file
-  (below). With attestation off the appends drift the hash too: in the append's
-  commit, run
-  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/spec-hash.sh" --refresh-owns specs/NNNN-slug.md`
-  and tell the engineer what it printed, each appended file and the hash
-  before and after. It writes only when nothing but appended `Owns:` lines
-  moved since the spec's last commit; anything else it refuses, writing
-  nothing, and that change goes to REVISED.
+  (below). With attestation off, ONE order: run
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/spec-hash.sh" --append-owns specs/NNNN-slug.md <file>...`,
+  which writes each `Owns:` line and the new hash together, then commit the
+  spec with the file. Never write an `Owns:` line by hand. Tell the engineer
+  what it printed: each appended file, any already declared, and the hash
+  before and after. It refuses a file outside the grammar and any other change
+  to the range since the spec's last commit, writing nothing, and that change
+  goes to REVISED. A line already written by hand is re-signed with
+  `--refresh-owns` in its own commit.
 - **Close (on the branch, before the merge):** flip `status` to `closed` and
   write the close facts from the QA you just gated: `"qa_pass_1": "ok"` and
   `"diagram": "updated"` or `"no-impact"`. The single-parent audit refuses a
@@ -259,9 +264,17 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/spec-hash.sh" specs/NNNN-slug.md
 ```
 
 Write the header's `Driver:` field first: one handle, from
-`.claude/sdd.json`'s `identity.user_email` where declared, else
-`git config user.email`; with neither, ask, and write only what you are told.
-Tell the human which handle you wrote and where it came from. The line is
+`.claude/sdd.json`'s `identity.user_email`. Where none is declared, ask the
+human for the handle, offering no value, and write only what you are told; git's
+identity is never read, offered or written for it. Tell the human which handle
+you wrote and where it came from. Do not record it in `.claude/sdd.json`
+yourself: name the hand edit that lets later flips read it,
+`"identity": {"user_email": "<handle>"}` in `.claude/sdd.json`, committed on
+its own (a pull request carrying it draws the forge check's report on the
+enforcement layer, so the edit is the human's). With no one to ask (an
+unattended flip), do not flip; park with this line:
+`Driver handle not declared, so this flip is parked. Next: add "identity": {"user_email": "<your handle>"} to .claude/sdd.json, then run the flip again.`
+The line is
 inside the hashed range, so it is written before the hash. Under a
 `plugin.version` 2.15.0 or later stamp write the same handle as the record's
 `specs.<num>.driver`, same commit; under an older stamp write none: older hooks
@@ -273,8 +286,10 @@ sha256 gets it wrong and the re-grounding hook then warns on every build.
 Recomputing after the value is in place yields the same value.
 
 Never recompute a hash to silence a drift warning: that turns the mechanism
-into a rubber stamp. The one refresh after the flip is `--refresh-owns` (the
-acquisition bullet above). A spec that needs to change goes to REVISED with
+into a rubber stamp. The one re-signing after the flip is `--append-owns`
+(the acquisition bullet above), or `--refresh-owns` for a line written by hand.
+A warning the script prints with its hash (`ST-SPEC-FENCE-OPEN`,
+`ST-SPEC-CUT-SKEW`) is read to the engineer with its Next line. A spec that needs to change goes to REVISED with
 Planner sign-off and is rewritten on its return to ACTIVE.
 
 ## Signing the approval, when the project declares one

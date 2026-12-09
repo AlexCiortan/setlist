@@ -441,9 +441,21 @@ norm_escape_coaching() { # norm_escape_coaching <file>  (rewritten in place)
 # semicolon, its last period dropped: the code, its values and the words that name the fault are still
 # compared, so a verdict, an exit status or a code that moved still goes red. Two clauses the Next line
 # replaced inside a first sentence are removed by their words: the octopus remedy, and the secret class.
+# Since spec 0251 the audit's own refusals that ended the run with a sentence alone carry a code and a Next line,
+# which no older generation prints: the declared delta removes exactly those eight codes where they follow the
+# audit's own prefix, and two older codes only before the four sentences that gained them, and cuts each such
+# line at its first sentence and before its first semicolon, as a coded line is cut below.
 norm_next_line() { # norm_next_line <file>  (rewritten in place)
   awk '/^Next: / { next }
-       /\[(SLH|SH|SP|SR|CM|FC|MP)-[A-Z0-9-]+\]/ || /^VIOLATION / {
+       /^trunk-audit\.sh: / {
+         sub(/^trunk-audit\.sh: \[SLH-(AUDIT-LIBRARY|AUDIT-USAGE|NO-JQ|NO-WORKSPACE|NOT-AN-INSTANCE|PUSHED-CONFIG-UNREAD|TRUNK-NOT-A-BRANCH|UNREADABLE-CONFIG)\] /, "trunk-audit.sh: ")
+         if ($0 ~ /^trunk-audit\.sh: \[SLH-BASELINE-UNRESOLVED\] (the baseline |cannot find the commit that introduced)/) sub(/\[SLH-BASELINE-UNRESOLVED\] /, "")
+         if ($0 ~ /^trunk-audit\.sh: \[SLH-ROLES-SHAPE\] (\.claude\/sdd\.json has a "roles" value that is not an object|no role paths recorded in)/) sub(/\[SLH-ROLES-SHAPE\] /, "")
+         if (match($0, /[.?!] [A-Z("]/)) $0 = substr($0, 1, RSTART)
+         if ((i = index($0, "; ")) > 0) $0 = substr($0, 1, i - 1)
+         sub(/\.$/, "")
+       }
+       /\[(SLH|SH|SP|SR|CM|FC|MP|ST)-[A-Z0-9-]+\]/ || /^VIOLATION / {
          sub(/, so merge each branch on its own/, "")
          sub(/secret-shaped string \([^)]*\)/, "secret-shaped string")
          if (match($0, /[.?!] [A-Z("]/)) $0 = substr($0, 1, RSTART)
@@ -984,7 +996,6 @@ build_brokenjq_bin
 # hole: Git hooks are per-clone, and the tracked directory narrows that without closing it. | asserted
 # hole: `git merge --ff-only`, `--ff` and `--squash`: a fast-forward fires no merge hook, and squash needs one flag under the stamped setting. | asserted | merged 2.10.0 (spec 0162) with the squash row: git hooks p and q (shard 10), p2 and p3 (shard 11) pin the fast-forward half; git hooks c3 (shard 08) pins the plain --squash refusal under merge.ff=false, and F4 squash (shard 10) the compliant squash close accepted at push
 # hole: A declaration is a claim, not a verified fact: the single-parent close arm is as strong as your `Owns:` lines, and the integrity chain as strong as where your signing key lives. | asserted | merged 2.11.0 (spec 0178) from two asserted rows: "The close audit's single-parent arm is as strong as your declarations, and a declaration is a claim, not a verified fact." and "The headless integrity chain is only as strong as where your signing key lives, and a key your build can reach is not custody."
-# hole: The hashed range ends at the FIRST line reading `## Closing report`, fences included, and the ownership reader agrees with that cut. | asserted
 # hole: The close review is a second model on your own account: it shares the builder's blind spots on taste, not on bytes, so its block is a verdict per criterion and never a grade. | unassertable | a property of the MODEL and the ACCOUNT, not of these bytes: whether a reviewer on the builder's account reads well is its judgement. The mechanical half is asserted: the block's shape, the skip by the role paths, the human's token at the cap and the dating by 0175 cr corpus, cr reason, cr dated and cr squash (shard 08, region close-review-0175), the lockstep by cr lockstep (shard 11) and the forge reading by cr forge a and b (shard 16); new 2.11.0 (spec 0175), rule 9's one new bullet, the boundary of the close review
 # hole: The set of tested platforms is a list, not a proof. | unassertable | a statement ABOUT the CI matrix rather than about hook behaviour; the matrix in .github/workflows/test.yml is the evidence, and the honest check is reading which platforms it actually runs. Extended 2026-09-02 (spec 0127, backlog KL8, ratified decision 5): the Linux leg now runs this suite a second time under GNU awk, so the list is Linux/mawk, Linux/gawk and macOS/BWK awk, and the public bullet moved with it. Still unassertable here for the same reason, and Windows is still unrun
 # hole: Secret and style scanning is best-effort early warning, not a guarantee. | unassertable | the attribute hole narrowed 2.11.0 (spec 0173, item 5): 0173 text a and b (shard 10, region text-attr-0173) assert a -diff or binary text path is read at commit and push, text c the real-binary control, text d pins the merge-at-push residue; the two cases that named it, scan cherry a (shard 08) and plus prefix (shard 10), report ok on both branches, so neither fails the day a hole closes (spec 0144, E-f); the bullet is a statement about a rendering the repository controls and a first-cut pattern set, and each fixed member is asserted by its own case; merged 2.10.0 (spec 0162) with the own-index row, whose cases stay: own index a and b (shard 08, region scan-ref-refusal, spec 0146): a commit through GIT_INDEX_FILE is scanned and refused, and a git -C commit into a nested repository runs that repository's hooks
@@ -1032,6 +1043,11 @@ source "$SUITE_DIR/28-sweep-0228.sh"
 source "$SUITE_DIR/29-audit-cost-0233.sh"
 source "$SUITE_DIR/30-first-day-0236.sh"
 source "$SUITE_DIR/31-stamp-claims-0242.sh"
+source "$SUITE_DIR/32-preflight-0249.sh"
+source "$SUITE_DIR/33-push-reads-0250.sh"
+source "$SUITE_DIR/34-messages-0251.sh"
+source "$SUITE_DIR/35-solo-tier-0255.sh"
+source "$SUITE_DIR/36-forge-tier-0256.sh"
 
 # EVERY SHARD FILE ON DISK IS SOURCED ABOVE, asserted rather than remembered
 # (spec 0136, 2026-09-10, from the defect that produced it). SUITE_FILES globs

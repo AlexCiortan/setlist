@@ -1,10 +1,41 @@
-**Edition v1.27 (the stranger edition)**
+**Edition v1.28 (the tiers edition)**
 
 This is the third of the edition's three files, the Changelog; `setlist.md` holds the core
 (Parts 1 to 6) and `setlist-operations.md` Parts 7 to 10 and Appendices A to D.
 
 ## Changelog
 
+- **v1.28 (the tiers edition).** This delta list is authoritative for `/setlist:upgrade`. The
+  counters stay separate: this edition ships as plugin 2.20.0. v1.28 moves because one key,
+  `"profile"` in `.claude/sdd.json`, now decides what a stamp writes and a refresh delivers, and
+  because the hashed range ends at the first `## Closing report` line outside a fenced block, so a
+  quoted template above the real heading no longer ends it, in the hooks, the audit, the hash script
+  and Appendix C alike. The solo set (Part 8c): absent, the key is the full set, which is every
+  earlier instance; a stamp told `profile=solo` leaves out `.github/CODEOWNERS` and records the key;
+  the refresh never adds it back by itself, and `refresh-instance.sh --apply --grow`
+  (`/setlist:upgrade grow`) takes the instance to the full set. An unknown recorded value is refused
+  (`ST-PROFILE-UNKNOWN`), and a retrofit onto a kept config whose profile differs is refused
+  (`ST-PROFILE-KEPT`), both before any write. The forge check alone (Part 8b): `/setlist:retrofit
+  --forge-only` writes five files and arms nothing, the forge check reads the key from the base and
+  asks no spec question under `"forge"`, a pull request that sets it over a base whose `.claude/sdd.json` does not is
+  refused, and the retrofit with the solo answer grows a forge add to the solo set in one step. A
+  stamp of either set records this plugin's version, so an older plugin refuses to refresh it as a
+  move backwards. Part 6 says that checkpoint declares a file and re-signs the spec in one call, that
+  a role naming no directory is refused at commit, at push and in the audit, that an audit that
+  crashes or ends without its count line is refused as one that could not run, that a push through
+  a symbolic ref onto the trunk is audited as the trunk, that under a base requiring approval with a
+  whole block a pull request's change to the `attestation` block applies from the next pull
+  request, and that every script refuses under a code family of its own with one Next line, every
+  outside value printed bounded. Part 6's secret-scan bullet reads a value whole as well as by its
+  parts. Part 8 says session zero asks in one round of at most 15 numbered items with the
+  defaults table, opens with the plugin's version and the directory it loaded from, reads the
+  host's build with `model-probe.sh --which`, and asks the Driver handle and the licence holder with
+  no value filled in. Part 8 says the stamp and the refresh check every directory they write into
+  and both git settings before their first write. Part 7 carries a `REVIEW.md` snippet for
+  `/code-review`, and Part 2's compatibility table gains rows H26 to H30. Appendix D gains the `ST-`,
+  `MP-` and `FC-` families. Nothing in the instance's own files is migrated; an instance with no
+  `identity.user_email` is asked for the handle. The refresh records `plugin.version` 2.20.0. The
+  edition's three files are replaced as in every upgrade.
 - **v1.27 (the stranger edition).** This delta list is authoritative for `/setlist:upgrade`. The
   counters stay separate: this edition ships as plugin 2.19.0, which carries plugin 2.18.0's,
   2.17.0's and 2.16.0's bytes. v1.27 moves because Appendix D gains each refusal's Next line. Part 6

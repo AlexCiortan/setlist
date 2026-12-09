@@ -1056,7 +1056,9 @@ else
   bad "live text c: every STATUS.md extraction in trunk-audit.sh routes through the live-text rule" \
       "raw extraction(s): $AUDIT_RAW_STATUS"
 fi
-LIB_RAW_STATUS="$(grep -nE '(slh_index_show|slh_head_show) "\$proj" specs/STATUS.md' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | grep -v 'SLH_LIVE_TEXT_AWK' || true)"
+# slh_live_text is the rule read for its status (spec 0250): an extraction handed to it on the same line routes.
+LIB_RAW_STATUS="$(grep -nE '(slh_index_show|slh_head_show) "\$proj" specs/STATUS.md' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | grep -vE 'SLH_LIVE_TEXT_AWK|slh_live_text "\$[A-Za-z_]+" \|\| return 1' || true)"
+grep -qF '  SLH_LIVE="$(slh_text "$1" | awk "$SLH_LIVE_TEXT_AWK")" && return 0' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" || LIB_RAW_STATUS="${LIB_RAW_STATUS}slh_live_text no longer reads through SLH_LIVE_TEXT_AWK"
 if [[ -z "$LIB_RAW_STATUS" ]]; then
   ok "live text d: both STATUS.md extractions in the hook library route through the live-text rule"
 else
@@ -1132,8 +1134,9 @@ fi
 
 # Pin 4: the WRITER sibling from the same sweep (leg F1's class). No writer in
 # the delivery scripts copies into .claude/hooks/ with a bare cp; the one
-# write rule (setlist_deliver_file / setlist_deliver_dest_unsafe) is the only
-# route, and both delivery scripts consult it. A new bare copy, or a consumer
+# write rule (setlist_deliver_file / setlist_deliver_dest_unsafe, and the pre-flight
+# setlist_write_preflight that asks every destination before the first write) is
+# the only route, and both delivery scripts consult it. A new bare copy, or a consumer
 # dropping the check, fails here before a leg prices it.
 BARE_ADVISORY_CP="$(grep -nE '\bcp .*\.claude/hooks/' "$ROOT/scripts/stamp.sh" "$ROOT/scripts/refresh-instance.sh" | grep -vE ':[[:space:]]*#' | grep -v 'setlist_deliver_file' || true)"
 if [[ -z "$BARE_ADVISORY_CP" ]]; then
@@ -1142,8 +1145,8 @@ else
   bad "one write rule a: no bare cp into .claude/hooks/ remains in the delivery scripts" \
       "bare copies: $BARE_ADVISORY_CP"
 fi
-OWR_STAMP="$(grep -c 'setlist_deliver_dest_unsafe' "$ROOT/scripts/stamp.sh" || true)"
-OWR_REFRESH="$(grep -c 'setlist_deliver_dest_unsafe' "$ROOT/scripts/refresh-instance.sh" || true)"
+OWR_STAMP="$(grep -cE 'setlist_deliver_dest_unsafe|setlist_write_preflight' "$ROOT/scripts/stamp.sh" || true)"
+OWR_REFRESH="$(grep -cE 'setlist_deliver_dest_unsafe|setlist_write_preflight' "$ROOT/scripts/refresh-instance.sh" || true)"
 if [[ "$OWR_STAMP" -ge 1 && "$OWR_REFRESH" -ge 1 ]]; then
   ok "one write rule b: both delivery scripts consult the destination check (stamp=$OWR_STAMP refresh=$OWR_REFRESH sites)"
 else

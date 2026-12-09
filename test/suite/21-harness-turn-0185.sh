@@ -154,7 +154,7 @@ STUB
 chmod +x "$SM/bin/claude"
 printf '{"type":"result","is_error":false,"result":"ok","usage":{"output_tokens":5},"modelUsage":{"claude-opus-test":{"outputTokens":5}}}\n' > "$SM/plan.json"
 printf '{"type":"result","is_error":false,"result":"ok","usage":{"output_tokens":5},"modelUsage":{"claude-sonnet-test":{"outputTokens":5}}}\n' > "$SM/exec.json"
-run_script env PATH="$SM/bin:$PATH" bash "$SCRIPTS/model-probe.sh"
+run_script env -u CLAUDE_PID -u CLAUDE_CODE_EXECPATH PATH="$SM/bin:$PATH" bash "$SCRIPTS/model-probe.sh"
 expect_script "0185 served a: the probe prints one machine line per phase beside its human lines" 0 \
   "served planning claude-opus-test" "served execution claude-sonnet-test" "plan: claude-opus-test"
 if grep -q 'served escalation' <<< "$SCRIPT_OUT"; then
@@ -589,8 +589,8 @@ elif grep -A4 'This arms the scope hook' "$WD_SC" | grep -qi 'warns' && grep -A5
 else
   bad "0196 wording a: the scaffold template says the scope hook warns and the git hooks refuse" "$(grep -A4 'This arms the scope hook' "$WD_SC" | tr '\n' ' ' | cut -c1-200)"
 fi
-WD_NEW="$ROOT/skills/new/SKILL.md"
-if grep -A4 '@OWNER' "$WD_NEW" | tr '\n' ' ' | grep -q 'never inferred from the plugin'; then
+WD_NEW="$ROOT/skills/new/references/stamp-output.md"
+if grep -A4 '@OWNER' "$WD_NEW" | tr '\n' ' ' | grep -q 'never inferred from the plugin' && grep -qF 'skills/new/references/stamp-output.md' "$ROOT/skills/new/SKILL.md"; then
   ok "0196 wording b: the new skill names the CODEOWNERS slot's source and forbids inferring it from the plugin"
 else
   bad "0196 wording b: the new skill names the CODEOWNERS slot's source and forbids inferring it from the plugin" "$(grep -A4 '@OWNER' "$WD_NEW" | tr '\n' ' ' | cut -c1-220)"

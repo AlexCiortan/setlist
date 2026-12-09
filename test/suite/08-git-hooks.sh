@@ -1895,6 +1895,48 @@ fi
 fi; shard_region_end
 # <<< SHARD-END close-review-0175
 
+# THE CLOSE REVIEW IN THE BLOCK ALONE. A round that fails is not written under a heading above the
+# Closing report any more: round 1 and round 2 sit in the one close-review block, each report in a
+# four-backtick fence below it. The close reader reads that member as it reads every other (a), on
+# both record kinds, the gate and the audit, merged and squashed. And an older spec written by the
+# earlier skill, with a Close review heading above its Closing report, reads as before (b).
+# >>> SHARD-BEGIN close-review-below-08 cost=2
+if shard_region close-review-below-08; then
+CRB_FENCES=$'````text\nThe round 1 report, pasted verbatim.\n\n## Findings\n\nF1, MAJOR.\n````\n\n````text\nThe round 2 report, pasted verbatim.\n\n## Findings\n\nNone.\n````'
+CRB_BAD=""; CRB_ROWS=0
+for CRB_KIND in record page; do
+  for CRB_HOW in merge squash; do
+    CRB_D="$WORK/crb-$CRB_KIND-$CRB_HOW"
+    cr_fixture "$CRB_D" "$CRB_KIND" "$CR_ROUND1_FAIL"$'\n'"$CR_ROUND2_PASSED"
+    git -C "$CRB_D" checkout -q spec/0001
+    printf '\n%s\n' "$CRB_FENCES" >> "$CRB_D/specs/0001-x.md"
+    git -C "$CRB_D" add -A >/dev/null 2>&1; git -C "$CRB_D" -c core.hooksPath=/dev/null commit -qm "the two reports, fenced below the block" >/dev/null 2>&1
+    git -C "$CRB_D" checkout -q main
+    if [[ "$CRB_HOW" == squash ]]; then CRB_GOT="$(cr_judge "$CRB_D" squash)"; else CRB_GOT="$(cr_judge "$CRB_D")"; fi
+    CRB_ROWS=$((CRB_ROWS + 1))
+    [[ "$CRB_GOT" == "ok ok" ]] || CRB_BAD="$CRB_BAD $CRB_KIND/$CRB_HOW: gate,audit=$CRB_GOT;"
+  done
+done
+if [[ -z "$CRB_BAD" && "$CRB_ROWS" -eq 4 ]]; then
+  ok "close review below a: two rounds in one block, two fenced reports below it, accepted by the gate and the audit, record and page, merged and squashed"
+else
+  bad "close review below a: two rounds in one block, two fenced reports below it, accepted by the gate and the audit, record and page, merged and squashed" "rows=$CRB_ROWS:$CRB_BAD"
+fi
+CRB_D="$WORK/crb-older"
+cr_fixture "$CRB_D" record "$CR_ROUND1_FAIL"$'\n'"$CR_ROUND2_PASSED"
+git -C "$CRB_D" checkout -q spec/0001
+LC_ALL=C awk '/^## Closing report$/ { print "## Close review, round 1"; print ""; print "F1 | 2 | MAJOR | src/a.txt:1 | the file says A where criterion 2 wants B | write B"; print "" } { print }' "$CRB_D/specs/0001-x.md" > "$CRB_D/t" && mv "$CRB_D/t" "$CRB_D/specs/0001-x.md"
+git -C "$CRB_D" add -A >/dev/null 2>&1; git -C "$CRB_D" -c core.hooksPath=/dev/null commit -qm "the older layout" >/dev/null 2>&1
+git -C "$CRB_D" checkout -q main
+CRB_GOT="$(cr_judge "$CRB_D")"
+if [[ "$CRB_GOT" == "ok ok" ]] && grep -q '^## Close review, round 1$' "$CRB_D/specs/0001-x.md"; then
+  ok "close review below b: a spec the earlier skill wrote, a Close review heading above its Closing report, reads as before at the gate and the audit"
+else
+  bad "close review below b: a spec the earlier skill wrote, a Close review heading above its Closing report, reads as before at the gate and the audit" "gate,audit=$CRB_GOT"
+fi
+fi; shard_region_end
+# <<< SHARD-END close-review-below-08
+
 # THE EFFORT LINE (spec 0194, C-78). The close review records the effort it was asked to run at
 # as one optional line per reviewed round, `effort: low|medium|high|xhigh|max`, because the
 # agent's frontmatter line is a default the per-call parameter and the environment override.

@@ -28,8 +28,9 @@ forced push from a plain one (both arrive as the same ref line), so neither tabl
   of that name, the local trunk; with several merge-bases, any that stamps 2.15 or later counts.
 - `named` (D): `any` the ref is named the trunk by the checkout's file (or the push's), by the
   pushed tip's own, by the claim trunk (the declared name, or the ref `branch.<trunk>.merge` names
-  on this remote) or by the remote's live HEAD; `alias` no reading names it and its pushed commit is
-  the local trunk's tip; `none` otherwise.
+  on this remote) or by the remote's live HEAD; `symref` no reading names it and the remote, read live,
+  holds it as a symbolic ref onto a branch one of those readings names (an empty list when the remote
+  cannot be read); `alias` neither, and its pushed commit is the local trunk's tip; `none` otherwise.
 - `trunkholds` (D): the remote's trunk tip, held here, already contains the pushed commit.
 - `remote` (D): `empty` the remote has no branch yet. `reach` (E): `unreachable` the remote could
   not be read.
@@ -78,7 +79,7 @@ domain B  kind=delete,tag,heads,other  resolves=yes,no  own=yes,no  ; entry: eac
 | B4 | kind=other | report: no scan and no audit for this namespace | SLH-REF-NOT-AUDITED | boundary: review-ref namespace |
 | B5 | kind=heads resolves=no | refuse | SLH-SCAN-UNRESOLVED-TIP | no |
 | B6 | kind=heads resolves=yes own=yes | scan and approval walk over the pushed range under THE TIP'S OWN exclusions | the scan's and the walk's codes | no |
-| B7 | kind=heads resolves=yes own=no | scan and approval walk under the push's file (the checkout's, or under TP the first governed tip's) | the scan's and the walk's codes | boundary: checkout-switch (a tip with no file of its own) |
+| B7 | kind=heads resolves=yes own=no | scan and approval walk under the copy of the trunk commit the branch leaves from (the merge base of the tip with the trunk commit the push reads, the first git prints) when that commit carries one, else under the push's file (the checkout's, or under TP the first governed tip's); the skip line names which | the scan's and the walk's codes | boundary: checkout-switch (a tip with no file of its own and no merge base that carries one) |
 
 ## C. Each pushed branch: the claim checks
 
@@ -94,7 +95,7 @@ domain C  spec=yes,no  date=new,forge,lowered,old  ; entry: a refs/heads/ ref wh
 
 ## D. Each pushed branch: is it audited as the trunk
 
-domain D  named=any,alias,none  own=yes,no  checkout=yes,no  remote=empty,other  trunkholds=yes,no  ; entry: a refs/heads/ ref whose tip resolves (B6 or B7); a tag, a delete and another namespace never enter D
+domain D  named=any,symref,alias,none  own=yes,no  checkout=yes,no  remote=empty,other  trunkholds=yes,no  ; entry: a refs/heads/ ref whose tip resolves (B6 or B7); a tag, a delete and another namespace never enter D
 
 | row | when | decision | codes | boundary |
 |---|---|---|---|---|
@@ -104,6 +105,7 @@ domain D  named=any,alias,none  own=yes,no  checkout=yes,no  remote=empty,other 
 | D4 | named=alias trunkholds=no | audited as D1, D2 or D3 by own and checkout: no reading names the ref, its pushed oid IS the local trunk's tip (main:staging), and the remote's trunk does not contain it; the walk's remote tip is the alias line's remote oid when the ref exists there, else the remote's trunk tip as the claim-trunk read has it, when held here | by the audit | no |
 | D5 | named=none remote=empty | report: the remote is empty, only the declared trunk is audited | SLH-REF-NOT-AUDITED | boundary: empty remote (forge check) |
 | D6 | named=none remote=other | not audited, no line of its own (E6 speaks for the push) | - | no |
+| D8 | named=symref | audited as D1, D2 or D3 by own and checkout: the remote holds the ref as a symbolic ref onto its trunk, so a push to it moves the trunk; the walk's remote tip is the line's remote oid, which the remote gives as its trunk's (a deletion through it is B1, as a deletion of the trunk by name is) | by the audit | boundary: a remote that cannot be read lists no symbolic ref, and the row reads as the others do; the remote is asked over protocol 2 whatever the configuration says, the one protocol that lists the symbolic refs of branches, so a server that cannot speak it lists none either, and the push reads as D6 |
 | D7 | named=alias trunkholds=yes | not audited: the remote's trunk already contains the pushed commit, so the ref brings nothing the remote's trunk lacks (a release cut from a pushed main) | - | no |
 
 ## E. The push closes

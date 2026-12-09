@@ -548,7 +548,7 @@ for US_ORD in "--dry-run --yes" "--yes --dry-run"; do
     US_BEFORE="$(us_tree "$US/r13-$US_I")"
     # shellcheck disable=SC2086 # the two flags, split on purpose
     US_OUT="$(us_run $US_ORD "$US/r13-$US_I" 2>&1)"; US_RC=$?
-    if [[ "$US_RC" -ne 0 && "$(us_tree "$US/r13-$US_I")" == "$US_BEFORE" ]] && grep -qF -- '--dry-run and --yes name two modes; give one.' <<< "$US_OUT"; then
+    if [[ "$US_RC" -ne 0 && "$(us_tree "$US/r13-$US_I")" == "$US_BEFORE" ]] && grep -qF -- '[ST-USAGE] --dry-run and --yes name two modes.' <<< "$US_OUT" && grep -qxF -- 'Next: run /setlist:remove again with one of --dry-run or --yes.' <<< "$US_OUT"; then
       ok "0220 unstamp r13: $US_ORD is refused as two modes, rc $US_RC, every file kept"
     else
       bad "0220 unstamp r13: $US_ORD is refused as two modes, every file kept" "rc=$US_RC files $(us_tree "$US/r13-$US_I" | grep -c .) of $(grep -c . <<< "$US_BEFORE"): $(printf '%s' "$US_OUT" | tail -1 | cut -c1-200)"
@@ -596,6 +596,31 @@ if us_repo "$US/r16" && us_stamp "$US/r16" new; then
   fi
 else bad "0220 unstamp r16: fixture" "the stamp did not run"; fi
 
+# c7: A FORGE ADD WHOSE WORKFLOW WAS EDITED. The remove leaves the edited workflow and the check it runs, so it
+# leaves the library the check loads too: a check kept without its library refuses every later pull request
+# (SLH-LIBRARY-MISSING), with a Next line that puts back what the user removed. The left check is run as the
+# workflow runs it, in a fresh copy fetched from the instance, with no plugin on its paths, and must pass.
+if us_repo "$US/c7" && printf 'x\n' > "$US/c7/README.md" && git -C "$US/c7" add README.md && git -C "$US/c7" -c core.hooksPath=/dev/null commit -qm seed >/dev/null 2>&1 \
+   && printf 'profile=forge\ntrunk=main\n' > "$US/c7.answers" && bash "$ROOT/scripts/stamp.sh" "$US/c7.answers" "$US/c7" > "$US/c7.stamp.log" 2>&1; then
+  git -C "$US/c7" add -A >/dev/null 2>&1 && git -C "$US/c7" -c core.hooksPath=/dev/null commit -qm add >/dev/null 2>&1
+  printf '\n# my runner tweak\n' >> "$US/c7/.github/workflows/setlist-forge-check.yml"
+  git -C "$US/c7" add -A >/dev/null 2>&1 && git -C "$US/c7" -c core.hooksPath=/dev/null commit -qm tweak >/dev/null 2>&1
+  US_OUT="$(us_run --yes "$US/c7" 2>&1)"; US_RC=$?
+  git -C "$US/c7" add -A >/dev/null 2>&1 && git -C "$US/c7" -c core.hooksPath=/dev/null commit -qm remove >/dev/null 2>&1
+  git -C "$US/c7" checkout -q -b feature >/dev/null 2>&1; printf 'y\n' > "$US/c7/f"
+  git -C "$US/c7" add f >/dev/null 2>&1; git -C "$US/c7" -c core.hooksPath=/dev/null commit -qm f >/dev/null 2>&1; git -C "$US/c7" checkout -q main >/dev/null 2>&1
+  US_FC="not run"; US_FRC=9
+  if us_repo "$US/c7-runner" && git -C "$US/c7-runner" fetch -q --update-head-ok "$US/c7" main:main feature:feature >/dev/null 2>&1 \
+     && git -C "$US/c7-runner" checkout -q feature >/dev/null 2>&1; then
+    US_FC="$(cd "$US/c7-runner" && env -u CLAUDE_PLUGIN_ROOT bash .claude/hooks/forge-check.sh --instance "$US/c7-runner" --base main --head feature --forge none 2>&1)"; US_FRC=$?
+  fi
+  if [[ "$US_RC" -eq 0 && -f "$US/c7/.githooks/setlist-hook-lib.sh" && "$US_FRC" -eq 0 ]] \
+     && grep -qxF -- "  .githooks/setlist-hook-lib.sh (still run by .claude/hooks/forge-check.sh, which stays)" <<< "$US_OUT"; then
+    ok "0257 unstamp c7: a forge add whose workflow was edited keeps the check and the library it loads, and the kept check passes a pull request with no plugin on its paths"
+  else
+    bad "0257 unstamp c7: a forge add whose workflow was edited keeps the check and the library it loads, and the kept check passes a pull request with no plugin on its paths" "remove rc=$US_RC library $([[ -f "$US/c7/.githooks/setlist-hook-lib.sh" ]] && echo kept || echo removed); check rc=$US_FRC: $(tr '\n' ' ' <<< "$US_FC" | cut -c1-240)"
+  fi
+else bad "0257 unstamp c7: fixture" "the forge add did not run: $(tail -n 2 "$US/c7.stamp.log" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"; fi
 # c6: EVERY COUPLING ROW, READ FROM THE TABLE ITSELF (spec 0220, fix round 18, the twelfth leg's F3). One
 # instance per row: its kept file edited, every OTHER kept file of the table taken out, so the row alone can
 # keep its partner, and the exact line the result prints asserted. A row deleted from the table reads red
@@ -636,6 +661,7 @@ US_WANT=".claude/settings.json	.claude/hooks/scope-hook.sh
 .githooks/pre-merge-commit	.githooks/setlist-hook-lib.sh
 .claude/hooks/forge-check.sh	.claude/hooks/trunk-audit.sh
 .claude/hooks/trunk-audit.sh	.githooks/setlist-hook-lib.sh
+.claude/hooks/forge-check.sh	.githooks/setlist-hook-lib.sh
 .claude/hooks/scope-hook.sh	.claude/sdd.json
 .claude/hooks/regrounding-hook.sh	.claude/sdd.json
 .claude/hooks/stop-hook.sh	.claude/sdd.json

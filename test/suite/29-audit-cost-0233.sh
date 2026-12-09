@@ -486,7 +486,7 @@ g37_att_push_work() { # g37_att_push_work <dir>
 if shard_region audit-read-0237; then
 # ROW 1 (trunk-audit.sh, the merge-edit arm, the leg's F1): the files the merge changed against the clean merge of its
 # parents, read with the status discarded. A failed read must print the named line and leave the merge unrecorded.
-G37B="$WORK/g37-bin-diff"; g37_shim "$G37B" '*"diff -z --name-only --no-renames"*'
+G37B="$WORK/g37-bin-diff"; g37_shim "$G37B" '*"diff --ignore-submodules=none -z --name-only --no-renames"*'
 G37="$WORK/g37-r1"; g37_inst "$G37"; cp -R "$G37" "$G37-c"; cp -R "$G37" "$G37-s"
 g37_run - "$G37-c" --record
 if grep -q 'SLH-MERGE-EDIT-OUTSIDE-CONFLICT.*docs/n.md' <<< "$G37_OUT" && [[ "$(g37_rec "$G37-c")" == 0 ]]; then
@@ -642,7 +642,7 @@ if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
   else bad "0237 r3 lib attest (control): an APPROVED branch pushes, through the shim" "$(g37_att_push_out | grep -oE 'SLH-[A-Z-]+' | sort -u | tr '\n' ' ')"; fi
   for G37_K in 1803 1840 1848; do
     case "$G37_K" in
-      1803) G37_P='*"show --root --name-only -z --format= --no-ext-diff --cc"*'; G37_W="the files of a pushed commit" ;;
+      1803) G37_P='*"show --root --ignore-submodules=none --name-only -z --format= --no-ext-diff --cc"*'; G37_W="the files of a pushed commit" ;;
       1840) G37_P='*"show "*":specs/STATUS.md"*'; G37_W="the inventory at the pushed tip" ;;
       1848) G37_P='*"ls-tree -r -z --name-only "*" -- specs/"*'; G37_W="the spec files at the pushed tip" ;;
     esac
@@ -713,6 +713,9 @@ s37_run 1000000 > "$S37_W/one"; echo >> "$S37_W/one"
 # THE PART SHAPES (spec 0246, fix round 2, the validator C14): a key and a slash, a dot-slash or a dotted name every
 # few bytes, so a reference arm would pass at every start; the part reading answers them in the same backward pass.
 # The class each wants is what ae6c62f9 decides for the same shape at 3 KB.
+# THE 0248 SHAPES (spec 0248, the time ceiling): a typed declaration, a subscript, a username carrying at signs, a dotted
+# reference ending in a carriage return (awk reads the \r of the unit as one) and a value with no digit, every few
+# bytes, each read by a new arm through a cache moved forward only. Each wants no class, as 6de1e229 decides at 3 KB.
 s37_rep() { awk -v u="$1" -v n="$2" 'BEGIN { s = u; while (length(s) * 2 <= n) s = s s; while (length(s) + length(u) <= n) s = s u; printf "%s", s }'; }
 S37_DENSE='token-eq|token=|1|
 password-colon|password:|1|
@@ -727,7 +730,16 @@ part-dotslash|a_token:./bbbbbbbb|1|
 part-dotted|token=a.b|1|
 part-literal|a_token=/abcdefghij5klmnopqrst|0|
 part-one|token=|1|.b
-part-quoted|a_token="/bbbbbbbb"|1|'
+part-quoted|a_token="/bbbbbbbb"|1|
+type-go|token string = abc |1|
+type-colon|api_key: string = abc |1|
+subscript|x["token"] = abc |1|
+url-user-at|x://a@a@a/|1|
+dotted-cr|token=a.b\r |1|
+no-digit|password=abcdefghijklmnopqrst |1|
+type-comma|token: abc, |1|
+go-noblank|token ab=|1|
+url-user-slash|x://a@b:c/d@|1|'
 S37_STOP=""
 for S37_F in one eq-end url-start op-64k key-plain; do
   if [ -n "$S37_STOP" ]; then bad "0237 r4 scan-linear: a 1 MB line ($S37_F) is scanned inside the bound and matches no class, as before" "not run: $S37_STOP passed its bound first"; continue; fi
@@ -1286,11 +1298,15 @@ td_case() { # td_case <form> <label>
   if [[ "$rc" -eq 2 ]] && grep -qF '[SLH-NO-TOOLCHAIN]: tr is installed but does not work here' <<< "$o"; then ok "0241 row 4: $2 exits 2 with the toolchain refusal"
   else bad "0241 row 4: $2 exits 2 with the toolchain refusal" "rc $rc: $(ac_detail "$o")"; fi
 }
-td_case s "a tr -s that dies while the roles are normalised"
+# Since spec 0250 the roles are normalised in the shell (slh_role_norm_v), so no tr -s runs: a tr that
+# dies on -s changes nothing, and the feature commit is refused as with a working tr.
+td_o="$(TD_KILL=s PATH="$WORK/td-bin:$PATH" bash "$SCRIPTS/trunk-audit.sh" "$td_i" 2>&1)"; td_rc=$?
+if [[ "$td_rc" -eq 1 ]] && grep -qF '[SLH-DIRECT-COMMIT]' <<< "$td_o"; then ok "0241 row 4: a tr -s that dies changes nothing, the roles read in the shell, and the feature commit is refused"
+else bad "0241 row 4: a tr -s that dies changes nothing, the roles read in the shell, and the feature commit is refused" "rc $td_rc: $(ac_detail "$td_o")"; fi
 td_case u "a tr that dies on the case probe and the case fold"
 # with --record: the run whose tr died writes nothing, so the next healthy run still reads the feature commit
 ar_copy "$td_i" "$WORK/td-r"
-TD_KILL=s PATH="$WORK/td-bin:$PATH" ar_run "$WORK/td-r" --record; td_rc1="$AR_RC"
+TD_KILL=u PATH="$WORK/td-bin:$PATH" ar_run "$WORK/td-r" --record; td_rc1="$AR_RC"
 ar_run "$WORK/td-r" --record
 if [[ "$td_rc1" -eq 2 && "$AR_RC" -eq 1 ]] && grep -q 'VIOLATION' <<< "$AR_OUT"; then ok "0241 row 4: after a --record run whose tr died, the next healthy run still refuses the feature commit"
 else bad "0241 row 4: after a --record run whose tr died, the next healthy run still refuses the feature commit" "rc $td_rc1 then $AR_RC: $(ac_detail "$AR_OUT")"; fi

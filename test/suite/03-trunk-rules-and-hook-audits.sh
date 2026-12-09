@@ -522,17 +522,17 @@ scripts/spec-hash.sh|(top)|name-no-z|1|outside M1's named files, placed for 0228
 templates/hooks/regrounding-hook.sh|armed_val|read-no-d|1|for-each-ref refnames, git's own format: a refname carries no newline, so a line reader reads each whole (spec 0228, D2)
 templates/hooks/scope-hook.sh|(top)|read-no-d|2|outside M1's named files, placed for 0228 by name (E3)
 scripts/refresh-instance.sh|(top)|awk-v-text|1|the plugin's own text: the edition's version and Part 2's binding table, read from the plugin, never from the instance
-scripts/refresh-instance.sh|(top)|read-no-d|9|verdict lines and report rows the refresh and the audit compute; the drift program's report rows, where a skill file whose name carries a tab shifts that one report line and refuses nothing; role paths, a report line; the event, key and if rule of a stamped hook entry, read from jq @tsv, which escapes a tab or a newline in a value
+scripts/refresh-instance.sh|(top)|read-no-d|8|verdict lines and report rows the refresh and the audit compute; the drift program's report rows, where a skill file whose name carries a tab shifts that one report line and refuses nothing; the event, key and if rule of a stamped hook entry, read from jq @tsv, which escapes a tab or a newline in a value
 scripts/refresh-instance.sh|obs_refusals|read-no-d|1|the audit's own VIOLATION lines, bounded by the audit's printer
 scripts/refresh-instance.sh|ours_spellings|read-no-d|1|JSON lines from jq -c, one value per line by JSON's own escaping
 scripts/refresh-instance.sh|outside_line|read-no-d|1|a work-tree directory listing printed in a report line through a control-byte strip; a name carrying a newline prints as two and decides nothing (E10)
 scripts/refresh-instance.sh|verdict_delta|read-no-d|3|the delta's own rows: a verdict line, and comm output of rows built from the audits' report lines
-scripts/setlist-delivery-lib.sh|foreign_hookspath|read-no-d|1|a hook directory listing compared with three fixed names; a name carrying a newline can only add a match, which refuses (E10)
 scripts/stamp.sh|(top)|read-no-d|3|the stamp's own plan directories and its validated roles; the plan's destinations folded to one case, and their directories sorted, both the stamp's own fixed names
 scripts/stamp.sh|role_unclean|read-no-d|1|a role split on / by design, to refuse its unclean segments
 scripts/unstamp.sh|(top)|read-no-d|9|JSON lines (jq -c); the stamp's own path table; plan rows whose values ctrl_in keeps free of control bytes; paths path_unsafe refuses with a control byte or backslash; the record's dirs (jq -r): a newline reads as two, each through path_unsafe, removed only when empty and holding a stamp file; a terminal answer
 templates/git-hooks/pre-commit|(top)|read-no-d|2|staged names from slh_staged_files, which reads NUL-separated and refuses a name carrying a control character (SLH-PATH-CONTROL-CHAR); role paths
-templates/git-hooks/pre-push|(top)|read-no-d|3|git's own ref lines on pre-push's stdin, read once into arrays (spec 0226), and the two lists of them the configuration guard composes: oids and refnames, free of whitespace by git check-ref-format
+templates/git-hooks/pre-push|(top)|read-no-d|5|git's own ref lines on pre-push's stdin, read once into arrays (spec 0226), and the two lists of them the configuration guard composes: oids and refnames, free of whitespace by git check-ref-format; and the ls-remote lines and the claim heads built from them, split on a tab, a refname carrying no newline by the same rule (spec 0250)
+templates/git-hooks/pre-push|pp_alias_of_trunk|read-no-d|1|the remote's symbolic refs, one alias and its target a line split on a tab, refnames that carry no newline by git check-ref-format (spec 0250)
 scripts/trunk-audit.sh|(top)|read-no-d|5|role paths, glob-refused; the frame's verdict line; the commit list, oids from rev-list; the audit's own role table, rows built from the glob-refused roles, read once into arrays (spec 0233)
 scripts/trunk-audit.sh|audit_diagram_nodes|read-no-d|1|the node parser's own rows, each from one line of a diagram, the label the last field
 scripts/trunk-audit.sh|audit_diagram_tokens|read-no-d|1|the files a spec's diagram field names, parsed from that one line
@@ -550,12 +550,11 @@ templates/git-hooks/setlist-hook-lib.sh|slh_diagram_check_nodes|read-no-d|1|the 
 templates/git-hooks/setlist-hook-lib.sh|slh_diagram_outside|read-no-d|1|a drawn label, one line of a diagram, split on / by design
 templates/git-hooks/setlist-hook-lib.sh|slh_lifecycle_added|read-no-d|1|lines compared line by line by design: the lifecycle words against a diff's added lines
 templates/git-hooks/setlist-hook-lib.sh|slh_path_excluded|read-no-d|1|the exclusion globs, each refused by the reader's charset check before it lands here
-templates/git-hooks/setlist-hook-lib.sh|slh_role_paths|read-no-d|1|role paths from jq -r; a role carrying a newline reads as two roles, both governed, the stricter reading
 templates/git-hooks/setlist-hook-lib.sh|slh_rows_newly_closed|read-no-d|1|spec numbers matched to ^[0-9]+[a-z]*$
 templates/git-hooks/setlist-hook-lib.sh|slh_scan_exclusions_load|read-no-d|1|a jq list printed one entry per line with a > prefix, a line without it refused
 templates/git-hooks/setlist-hook-lib.sh|slh_scan_scoped_added|read-no-d|1|the paths of a unified diff's headers, which git quotes; a quoted path is marked unreadable and scanned, never skipped
 templates/git-hooks/setlist-hook-lib.sh|slh_scan_walk|read-no-d|1|oids from rev-list
-templates/git-hooks/setlist-hook-lib.sh|slh_verify_close|read-no-d|3|role paths; staged names from slh_staged_files, a name carrying a control character refused upstream
+templates/git-hooks/setlist-hook-lib.sh|slh_verify_close|read-no-d|4|role paths; staged names from slh_staged_files, a name carrying a control character refused upstream; the declared Owns paths, one line of the spec each, so none carries a newline (spec 0250)
 RLALLOWEOF
 rl_check() { # rl_check <tree>: one line per site the allow-list does not cover, per count it does not allow, per stale entry
   ( cd "$1" && awk -f "$RL_AWK" scripts/*.sh templates/hooks/*.sh templates/git-hooks/* ) > "$WORK/reader-lint.sites" || { echo "scan failed"; return 0; }
@@ -594,7 +593,7 @@ if [[ "$RL_OUT" == *"unlisted scripts/refresh-instance.sh|rl_planted|name-no-z"*
 else bad "reader lint e: a planted line reader over ls-tree without -z is refused twice, the read and the list" "got [$(printf '%s' "$RL_OUT" | tr '\n' ' ' | cut -c1-240)]"; fi
 rl_plant templates/git-hooks/pre-push 'while read -r _a _b; do :; done'
 RL_OUT="$(rl_check "$RL_P")"
-if [[ "$RL_OUT" == *"count templates/git-hooks/pre-push|(top)|read-no-d carries 4 where the list allows 3"* ]]; then ok "reader lint f: one read more in an allowed place is refused by its count"
+if [[ "$RL_OUT" == *"count templates/git-hooks/pre-push|(top)|read-no-d carries 6 where the list allows 5"* ]]; then ok "reader lint f: one read more in an allowed place is refused by its count"
 else bad "reader lint f: one read more in an allowed place is refused by its count" "got [$(printf '%s' "$RL_OUT" | tr '\n' ' ' | cut -c1-240)]"; fi
 rl_plant scripts/stamp.sh $'rl_planted() {\n  slh_git_z "$1" ls-files -z || return 2\n  while IFS= read -r -d \'\' f; do :; done < <(printf "a\\0")\n}'
 RL_OUT="$(rl_check "$RL_P")"

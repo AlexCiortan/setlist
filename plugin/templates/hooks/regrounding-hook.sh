@@ -212,9 +212,18 @@ esac
 # behavioural lockstep (scripts/spec-hash.sh, this inline copy, and the verifier
 # in the git-hook library). The suite drives all three over a corpus and pins the
 # count at three; a fourth is what that pin exists to catch.
-SPEC_NUM="$(awk -F'|' '
+#
+# THE ACTIVE ROW IS READ FROM THE LIVE TEXT: a row inside an HTML comment or a fenced block is an example the
+# rendered page hides, never the spec in force. The rules for comments and fences are those of the live-text
+# program of the git-hook library (this hook reads no library); the suite feeds both the same pages.
+SPEC_NUM="$(awk '
   function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
-  NF >= 4 && toupper(trim($4)) == "ACTIVE" { print trim($2); exit }
+  { l = $0; sub(/\r$/, "", l) }
+  incmt { if (index(l, "-->")) incmt = 0; next }
+  fence { x = l; sub(/^[[:space:]]*/, "", x); if (l ~ /^ ? ? ?[`~]/ && substr(x, 1, 1) == fch) { m = 0; while (substr(x, m + 1, 1) == fch) m++; r = substr(x, m + 1); gsub(/[[:space:]]/, "", r); if (m >= flen && r == "") fence = 0 } next }
+  { while ((ci = index(l, "<!--")) > 0) { a = substr(l, ci + 2); cj = index(a, "-->"); if (cj > 0) l = substr(l, 1, ci - 1) substr(a, cj + 3); else { l = substr(l, 1, ci - 1); incmt = 1; break } } }
+  { x = l; sub(/^[[:space:]]*/, "", x); c = substr(x, 1, 1); if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(x, m + 1, 1) == c) m++; r = substr(x, m + 1); if (m >= 3 && !(c == "`" && index(r, "`"))) { fence = 1; fch = c; flen = m; next } } }
+  { n = split(l, f, "|"); if (n >= 4 && toupper(trim(f[4])) == "ACTIVE") { print trim(f[2]); exit } }
 ' "$PROJ/specs/STATUS.md" 2>/dev/null || true)"
 
 if [[ -n "$SPEC_NUM" ]]; then
@@ -243,9 +252,9 @@ if [[ -n "$SPEC_NUM" ]]; then
 SPEC INTEGRITY: UNVERIFIED. Neither sha256sum nor shasum is available on this machine, so the active spec's Spec-hash could not be checked and this session cannot tell you whether $SPEC_SHOWN changed after approval. That is not the same as no drift. Install coreutils or perl, then restart the session."
       else
         if [[ "$SPEC_HASHER" == "sha256sum" ]]; then
-          ACTUAL="$(awk 'BEGIN{keep=1} /^##[[:space:]]*Closing report/{keep=0} keep' "$SPEC_FILE" | grep -v '^[-*+[:space:]]*Spec-hash:' | sha256sum | cut -d' ' -f1)"
+          ACTUAL="$(awk '{ L[NR] = $0; l = $0; sub(/\r$/, "", l); t = l; sub(/^[[:space:]]*/, "", t); c = substr(t, 1, 1); f = 0; if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(t, m + 1, 1) == c) m++; w = substr(t, m + 1); r = w; gsub(/[[:space:]]/, "", r); if (m >= 3 && !(c == "`" && index(w, "`"))) f = 1 } if (f) { if (!o) { o = 1; fc = c; fl = m; h = 0; next } if (c == fc && m >= fl && r == "") { o = 0; h = 0; next } } if (!e && $0 ~ /^##[[:space:]]*Closing report/) { if (!o) e = NR; else if (!h) h = NR } } END { if (!e && o && h) e = h; n = e ? e - 1 : NR; for (i = 1; i <= n; i++) print L[i] }' "$SPEC_FILE" | grep -v '^[-*+[:space:]]*Spec-hash:' | sha256sum | cut -d' ' -f1)"
         else
-          ACTUAL="$(awk 'BEGIN{keep=1} /^##[[:space:]]*Closing report/{keep=0} keep' "$SPEC_FILE" | grep -v '^[-*+[:space:]]*Spec-hash:' | shasum -a 256 | cut -d' ' -f1)"
+          ACTUAL="$(awk '{ L[NR] = $0; l = $0; sub(/\r$/, "", l); t = l; sub(/^[[:space:]]*/, "", t); c = substr(t, 1, 1); f = 0; if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(t, m + 1, 1) == c) m++; w = substr(t, m + 1); r = w; gsub(/[[:space:]]/, "", r); if (m >= 3 && !(c == "`" && index(w, "`"))) f = 1 } if (f) { if (!o) { o = 1; fc = c; fl = m; h = 0; next } if (c == fc && m >= fl && r == "") { o = 0; h = 0; next } } if (!e && $0 ~ /^##[[:space:]]*Closing report/) { if (!o) e = NR; else if (!h) h = NR } } END { if (!e && o && h) e = h; n = e ? e - 1 : NR; for (i = 1; i <= n; i++) print L[i] }' "$SPEC_FILE" | grep -v '^[-*+[:space:]]*Spec-hash:' | shasum -a 256 | cut -d' ' -f1)"
         fi
         # PRESENT IS NOT WORKING (redesign section 10, and the suite caught this
         # exact gap here). A hasher that exists and exits nonzero yields an empty

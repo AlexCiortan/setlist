@@ -1776,7 +1776,7 @@ mp_result() { # mp_result <file> <served-id> [<aux-id-listed-first>] [is_error]
   printf '{"type":"result","is_error":%s,"result":"ok","usage":{"output_tokens":5},"modelUsage":{%s"%s":{"outputTokens":5,"inputTokens":9}}}\n' \
     "$err" "$aux" "$2" > "$1"
 }
-mp_run() { rm -f "$MP_W/plan.rc" "$MP_W/exec.rc"; run_script env PATH="$MP_W/bin:$PATH" bash "$SCRIPTS/model-probe.sh" "$@"; }
+mp_run() { rm -f "$MP_W/plan.rc" "$MP_W/exec.rc"; run_script env -u CLAUDE_PID -u CLAUDE_CODE_EXECPATH PATH="$MP_W/bin:$PATH" bash "$SCRIPTS/model-probe.sh" "$@"; }
 
 mp_result "$MP_W/plan.json" claude-opus-test; mp_result "$MP_W/exec.json" claude-sonnet-test
 mp_run
@@ -1808,7 +1808,7 @@ mp_run
 expect_script "model probe f: a result with is_error is unavailable, never a pass" 2 "[MP-PROBE-UNAVAILABLE]"
 mp_result "$MP_W/plan.json" claude-opus-test
 rm -f "$MP_W/plan.rc"; printf '1\n' > "$MP_W/plan.rc"
-run_script env PATH="$MP_W/bin:$PATH" bash "$SCRIPTS/model-probe.sh"
+run_script env -u CLAUDE_PID -u CLAUDE_CODE_EXECPATH PATH="$MP_W/bin:$PATH" bash "$SCRIPTS/model-probe.sh"
 expect_script "model probe f: a probe that exits non-zero is unavailable, never a pass" 2 "[MP-PROBE-UNAVAILABLE]"
 
 mp_result "$MP_W/plan.json" my-team-deployment
@@ -1822,6 +1822,130 @@ expect_script "model probe h: a claude binary that is not there is unavailable a
 
 fi; shard_region_end
 # <<< SHARD-END model-probe-0177
+
+# >>> SHARD-BEGIN model-probe-caller-0252 cost=2
+if shard_region model-probe-caller-0252; then
+# THE PROBE RUNS ON THE CALLER'S BINARY, SETTING SOURCES AND PLUGIN TREE (spec 0252, row 0244-a).
+# A session started from a binary by path, a limited set of setting sources or a plugin directory
+# used to probe with `claude` on PATH, the user's settings and the installed plugins. Each stub
+# below records the arguments it was called with and answers --version as Claude Code; no case runs
+# a real claude, and every case clears CLAUDE_PID and CLAUDE_CODE_EXECPATH unless it sets them, so a
+# suite run inside a session never reaches the session's own binary. The positive reading of the
+# CLAUDE_PID route is the run on the built bytes (the spec's record): a script stand-in cannot be the
+# executable of its own process, so here that route is read only when it must be passed over.
+MPC_W="$WORK/model-probe-caller"
+mkdir -p "$MPC_W/a" "$MPC_W/b" "$MPC_W/tree"
+for MPC_S in a b; do
+  cat > "$MPC_W/$MPC_S/claude" <<STUB
+#!/usr/bin/env bash
+if [[ "\${1:-}" == --version ]]; then echo "2.1.999 (Claude Code)"; exit 0; fi
+printf '%s\n' "$MPC_S \$*" >> "$MPC_W/calls"
+printf '{"type":"result","is_error":false,"result":"ok","usage":{"output_tokens":5},"modelUsage":{"%s":{"outputTokens":5,"inputTokens":9}}}\n' \
+  "\$(for a in "\$@"; do [[ "\$a" == plan ]] && { echo claude-opus-test; exit; }; done; echo claude-sonnet-test)"
+STUB
+  chmod +x "$MPC_W/$MPC_S/claude"
+done
+mpc_run() { rm -f "$MPC_W/calls"; run_script env -u CLAUDE_PID -u CLAUDE_CODE_EXECPATH PATH="$MPC_W/a:$PATH" "$@"; }
+mpc_calls() { cat "$MPC_W/calls" 2>/dev/null; }
+
+mpc_run CLAUDE_CODE_EXECPATH="$MPC_W/b/claude" bash "$SCRIPTS/model-probe.sh"
+if [[ "$SCRIPT_RC" -eq 0 ]] && [[ "$(mpc_calls | cut -c1-2 | sort -u | tr -d '\n')" == "b " ]]; then
+  ok "0252 probe a: the binary the session names is called, never the one first on PATH"
+else bad "0252 probe a: the binary the session names is called, never the one first on PATH" "rc $SCRIPT_RC; calls: $(mpc_calls | tr '\n' '|')"; fi
+
+mpc_run bash "$SCRIPTS/model-probe.sh" --plugin-dir "$MPC_W/tree" --setting-sources project,local
+MPC_PLAN="$(mpc_calls | grep -e '--permission-mode plan' || true)"
+MPC_EXEC="$(mpc_calls | grep -v -e '--permission-mode plan' || true)"
+if [[ "$SCRIPT_RC" -eq 0 && "$MPC_PLAN" == *"--plugin-dir $MPC_W/tree"* && "$MPC_PLAN" == *"--setting-sources project,local"* \
+      && "$MPC_EXEC" == *"--plugin-dir $MPC_W/tree"* && "$MPC_EXEC" == *"--setting-sources project,local"* ]]; then
+  ok "0252 probe b: the plugin tree and the setting sources reach both sessions"
+else bad "0252 probe b: the plugin tree and the setting sources reach both sessions" "rc $SCRIPT_RC; calls: $(mpc_calls | tr '\n' '|')"; fi
+
+mpc_run bash "$SCRIPTS/model-probe.sh"
+expect_script "0252 probe c: the first line names the binary, the route that chose it and its version" 0 \
+  "model-probe: the binary" "(from PATH)" "2.1.999 (Claude Code)"
+[[ "$(printf '%s\n' "$SCRIPT_OUT" | head -n 1)" == "model-probe: the binary "* ]] \
+  && ok "0252 probe c2: that line is the first" || bad "0252 probe c2: that line is the first" "$(printf '%s\n' "$SCRIPT_OUT" | head -n 1)"
+
+sleep 30 & MPC_STRAY=$!
+mpc_run CLAUDE_PID="$MPC_STRAY" bash "$SCRIPTS/model-probe.sh"
+kill "$MPC_STRAY" 2>/dev/null; wait "$MPC_STRAY" 2>/dev/null
+expect_script "0252 probe d: a CLAUDE_PID that is not a process the probe runs under is passed over and said" 0 \
+  "not one this probe runs under, so it was passed over" "(from PATH)"
+
+if [[ "$(ps -o ppid= -p "$$" 2>/dev/null | tr -d ' ')" =~ ^[0-9]+$ ]]; then
+  mpc_run CLAUDE_PID="$$" bash "$SCRIPTS/model-probe.sh"
+  expect_script "0252 probe e: an ancestor whose executable is not Claude Code is passed over and said" 0 \
+    "could not be read as Claude Code, so it was passed over" "(from PATH)"
+else
+  skip "0252 probe e: SKIPPED BY NAME, ps here reads no parent process (no ps -o, as on Git Bash), so the probe cannot see an ancestor and this branch is not reachable (OSTYPE=${OSTYPE:-unset})"
+fi
+
+mpc_run bash "$SCRIPTS/model-probe.sh" --plugin-dir "$MPC_W/no-such-tree"
+expect_script "0252 probe f: a plugin directory that is not there is refused before any session" 2 \
+  "[MP-USAGE]" "names no directory" "Next:"
+[[ -z "$(mpc_calls)" ]] && ok "0252 probe f2: no session ran" || bad "0252 probe f2: no session ran" "$(mpc_calls | tr '\n' '|')"
+
+mpc_run bash "$SCRIPTS/model-probe.sh" --setting-sources user,policy
+expect_script "0252 probe g: a setting-sources list outside user, project and local is refused" 2 "[MP-USAGE]" "Next:"
+
+# THE LIST THE CALLING SESSION WAS STARTED WITH, read from its command line and handed on whole.
+# The read once kept the last part of the list (",local" for project,local) or nothing, because the
+# check of the list ran a match of its own before the list was taken. The calling session here is
+# a stand-in: ps, readlink and lsof first on PATH answer for a process number the probe runs under,
+# its executable (stub b) and its command line, so the route that reads the list is the one taken.
+mkdir -p "$MPC_W/c"
+cat > "$MPC_W/c/ps" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *ppid=*) echo 4242 ;;
+  *args=*) echo "$MPC_W/b/claude -p --setting-sources \${MPC_LIST:-} --model opus" ;;
+esac
+STUB
+printf '#!/usr/bin/env bash\necho "%s"\n' "$MPC_W/b/claude" > "$MPC_W/c/readlink"
+printf '#!/usr/bin/env bash\necho "n%s"\n' "$MPC_W/b/claude" > "$MPC_W/c/lsof"
+chmod +x "$MPC_W/c/ps" "$MPC_W/c/readlink" "$MPC_W/c/lsof"
+mpc_caller() { # mpc_caller <list>: the probe under a calling session started with --setting-sources <list>
+  rm -f "$MPC_W/calls"
+  run_script env -u CLAUDE_CODE_EXECPATH PATH="$MPC_W/c:$MPC_W/a:$PATH" CLAUDE_PID=4242 MPC_LIST="$1" bash "$SCRIPTS/model-probe.sh"
+}
+mpc_whole() { # mpc_whole <label> <list>: both sessions ran on stub b, each given the list whole
+  local plan run
+  plan="$(mpc_calls | grep -e '--permission-mode plan' || true)"; run="$(mpc_calls | grep -v -e '--permission-mode plan' || true)"
+  if [[ "$SCRIPT_RC" -eq 0 && "$SCRIPT_OUT" == *"(from the calling session)"* && "$plan" == "b "*"--setting-sources $2 "* \
+        && "$run" == "b "*"--setting-sources $2 "* ]]; then
+    ok "$1"
+  else bad "$1" "rc $SCRIPT_RC; calls: $(mpc_calls | tr '\n' '|'); first line: $(printf '%s\n' "$SCRIPT_OUT" | head -n 1)"; fi
+}
+mpc_caller project,local
+mpc_whole "0257 probe h: a calling session started with two setting sources hands both on, whole" project,local
+mpc_caller user,project,local
+mpc_whole "0257 probe i: a calling session started with three setting sources hands all three on, whole" user,project,local
+mpc_caller project
+mpc_whole "0257 probe j: a calling session started with one setting source hands that source on" project
+mpc_caller user,policy
+if [[ "$SCRIPT_RC" -eq 0 && "$SCRIPT_OUT" == *"(from the calling session)"* && "$(mpc_calls | grep -c '^b ')" -eq 2 \
+      && "$(mpc_calls)" != *"--setting-sources"* ]]; then
+  ok "0257 probe k: a calling list with a name outside the three hands nothing on, and the probe still runs"
+else bad "0257 probe k: a calling list with a name outside the three hands nothing on, and the probe still runs" "rc $SCRIPT_RC; calls: $(mpc_calls | tr '\n' '|')"; fi
+fi; shard_region_end
+# <<< SHARD-END model-probe-caller-0252
+
+# >>> SHARD-BEGIN engines-floor-0252 cost=1
+if shard_region engines-floor-0252; then
+# THE MANIFEST CARRIES NO ENGINES KEY (spec 0252, C3). Claude Code reads the key from 2.1.323 (row
+# H26), but the plugin directory validator, read 2026-12-05 on a scratch repository, names it
+# LOCAL_CODE_UNKNOWN_KEY, a blocking field outside its allowed list, so the manifest leaves it out.
+# Read from ROOT, the plugin root the runner derives, so the case reads the same file here and in
+# the export.
+EF_KEY="$(jq -r 'has("engines")' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null)"
+if [[ "$EF_KEY" == false ]]; then
+  ok "0252 engines: the manifest carries no engines key, which the plugin directory blocks (2026-12-05)"
+else
+  bad "0252 engines: the manifest carries no engines key" "has(engines) read ${EF_KEY:-unread}; the plugin directory validator, read 2026-12-05, names the key a blocking field outside its allowed list (LOCAL_CODE_UNKNOWN_KEY), so it stays out until a reading shows the directory accepts it"
+fi
+fi; shard_region_end
+# <<< SHARD-END engines-floor-0252
 
 # =============================================================================
 # THE EDITION IN THREE FILES (spec 0191). The edition is setlist.md (the core),
@@ -1857,3 +1981,51 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END edition-split-0191
+
+# =============================================================================
+# THE BUILD READING STARTS NO SESSION. `model-probe.sh --which` prints the probe's first line (the
+# binary, the route that chose it and its version) by the probe's own route and its own printing, and
+# exits 0 with no session started and no scratch directory made: the stub records every call, and
+# only --version may reach it. Where no binary is found it answers as the probe answers in that state,
+# a code and a Next line through the printer, and exits as the probe does.
+# >>> SHARD-BEGIN probe-which-0254 cost=1
+if shard_region probe-which-0254; then
+PW_W="$WORK/probe-which-0254"
+mkdir -p "$PW_W/a" "$PW_W/tmp" "$PW_W/nobin"
+cat > "$PW_W/a/claude" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$PW_W/calls"
+if [[ "\${1:-}" == --version ]]; then echo "2.1.999 (Claude Code)"; exit 0; fi
+exit 1
+STUB
+chmod +x "$PW_W/a/claude"
+ln -s "$(command -v jq)" "$PW_W/nobin/jq"
+pw_run() { rm -f "$PW_W/calls"; run_script env -u CLAUDE_PID -u CLAUDE_CODE_EXECPATH TMPDIR="$PW_W/tmp" "$@"; }
+pw_calls() { cat "$PW_W/calls" 2>/dev/null; }
+
+pw_run PATH="$PW_W/a:$PATH" bash "$SCRIPTS/model-probe.sh" --which
+PW_WHICH="$SCRIPT_OUT"; PW_WHICH_RC="$SCRIPT_RC"
+if [[ "$PW_WHICH_RC" -eq 0 && "$(grep -c . <<< "$PW_WHICH")" -eq 1 && "$PW_WHICH" == "model-probe: the binary "*"(from PATH), version 2.1.999 (Claude Code)." ]]; then
+  ok "0254 which a: --which prints one line naming the binary, its route and its version, and exits 0"
+else bad "0254 which a: --which prints one line naming the binary, its route and its version, and exits 0" "rc $PW_WHICH_RC: $(tr '\n' '|' <<< "$PW_WHICH" | cut -c1-300)"; fi
+if [[ "$(pw_calls | sort -u)" == "--version" && -z "$(ls -A "$PW_W/tmp")" ]]; then
+  ok "0254 which b: no session starts (the binary is asked --version and nothing else) and no scratch directory is made"
+else bad "0254 which b: no session starts (the binary is asked --version and nothing else) and no scratch directory is made" "calls: $(pw_calls | tr '\n' '|'); tmp: $(ls -A "$PW_W/tmp" | tr '\n' ' ')"; fi
+
+pw_run PATH="$PW_W/a:$PATH" bash "$SCRIPTS/model-probe.sh"
+if [[ "$(head -n 1 <<< "$SCRIPT_OUT")" == "$PW_WHICH" && -n "$PW_WHICH" ]]; then
+  ok "0254 which c: the line --which prints is the probe's own first line, found and printed the same way"
+else bad "0254 which c: the line --which prints is the probe's own first line, found and printed the same way" "probe: $(head -n 1 <<< "$SCRIPT_OUT"); which: $PW_WHICH"; fi
+
+pw_run PATH="$PW_W/a:$PATH" bash "$SCRIPTS/model-probe.sh" --which --claude "$PW_W/a/claude"
+expect_script "0254 which d: --claude names the binary and its route under --which as well" 0 "(from --claude)" "2.1.999 (Claude Code)"
+
+pw_run PATH="$PW_W/nobin:/usr/bin:/bin" bash "$SCRIPTS/model-probe.sh" --which
+PW_NONE="$SCRIPT_OUT"; PW_NONE_RC="$SCRIPT_RC"
+pw_run PATH="$PW_W/nobin:/usr/bin:/bin" bash "$SCRIPTS/model-probe.sh"
+if [[ "$PW_NONE_RC" -eq 2 && "$SCRIPT_RC" -eq 2 && "$PW_NONE" == "$SCRIPT_OUT" && "$PW_NONE" == *"[MP-PROBE-UNAVAILABLE]"* \
+      && "$(grep -c '^Next: ' <<< "$PW_NONE")" -eq 1 && "$PW_NONE" == "model-probe.sh: "* ]]; then
+  ok "0254 which e: with no binary found, --which answers as the probe does, its code and one Next line through the printer"
+else bad "0254 which e: with no binary found, --which answers as the probe does, its code and one Next line through the printer" "which rc $PW_NONE_RC: $(tr '\n' '|' <<< "$PW_NONE" | cut -c1-240); probe rc $SCRIPT_RC: $(tr '\n' '|' <<< "$SCRIPT_OUT" | cut -c1-240)"; fi
+fi; shard_region_end
+# <<< SHARD-END probe-which-0254

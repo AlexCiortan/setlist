@@ -9,6 +9,96 @@ The plugin version counter restarted at 1.0.0 when the plugin was renamed to
 changelog belong to the pre-rename plugin, so a Setlist version below those
 numbers is not a downgrade.
 
+## 2.20.0
+
+Edition v1.28, the tiers edition. A repository can now take less than the whole framework: the solo set for one
+person, or the forge check alone with nothing else. Session zero asks in one round, and shows every default before it
+takes one. A spec that quotes its own template no longer ends its signed range early. Every script now refuses by
+code, with one Next line.
+
+- **A one-person repository gets the solo set.** When session zero hears that no one else builds here, the stamp
+  leaves out `.github/CODEOWNERS`, the owner slot nobody can fill and the advice about it, and records
+  `"profile": "solo"`; every check decides as before. `/setlist:upgrade grow` takes it to the full set when a team
+  arrives. A solo set is stamped by 2.20.0 or newer, and the stamp records its version, so an older plugin refuses
+  to refresh it as a move backwards.
+- **The forge check alone.** `/setlist:retrofit --forge-only` adds the forge check to a repository that wants nothing
+  else: five files, no session layer, no git hook, nothing armed and no spec question. Each pull request gets the
+  content scan, `gates.push`, the Mermaid parse and the forge reports, and a pull request cannot set it over a base
+  whose `.claude/sdd.json` does not. `/setlist:retrofit` with the solo answer, on a branch of the trunk, grows it to the solo set in one
+  step; merge that pull request before any other. `/setlist:upgrade` refreshes the check and its library and delivers the workflow where it is missing, and
+  `/setlist:remove` takes the five files out, leaving any you changed, and the check and the library it loads while
+  a workflow it leaves still runs them.
+- **Session zero in one round.** For one deployable, the first reply carries at most 15 numbered items and a table of
+  defaults, each saying where it is recorded and how to change it later; no default is taken before it is shown. The
+  reply opens with the plugin's version and the directory it loaded from, so you can see which Setlist answered.
+- **The model probe reads the host without a session.** `scripts/model-probe.sh --which` names the Claude Code binary, the route that
+  found it and its version, and starts no session. The probe itself runs the binary, the setting sources and the
+  plugin tree of the session that calls it, and its first line names the binary and the route.
+- **The Driver handle and the licence holder are asked, never guessed.** Both are asked with no value filled in, and
+  Setlist never reads or offers git's identity for them. An unattended flip with no handle declared parks, its line
+  naming the one edit that ends it.
+- **The signed range ends where the spec ends.** The hashed range ends at the first `## Closing report` line outside
+  a fenced block, in the hash, the attestation and the ownership reader alike, so a quoted template above your
+  `Owns:` lines no longer moves it. A fence never closed hides nothing, and the hash script warns of it
+  (`ST-SPEC-FENCE-OPEN`). `spec-hash.sh --append-owns` declares a file and re-signs the spec in one call, printing
+  each file it declared and the hash before and after; it refuses a path that names a directory, and a second append
+  before the first is committed is told to commit it.
+- **The stamp and the refresh check before they write.** Before the first write they ask every directory they write
+  into and read `core.hooksPath` and `merge.ff` as git will read them, from the worktree file, an include, a second
+  value, the command line and the environment. A link on the way, a file where a directory goes, a directory that
+  refuses writes or a value that would override theirs refuses them with nothing written, each cause named. The stamp
+  writes the git config last and says ARMED only after both settings read back.
+- **What a push refuses.** A role that names no directory (`""`, `.`, `./`, `/`) is refused `SLH-ROLES-SHAPE` at
+  commit, at push and by the trunk audit, the message naming the file, the key and the role. A trunk audit that dies
+  by a signal or a crash, or ends without the line that counts what it audited, is refused as `SLH-AUDIT-CRASHED` at
+  push and at the forge check, never as a history violation. A push through a branch the remote holds as a symbolic
+  ref onto its trunk is audited as the trunk. A pushed tip with no `.claude/sdd.json` of its own is scanned and walked
+  under the copy of the trunk commit it leaves from.
+- **The approval rule is read from the base.** Where the base requires approval with a whole `attestation` block, the
+  forge check judges a pull request that changes that block under the base's block (`FC-ATTESTATION-FROM-BASE`); the
+  change applies from the next pull request.
+- **Every refusal by code.** The stamp, the refresh, the removal, the board, the Part reader, the spec hash and
+  attestation and the version readers refuse under `ST-` codes, the model probe under `MP-` and the forge check under
+  `FC-`, each with one Next line, all in the refusal index. A path, a branch name, an argument or a forge answer
+  reaches your terminal bounded, its control bytes, escape sequences and direction controls removed, so a value can
+  no longer print a line of its own choosing.
+- **The secret scan reads more shapes.** It reads a value on a secret-named key whole as well as by its parts. It reads
+  past a type (`token: string = ...`, Go's `var apiKey string = ...`), a closing bracket (`config["api_key"] = ...`)
+  and a `?` or `!` before a colon to find the value, reads a URL whose username carries an at sign to its password,
+  knows Slack's app-level token (`xapp-`), refuses a random value with no digit in it again, and ends an unquoted value
+  at a carriage return, so a dotted reference in a CRLF file passes.
+
+Also in this release: a commit of many lines with no assignment costs less to scan. `model-probe.sh --claude` with no
+value refuses `MP-USAGE`, where it looped; the attestation script's `--key` and `--approver` with no value refuse
+`ST-USAGE`, where they exited with nothing printed. A script run from a plugin tree without its hook library refuses
+`ST-PLUGIN-TREE-INCOMPLETE` with the reinstall line. The forge check prints its own coded lines beside a hook library
+older than itself. The five messages that offered to switch a requirement off name the act first and the switch last,
+as the repository owner's decision with its cost. A submodule setting no longer hides a gitlink bump under a role; a
+`~user/` hooks path is expanded as git expands it; a commented or fenced STATUS row is not read as the active spec;
+`/setlist:board --owns` keeps an empty driver field empty. The refresh report names a role path that names no
+directory before the first commit meets the refusal, and the control-character refusal of the stamp's answers includes
+U+061C. On Git for Windows the model ids, the system spec and the email reach the stamp record as given, and the
+refresh names a tracked case variant of `specs/`, `.claude/` or `.githooks/` with its two-step rename. The
+compatibility table gains rows H26 to H30, among them the sandbox's permission flow, the fallback footer and the skill-shell
+event, the VS Code fallback note and `REVIEW.md`, and the `Interrupt` event. A skill's injected shell command is named
+as a route past the bypass deny, and a turn a person interrupts as one that fires no Stop. Part 7 carries a
+`REVIEW.md` snippet for `/code-review`.
+
+Upgrading: `/setlist:upgrade` delivers the hook set as one and replaces the edition's three files. An instance stamped
+before 2.20.0 has no `"profile"` key and reads as the full set. An instance whose roles hold `""`, `.`, `./` or `/` is
+refused at its first commit after the upgrade until the entry names the real code paths or is removed. A spec approved
+before the upgrade that quotes the Closing report heading in a fence, whether or not its real heading follows, reads as
+drifted and, with attestation on, is refused until it is re-approved; the refusal's Next line says how. Where
+`.claude/sdd.json` declares no `identity.user_email`, the upgrade asks for the Driver handle. Until you upgrade, hooks
+stamped before 2.20.0 cut at the first heading, and the hash script warns of the difference (`ST-SPEC-CUT-SKEW`). It
+migrates nothing in your own files.
+
+The Known-limitations list as it stands in this release: 19 design boundaries, 0 open limitations, 0 upstream
+conditions, one fewer than at 2.19.0. Retired: the boundary that the hashed range ends at the first `## Closing report`
+line, fences included. The range now ends at the first such heading outside a fenced block, in the hash, the
+attestation and the ownership reader alike, so a quoted template no longer moves it. No bullet was added; the forge
+bullet gains the boundary of the forge check alone.
+
 ## 2.19.0
 
 Edition v1.27, the stranger edition. 2.19.0 ships 2.18.0's, 2.17.0's and 2.16.0's bytes with it, so read the three

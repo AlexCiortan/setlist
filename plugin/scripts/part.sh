@@ -29,9 +29,20 @@
 
 set -euo pipefail
 
-die() { printf '%s\n' "part.sh: $*" >&2; exit 1; }
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
+die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "part.sh" "%t Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "part.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
+  exit 1
+}
 
-[[ $# -ge 1 ]] || die "usage: part.sh <part-id>|--list [edition-file]"
+[[ $# -ge 1 ]] || die "[ST-USAGE] usage: part.sh <part-id>|--list [edition-file]" "run the same command with --list to see the ids it takes."
 TARGET="$1"
 EDITION="${2:-}"
 
@@ -39,12 +50,12 @@ EDITIONS=()
 if [[ -z "$EDITION" ]]; then
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   for f in setlist.md setlist-operations.md setlist-changelog.md; do
-    [[ -f "$ROOT/$f" ]] || die "$f not found at the plugin root ($ROOT); the edition is three files"
+    [[ -f "$ROOT/$f" ]] || die "[ST-PLUGIN-TREE-INCOMPLETE] $f not found at the plugin root ($ROOT); the edition is three files" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again."
     EDITIONS+=("$ROOT/$f")
   done
   EDITION="${EDITIONS[*]}"
 else
-  [[ -f "$EDITION" ]] || die "edition file not found: $EDITION"
+  [[ -f "$EDITION" ]] || die "[ST-ARG-NOT-FOUND] edition file not found: $EDITION" "run the same command again with the path of an existing edition file, or with no file to read the plugin's own edition."
   EDITIONS=("$EDITION")
 fi
 
@@ -104,7 +115,7 @@ if [[ "$TARGET" == "lifecycle-states" ]]; then
     /<!-- SDD-LIFECYCLE-STATES:END -->/   { inblock = 0 }
     inblock && !/^```/ && NF { print $1 }
   ' "${EDITIONS[@]}")"
-  [[ -n "$STATES" ]] || die "no SDD-LIFECYCLE-STATES block found in $EDITION; the canonical lifecycle enumeration is missing or its markers were renamed"
+  [[ -n "$STATES" ]] || die "[ST-EDITION-UNREADABLE] no SDD-LIFECYCLE-STATES block found in $EDITION; the canonical lifecycle enumeration is missing or its markers were renamed" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again."
   printf '%s\n' "$STATES"
   exit 0
 fi
@@ -121,7 +132,7 @@ for f in "${EDITIONS[@]}"; do
     0) FOUND=$((FOUND + 1)); OUTPUT="$out" ;;
     3) ;;
     4) FOUND=$((FOUND + 2)) ;;
-    *) die "extraction failed with status $rc in $f" ;;
+    *) die "[ST-EDITION-UNREADABLE] extraction failed with status $rc in $f" "run echo x | awk 1 here; a working awk prints x." ;;
   esac
 done
 [[ "$FOUND" -eq 1 ]] && STATUS=0
@@ -130,13 +141,16 @@ done
 case $STATUS in
   0) printf '%s\n' "$OUTPUT" ;;
   3)
-    printf 'part.sh: no Part matches id "%s" in %s\navailable ids:\n' "$TARGET" "$EDITION" >&2
-    list_all | sed 's/^/  /' >&2
+    # A LIST: the head through the printer, then one bounded line per id, then the Next line. With no library
+    # loaded, die prints its fixed text and exits 1, the status of this branch.
+    [ "$(type -t slh_say_items)" = function ] || die "[ST-ARG-NOT-FOUND] no Part matches that id." "run the same command with one of the ids the edition lists."
+    slh_say 2 "part.sh" "[ST-ARG-NOT-FOUND] no Part matches id \"%t\" in %t; available ids:" "$TARGET" "$EDITION"
+    slh_say_items 2 "  " "$(list_all)"
+    printf '%s\n' "Next: run the same command with one of the ids listed above." >&2
     exit 1
     ;;
   4)
-    printf 'part.sh: id "%s" matches more than one heading in %s; the edition is malformed\n' "$TARGET" "$EDITION" >&2
-    exit 1
+    die "[ST-EDITION-UNREADABLE] id \"$TARGET\" matches more than one heading in $EDITION; the edition is malformed" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again."
     ;;
-  *) die "extraction failed with status $STATUS" ;;
+  *) die "[ST-EDITION-UNREADABLE] extraction failed with status $STATUS" "report this line, with the command that printed it, as a refusal issue in the Setlist repository." ;;
 esac

@@ -1,7 +1,7 @@
 # Setlist
 ### A spec-driven development framework: build real software with Claude Code by directing rather than typing
 
-**Edition v1.27 (the stranger edition)**
+**Edition v1.28 (the tiers edition)**
 
 This file is always named `setlist.md`. The edition version lives on the line above and in
 the Changelog, never in the filename.
@@ -211,9 +211,14 @@ The rules were observed in the field, and their substance has not changed since 
   overloaded or the model is unavailable, and the harness shows a notice. From the build
   in row H12 of the compatibility table the harness also retries once on the previous model
   of the same tier when the API refuses the model a default or an alias resolves to (the
-  Claude Code changelog). That changelog entry does not say whether the retry is announced.
-  A refusal provoked here on 2026-10-07 (row H16), an alias pointed at a retired model id, ended
-  the session with the refusal and no retry, so the announcement is not measured. Read
+  Claude Code changelog). That changelog entry does not say whether the retry is announced,
+  and a refusal provoked here on 2026-10-07 (row H16), an alias pointed at a retired model id,
+  ended the session with the refusal and no retry, so that retry's announcement is not measured.
+  What a person sees differs by surface, by the vendor's changelog and not measured here: in the
+  terminal, from the build in row H28, a footer line stays while a flagged message has the
+  session on a different model, until `/model` picks one; in the VS Code extension, from the
+  build in row H29, a note in the conversation when a fallback model answers. A headless run
+  shows neither. Read
   neither kind of turn as evidence about the tier. Give each one a journal line, a
   single-turn change to another model of the same tier included, so the record names the
   model that actually decided.
@@ -226,8 +231,9 @@ builds after the four facts. The rest of the edition, the plugin's skills and sc
 the README cite a row by its id instead of repeating a number.
 
 The current bindings were **RE-VERIFIED on 2026-11-11 against the live harness**: the build
-in row H24 below, the documented model-alias and provider tables, and a live probe of each
-alias. The table carries its verification date for a reason. A bindings table whose date
+in row H24 below (and `opusplan` re-read on 2026-12-05 by the probe on 2.1.337: each phase
+served the id its row's verification column names), the documented model-alias and
+provider tables, and a live probe of each alias. The table carries its verification date for a reason. A bindings table whose date
 is older than the harness is a claim nobody has checked. Renumbering a stale table to the
 current edition would be the same defect wearing a new number. The live probes ran on the
 Anthropic API; a reading taken off it holds for its run and no longer, because there an
@@ -235,10 +241,10 @@ alias can change what it serves without a new CLI version (the first fact below)
 
 | Tier | Binding | How it was verified |
 |---|---|---|
-| Planning | Opus, via `opusplan` plan mode, which plans on the alias `opus` | Re-read 2026-11-11 at the build of row H24: the plan phase of `opusplan` and `claude -p --model opus` each served `claude-opus-5-5` (`scripts/model-probe.sh`); the earlier readings are in the Changelog. Per provider, read 2026-10-07: `opus` resolves to Opus 5.5 on the Anthropic API, on Claude Platform on AWS and on two of the three cloud-provider platforms, and to Opus 4.6 on the third. `opusplan` is documented as "uses `opus` during plan mode, then switches to `sonnet` for execution". The model-deprecations page lists `claude-opus-5-5` active, retirement not sooner than 2027-09-22 (read 2026-10-07). The 1M window: Opus 4.7 and later run it natively on the Anthropic API, and the probes read a 1,000,000-token window in the plan phase with the `[1m]` suffix and without it. Effort, read 2026-09-29: Claude Code's default is `medium` on Opus 5.5 (the model-configuration page), and on Opus 5.5 `medium` matches or exceeds Opus 5 at `high` on coding evaluations (Anthropic, "Prompting Claude Opus 5.5") |
-| Execution | Sonnet, via `opusplan` execution mode, which builds on the alias `sonnet` | Re-read 2026-11-11 at the build of row H24: the execution phase of `opusplan` and `claude -p --model sonnet` each served `claude-sonnet-5-5` (`scripts/model-probe.sh`); the earlier readings are in the Changelog. Per provider, the model-configuration page read 2026-10-24: `sonnet` resolves to Sonnet 4.6 on Claude Platform on AWS and to Sonnet 4.5 on the cloud-provider platforms. The model-deprecations page, read 2026-10-24, keeps `claude-sonnet-4-5-20250929` Deprecated with retirement on 2026-11-30 on the Anthropic-operated platforms; the partner-operated platforms set their own schedules, so where `sonnet` resolves to Sonnet 4.5 there, that platform's date applies. It lists `claude-sonnet-5-5` active, retirement not sooner than 2027-09-28 (read 2026-10-07). Same alias as the planning row: one setting binds both tiers. Thinking does not cross phases: Anthropic, "What's new in Claude Sonnet 5.5", read 2026-09-29. The 1M window: Sonnet 5 and later run it natively on the Anthropic API (the probes read 1,000,000 tokens in the execution phase with the suffix and without it); Sonnet 4.6 and 4.5 reach it only through their `[1m]` variant. Effort, read 2026-09-29: Claude Code's default is `medium` on Sonnet 5.5; the documented start for agentic coding is `medium` for well-specified work and `high` for harder or longer work, and the API default is `high` (Anthropic, "Prompting Claude Sonnet 5.5") |
+| Planning | Opus, via `opusplan` plan mode, which plans on the alias `opus` | Re-read 2026-11-11 at the build of row H24: the plan phase of `opusplan` and `claude -p --model opus` each served `claude-opus-5-5` (`scripts/model-probe.sh`); the earlier readings are in the Changelog. Per provider, the model-configuration page read 2026-12-05: `opus` resolves to Opus 5.5 on every provider the page lists, the Anthropic API, Claude Platform on AWS and each cloud-provider platform and endpoint. `opusplan` is documented as "uses `opus` during plan mode, then switches to `sonnet` for execution". The model-deprecations page lists `claude-opus-5-5` active, retirement not sooner than 2027-09-22 (read 2026-10-07). The 1M window: Opus 4.7 and later run it natively on the Anthropic API, and the probes read a 1,000,000-token window in the plan phase with the `[1m]` suffix and without it. Effort, read 2026-09-29: Claude Code's default is `medium` on Opus 5.5 (the model-configuration page), and on Opus 5.5 `medium` matches or exceeds Opus 5 at `high` on coding evaluations (Anthropic, "Prompting Claude Opus 5.5") |
+| Execution | Sonnet, via `opusplan` execution mode, which builds on the alias `sonnet` | Re-read 2026-11-11 at the build of row H24: the execution phase of `opusplan` and `claude -p --model sonnet` each served `claude-sonnet-5-5` (`scripts/model-probe.sh`); the earlier readings are in the Changelog. Per provider, the model-configuration page read 2026-12-05: `sonnet` resolves to Sonnet 5.5 on the Anthropic API and on three of the cloud-provider platforms, to Sonnet 4.6 on Claude Platform on AWS, to Sonnet 5 on one cloud provider's newer endpoint and to Sonnet 4.5 on that provider's original one. The model-deprecations page, read 2026-12-05, lists `claude-sonnet-4-5-20250929` Retired on the Anthropic-operated platforms on 2026-11-30 and still offered as a deprecated model on that one partner-operated platform, which sets its own schedule; there the tier runs on a model the Anthropic-operated platforms have retired. It lists `claude-sonnet-5-5` active, retirement not sooner than 2027-09-28 (read 2026-10-07). Same alias as the planning row: one setting binds both tiers. Thinking does not cross phases: Anthropic, "What's new in Claude Sonnet 5.5", read 2026-09-29. The 1M window: Sonnet 5 and later run it natively on the Anthropic API (the probes read 1,000,000 tokens in the execution phase with the suffix and without it); Sonnet 4.6 and 4.5 reach it only through their `[1m]` variant. Effort, read 2026-09-29: Claude Code's default is `medium` on Sonnet 5.5; the documented start for agentic coding is `medium` for well-specified work and `high` for harder or longer work, and the API default is `high` (Anthropic, "Prompting Claude Sonnet 5.5") |
 | Escalation | Claude Fable, the family above Opus, alias `fable`; the alias `best` serves the same model as the planning tier's alias, so without Fable access this tier runs on the planning tier's model | Re-read 2026-11-11 at the build of row H24: `claude -p --model fable` served `claude-fable-5-2`, and `claude -p --model best` served `claude-opus-5-5`, read twice. The model-configuration page, read 2026-11-11, gives `best` as "Uses the same model as `opus`" and `fable` as "Uses the Fable model for your provider", says no Fable model is the account-type default on any plan or provider, and says Fable 5.2 requires Claude Code v2.1.321 or later; Fable usage can bill to usage credits (row P2). The earlier readings, where `best` served Fable, are in the Changelog. From the build in row H19 `fable` retries once on the previous Fable model when the newest is unavailable to the organization: read the served id, never the alias. In Claude apps gateway sessions the escalation alias resolves to Fable 5 (read 2026-10-07). The model-deprecations page lists `claude-fable-5-1` active with a tentative retirement not sooner than 2027-09-01 (read 2026-10-07). Effort, from the vendor's prompting page for Claude Fable 5.2, read 2026-11-10: start at `high`; at `low` and `medium` the model ends a turn early more often; a level barely changes how long a reply is; an instruction to think less has no effect at `medium` and above, so a lower level is the lever |
-| Delegated work | Haiku, alias `haiku`, for the subagents the delegation rule names | Re-read 2026-11-11 at the build of row H24: `claude -p --model haiku` served `claude-haiku-5-5`. Read 2026-10-24: a subagent launched through the Agent tool with `model: haiku` was served `claude-haiku-5-5` on each of its turns (its transcript's model field); the earlier readings are in the Changelog. In plan mode under `opusplan`, by the vendor's changelog (row H25): 2.1.325 "Fixed subagents with their own model being moved to the plan-mode model when the model setting is `opusplan` or `haiku`", and 2.1.330 the same for a subagent's own subagents and forks; and 2.1.326 "Changed automatic compaction in plan mode to use the model answering you, such as Opus with `opusplan`". Read 2026-11-28 against a local stand-in server, on 2.1.322 and 2.1.332: the plan phase asked for `claude-opus-5-5`, and outside plan mode the stamped `spec-reader` agent asked for `claude-haiku-5-5`; in plan mode the client stopped before any subagent request. Per provider, the model-configuration page, read 2026-10-24: `haiku` resolves to Haiku 5.5 on the Anthropic API and to Haiku 4.5 on Claude Platform on AWS and on every cloud-provider platform, so the stamped agents on `model: haiku` run a generation behind there. The model-deprecations page, read 2026-10-24, lists `claude-haiku-4-5-20251001` Active, retirement not sooner than 2026-10-15, with no deprecation announced. Claude Code 2.1.293's changelog: "Added Claude Haiku 5.5 (`claude-haiku-5-5`), now the default Haiku model on the Anthropic API". The model overview page, read 2026-10-09, lists `claude-haiku-5-5` active, retirement not sooner than 2027-10-07, with adaptive thinking and effort, default `medium` in Claude Code. The vendor's prompting page for Haiku 5.5, read 2026-10-09, names the tier's failure modes at `low` effort in long agent prompts (stopping early and handing the task back; reporting a code change without a check) and prescribes two system-prompt paragraphs and `medium` effort |
+| Delegated work | Haiku, alias `haiku`, for the subagents the delegation rule names | Re-read 2026-11-11 at the build of row H24: `claude -p --model haiku` served `claude-haiku-5-5`. Read 2026-10-24: a subagent launched through the Agent tool with `model: haiku` was served `claude-haiku-5-5` on each of its turns (its transcript's model field); the earlier readings are in the Changelog. In plan mode under `opusplan`, by the vendor's changelog (row H25): 2.1.325 "Fixed subagents with their own model being moved to the plan-mode model when the model setting is `opusplan` or `haiku`", and 2.1.330 the same for a subagent's own subagents and forks; and 2.1.326 "Changed automatic compaction in plan mode to use the model answering you, such as Opus with `opusplan`". Read 2026-11-28 against a local stand-in server, on 2.1.322 and 2.1.332: the plan phase asked for `claude-opus-5-5`, and outside plan mode the stamped `spec-reader` agent asked for `claude-haiku-5-5`; in plan mode the client stopped before any subagent request. Per provider, the model-configuration page, read 2026-12-05: `haiku` resolves to Haiku 5.5 on the Anthropic API and to Haiku 4.5 on every other provider the page lists, so the stamped agents on `model: haiku` run a generation behind there. The model-deprecations page, read 2026-12-05, lists `claude-haiku-4-5-20251001` Active with "not sooner than" 2026-10-15, a date already past that the page has not moved, and no deprecation announced. Claude Code 2.1.293's changelog: "Added Claude Haiku 5.5 (`claude-haiku-5-5`), now the default Haiku model on the Anthropic API". The model overview page, read 2026-10-09, lists `claude-haiku-5-5` active, retirement not sooner than 2027-10-07, with adaptive thinking and effort, default `medium` in Claude Code. The vendor's prompting page for Haiku 5.5, read 2026-10-09, names the tier's failure modes at `low` effort in long agent prompts (stopping early and handing the task back; reporting a code change without a check) and prescribes two system-prompt paragraphs and `medium` effort |
 
 Four facts about this table are easy to get wrong:
 
@@ -263,7 +269,8 @@ Four facts about this table are easy to get wrong:
   through its `[1m]` variant, which the column names. The plain `opusplan` inherits the
   `opus` setting's window.
 - **`opusplan` is verified by a LIVE PROBE at bootstrap, never assumed.** `/setlist:new`
-  and `/setlist:retrofit` both run `scripts/model-probe.sh` and record the model each
+  and `/setlist:retrofit` both run `scripts/model-probe.sh`, with the binary, the setting
+  sources and the plugin tree of the session that runs it, and record the model each
   phase served, as `planning_model` and `execution_model` in the answers. The stamp
   writes them into `.claude/sdd.json` as `models`. It writes the `model` line only when
   the planning phase served an Opus and the execution phase a Sonnet. So an alias that
@@ -274,8 +281,9 @@ Four facts about this table are easy to get wrong:
   RE-RUNS the probe in each phase (new in plugin 2.11.0) and names a phase served off
   its tier. Since plugin 2.12.0 it also names a phase whose served model differs from
   the one recorded at the stamp. Before 2.12.0 the answers recorded a yes or a no
-  (`opusplan_verified`), which names no model. The stamp still reads that answer for one
-  release, and the refresh migrates nothing it did not measure.
+  (`opusplan_verified`), which names no model. The stamp still reads that answer when the
+  answers carry neither new key, and says so in a notice; the refresh migrates nothing it did
+  not measure.
 - **Effort is per model and recalibrated per release, never carried over.** In Claude
   Code the default is `medium` on both the planning and the execution tier as the
   verification column reads them, and a level does not mean the same amount of thinking
@@ -324,6 +332,11 @@ fact is known and when.
 | H23 | READING | 2.1.319 | The Monitor tool's WebSocket watch follows the Bash permission rules | The vendor's changelog, read 2026-11-09; not measured here |
 | H24 | READING | 2.1.322 | The build every reading of 2026-11-11 in the bindings table was taken on | Measured here, 2026-11-11 |
 | H25 | READING | 2.1.325, 2.1.330 | Under `opusplan` or `haiku`, a subagent with its own model keeps it in plan mode from 2.1.325, and a subagent's own subagents and forks keep theirs from 2.1.330; below those builds the stamped `haiku` agents may run on the plan-mode model in plan mode | The vendor's changelog, read 2026-11-28; the reading against a local stand-in server is in the Delegated row's verification column, and a subagent in plan mode was not reached there, so this row gates nothing |
+| H26 | READING | 2.1.323 | The manifest's `engines` range is read, and a plugin outside it is not installed, updated or loaded; an older build reports the key as an unknown field it ignores at load time, and its `plugin validate --strict` fails on it | The vendor's changelog and manifest reference, read 2026-12-05; 2.1.221, 2.1.321 and 2.1.322 measured here 2026-12-05 (the warning, and the strict mode failing on the key alone), 2.1.337 passing both; Setlist's manifest does not carry the key, because the plugin directory's validator, read 2026-12-05, names it a field outside its allowed list |
+| H27 | READING | 2.1.325 | Sandboxed Bash follows the ordinary permission flow by default; auto-allow is opt-in through `sandbox.autoAllowBashIfSandboxed` | The vendor's changelog, read 2026-12-05 |
+| H28 | READING | 2.1.332 | A footer line stays while a flagged message has the session on a different model, until `/model` picks one; a `PreSkillShellCommand` hook event can refuse a skill's injected shell command, which no PreToolUse hook reads | The vendor's changelog and skills page, read 2026-12-05; the hook routes measured here on 2.1.337, 2026-12-05 (the injected command reached `PreSkillShellCommand` and no PreToolUse hook) |
+| H29 | READING | 2.1.333 | The VS Code extension adds a note in the conversation when a fallback model answers; `/code-review` follows the root `REVIEW.md` on the repository's default branch | The vendor's changelog, read 2026-12-05 |
+| H30 | READING | 2.1.335 | An `Interrupt` hook event; Stop does not run when a person interrupts a turn | The vendor's changelog and hooks reference, read 2026-12-05; measured here on 2.1.337, 2026-12-05: the Agent SDK's interrupt of a headless turn fired `Interrupt` (`"source":"user"`, `"via":"client"`) and no Stop for that turn, a signal to the process fired neither, and the text an `Interrupt` hook returned (as `additionalContext`, as plain output or as `systemMessage`) did not reach the next turn; 2.1.334 started with the event in a plugin's hooks file in silence and fired no `Interrupt` |
 | P1 | READING | none | The standalone design site, claude.ai/design, closes on 2026-12-14 and is read-only after | The vendor's announcement, read 2026-10-24 |
 | P2 | READING | none | Depending on the plan and seat tier, Fable usage can bill to usage credits instead of the plan's included limits; a headless run bills them without asking | The vendor's model-configuration page, read 2026-11-11 |
 
@@ -429,7 +442,8 @@ The loop must bind explicitly to two harness realities:
 Convention comes first: the role boundary above plus the golden rules in CLAUDE.md,
 backed by the permission rules in `settings.json` (Part 3). As of v1.16, four session
 hooks are stamped into every instance (Part 6), beside the three git hooks that carry
-the refusals. Two are PreToolUse hooks, each deciding a predicate from the tool call
+the refusals; the forge check added alone (Part 8b) stamps none of these. Two are
+PreToolUse hooks, each deciding a predicate from the tool call
 alone, where the field had observed drift under prompting alone. One is the scope hook,
 which reports on writes and, since v1.17, delivers its reason to the agent. The other is
 the bypass deny, which refuses a command that would disarm the git hooks. One
@@ -449,8 +463,9 @@ project-root/
 ├── AGENTS.md                      # a POINTER for agents that read AGENTS.md (plugin 2.11.0):
 │                                  #   CLAUDE.md, this edition, specs/STATUS.md; no rules
 ├── README.md                      # human-facing: what it is + how the workflow operates
-├── setlist.md                     # the framework edition governing this repo (committed;
-│                                  #   the version is inside the file, never the filename)
+├── setlist.md                     # the framework edition governing this repo, in three
+├── setlist-operations.md          #   files (committed; the version is inside each file,
+├── setlist-changelog.md           #   never the filename)
 ├── RUNBOOK.md                     # this project's concrete operating loop (from Part 7)
 ├── ROADMAP.md                     # the staged plan + stage gates (Part 7b)
 ├── DECISIONS.md                   # ADR log: index table on top, append-only entries below
@@ -464,8 +479,12 @@ project-root/
 │   │                              #   the optional diagram_command (v1.15), scaffolded flag
 │   ├── status.json                # THE STATUS RECORD (v1.12): the machine inventory the
 │   │                              #   gates read; /setlist:checkpoint is its ONE writer
+│   ├── stamp-record.json          # the files the stamp wrote, read by the removal
 │   ├── skills/
 │   │   ├── scaffold/SKILL.md      # bootstrap only: one-time scaffold (Part 6)
+│   │   ├── verify/SKILL.md        # every instance but the forge check alone (Part 8b):
+│   │   │                          #   runs the gate command when Claude Code
+│   │   │                          #   asks before a commit, and refuses nothing (Part 6)
 │   │   └── browser-qa/SKILL.md    # web UIs: the QA Pass 1 binding (Part 5)
 │   │                              #   (checkpoint and validate ship as plugin commands:
 │   │                              #    /setlist:checkpoint v1.5, /setlist:validate v1.6)
@@ -481,6 +500,7 @@ project-root/
 │   └── CODEOWNERS                 # the enforcement layer is a reviewed change where the trunk
 │                                  #   requires review from Code Owners (v1.18): .githooks/,
 │                                  #   .claude/, specs/attest/ and .github/ under one owner slot
+│                                  #   (the full set; a solo stamp leaves it out, Part 8c)
 │
 ├── steering/                      # the slow-changing "constitution", rarely edited
 │   ├── product.md                 # what we ARE and are NOT building; scope + legal posture
@@ -586,7 +606,10 @@ wired. Nothing Setlist ships writes such a key, and the git hooks refuse regardl
 Claude Code fixed a deny or ask rule being skipped under sandbox auto-allow when the
 command carries a variable-assignment prefix, at the build in row H15 of the compatibility
 table (Part 2). So below that floor the ask rules in front of `git reset --hard` and
-`rm -rf` are advisory, and `/setlist:validate` reports a CLI below the floor. It was not
+`rm -rf` are advisory, and `/setlist:validate` reports a CLI below the floor. From the build in
+row H27 sandboxed Bash follows the ordinary permission flow by default, and auto-allow is a
+setting a person turns on (`sandbox.autoAllowBashIfSandboxed`); the stamped settings carry no
+`sandbox` key. It was not
 reproduced headless at the build before it in four spellings on 2026-10-07, so the floor is
 the changelog's.
 
@@ -600,7 +623,8 @@ start. `/setlist:validate` reports a CLI below this floor too.
 #### The fallback chain
 
 `fallbackModel` names up to three models tried in order when the
-primary is overloaded or unavailable, and the harness shows a notice when a turn degrades.
+primary is overloaded or unavailable, and the harness shows a notice when a turn degrades
+(the VS Code extension adds a note in the conversation from the build in row H29).
 The stamped value is `["default"]`, the literal keyword the harness expands to its current
 default model. So the line stays valid as model names churn: sessions degrade gracefully
 instead of stalling, with no model IDs to maintain. Deepen the chain with explicit names
@@ -708,7 +732,10 @@ that pass**, which is what makes this more than a signature check; Part 6 says w
 as notary, **built in v1.14**. Under `forge` there is no key. The approval is the ACTIVE
 flip landing on the protected trunk through a required review, and the stamped forge check
 verifies it as a required status check while the local hooks defer to that check by name.
-Part 6 says what the verification establishes and what it does not.
+Part 6 says what the verification establishes and what it does not. A pull request that
+removes or changes the block while its base requires approval with a whole block is judged at the
+forge check under the block of the base, and the change applies from the pull request after the one
+that lands it.
 
 #### The transcript-secrets rule
 
@@ -850,18 +877,19 @@ Claude Code loads this file in every session. Keep it lean:
   quoted and third-party text keeps its punctuation under a path `scan_exclusions`
   names."; where it is off, "Punctuation follows this project's own style. The em-dash
   scan is off here; `scans.emdash` set to true in .claude/sdd.json turns it on." Since v1.19 they
-  also carry three rules for the execution tier, whose standing prompt this file is. The
-  carry-through rule: "work until the spec's acceptance is met; diagnose and work through
+  also carry three rules for the execution tier, whose standing prompt this file is. In
+  substance, the carry-through rule: work until the spec's acceptance is met; diagnose and work through
   an ordinary obstacle (an error, a timeout, a failing tool, an empty result); follow the way
   a hook refusal or a gate names, stop and say so where that way is the human's to take, and
   never work around it; stop only at a gate, at a question only the human can answer, and
   before the steps that always ask first (a push, a destructive operation, anything that
   deploys, publishes or otherwise reaches the world); build nothing beyond the spec's scope
-  and name a helpful addition at the close instead". The real-check rule: "a change that can be run, built or type-checked
+  and name a helpful addition at the close instead. The real-check rule: a change that can be run, built or type-checked
   is reported done only after the tests, type-checker or build ran on it; a syntax-only
   check or one that failed to start does not count, and the missing check is named
-  instead of the claim". The ideas-first rule: "a request for options or a plan gets
-  options or a plan, and nothing is built until the human says go". The first is the
+  instead of the claim. The ideas-first rule: a request for options or a plan gets
+  options or a plan, and nothing is built until the human says go. The stamped `CLAUDE.md`
+  words each at more length. The first is the
   one-spec scope rule said for the Builder. The second is the full-suite rule said for one
   change instead of for the gate. The third is plan mode's contract said for the Planner.
   Since v1.21 they carry the delegation rule: "delegate the mechanical, never the
@@ -1533,8 +1561,9 @@ line answered "ask me later" is a MAJOR finding. It never reads the builder's
 narrative. It reports every finding and lets the gate filter, and a finding without a file
 and a line is not a finding. Its output is a `close-review` block in the Closing report
 (Part 6, "What counts as a close review"): a verdict per criterion and one line per finding,
-never a grade. Findings at MAJOR or above go into the spec under `## Close review, round N`.
-The session fixes them, and the review reads the new diff as round 2. **Two rounds at most**,
+never a grade. Each round stays in the block, its report in a fence below it, all in the Closing
+report: nothing of the review is written above the Closing report heading, because the signed
+range is the approved spec. The session fixes the findings at MAJOR or above, and the review reads the new diff as round 2. **Two rounds at most**,
 and no third under any label. After round 2 the human decides with the findings in front of
 them. A decision to merge past them is written as `verdict: ACCEPTED-BY-HUMAN` with the ids it
 accepts, beside the reviewer's verdict and never over it. A close that touches no role path
@@ -2178,8 +2207,8 @@ also read content that arrived from somewhere else.
 ### The skills (`.claude/skills/`) and the shipped commands
 
 Skills are reusable procedures. One remains generated per instance, invocable as
-`/scaffold`. Web UIs add `/browser-qa`, and every instance carries `/verify` since plugin
-2.12.0. The scaffold skill is stack-specific by nature; in current Claude Code, custom slash
+`/scaffold`. Web UIs add `/browser-qa`, and every instance but the forge check alone carries
+`/verify` since plugin 2.12.0. The scaffold skill is stack-specific by nature; in current Claude Code, custom slash
 commands and skills are the same mechanism, and a skill wins on a name collision. Mark
 generated skills for manual invocation: they are commands, and nothing should apply them as
 context on its own. The checkpoint duties ship as **`/setlist:checkpoint`** since v1.5, and
@@ -2238,7 +2267,8 @@ Changelog is the delta list.
   when they should be a thing to read.
 - **The model binding, re-probed (new in plugin 2.11.0).** Where `.claude/settings.json`
   binds `opusplan`, validate runs the plugin's `scripts/model-probe.sh`: two short headless
-  sessions, for the plan phase and the execution phase, with the model each served read from
+  sessions, for the plan phase and the execution phase, with the binary, the setting sources
+  and the plugin tree of the session that runs it, with the model each served read from
   the result and never assumed. A phase served by a model outside its tier's family is a
   finding. It names the phase, the model and what can cause it: a managed allowlist with
   exact version matching, a denied model, or a provider that does not serve the family. The
@@ -2327,7 +2357,7 @@ Changelog is the delta list.
   see which diagram files the commit touches, and only a person can say whether the picture
   is now true.
 
-#### verify (every instance since plugin 2.12.0; the harness asks for it before a commit)
+#### verify (every instance but the forge check alone, since plugin 2.12.0; the harness asks for it before a commit)
 - Claude Code tells the model to run a skill named `verify` before a commit, except a
   commit of documentation or tests alone. This was measured on 2026-10-07 (the compatibility
   table, rows H13 and H4): with a neutral description the skill is called before the commit,
@@ -2465,7 +2495,14 @@ node, a subgraph id, a subgraph title), so a label meant as a path and spelled a
 and never passed over in silence. There
 is no advisory twin: no session hook reads the diagram field. Each of these names three things
 in its message, on this edition's standing rule for any refusal: the subject, the measured
-evidence, and the one edit that fixes it.
+evidence, and the one edit that fixes it. Since plugin 2.20.0 the scripts follow the same rule
+under their own families: `ST-` for the stamp, the refresh, the removal, the board, the Part
+reader, the spec hash and attestation and the version readers, `MP-` for the model probe and
+`FC-` for the forge check, each refusal ending in one Next line. A value that comes from outside,
+a path, a branch name, an argument or a forge answer, reaches the terminal bounded, with its
+control bytes, escape sequences and direction controls removed, so it cannot print a line of its
+own choosing. A script run from a plugin tree that lacks its hook library or its templates
+refuses `ST-PLUGIN-TREE-INCOMPLETE` and names the reinstall.
 
 #### The guarantee is a discipline control for cooperating use, and no security boundary
 
@@ -2487,7 +2524,9 @@ where the committer does not control the enforcement point. Setlist now stamps t
 Since v1.25 every decision `pre-push` and the trunk audit take about a push, which refs are
 the trunk, from which floor, under whose configuration and with which report, is one numbered
 row of the plugin's `scripts/trunk-table.md`; the hook names the rows each push took, and the
-suite checks that every combination falls in exactly one row.
+suite checks that every combination falls in exactly one row. Since plugin 2.20.0 a push to a
+branch the remote holds as a symbolic ref onto its trunk is audited as a push of the trunk
+(row D8), because it moves the trunk.
 
 #### "Where the hooks run" is a real condition
 
@@ -2501,8 +2540,10 @@ governing unrelated repositories. Since v1.19 `pre-push` reads a pushed commit's
 tip's own; since v1.24 the audit does so from every checkout, never the working tree's copy with
 its uncommitted edits, and its report names the configuration it read. Since v1.25 the push-time
 content scans read each pushed tip's own copy too, and the checkout's only for a tip that carries
-none. So a checkout that keeps its hooks is no longer an enforcement switch at push. A checkout that
-removes them still is: on a branch that never carried `.githooks/`, git has no hook to run.
+none; since plugin 2.20.0 such a tip is read under the copy of the trunk commit it leaves from, and
+under the checkout's only when that commit carries none. So a checkout that keeps its hooks is no
+longer an enforcement switch at push. A checkout that removes them still is: on a branch that never
+carried `.githooks/`, git has no hook to run.
 This was measured on the shipped bytes. From `main` the push of an unclosed merge is refused
 by the audit. After `git checkout` of an orphan branch with no `.githooks/`, the identical
 push of the identical commits succeeds, and the work reaches the remote trunk. The
@@ -2620,7 +2661,13 @@ the merge index, the attestation walk over the range, the content scan, and the 
 tier in the merged worktree. It commits the merge and runs the trunk audit over it, then the
 Mermaid parse (v1.15, below) and the forge questions, and prints ONE token on stdout. It reads
 the checkout's own stamped bytes and fetches nothing, so it verifies what `pre-push` verifies
-and nothing more. A check that died prints nothing, which the workflow refuses.
+and nothing more. A check that died prints nothing, which the workflow refuses. Added to a
+repository alone (`"profile": "forge"`, new in v1.28, Part 8b), it asks no spec question: no
+close verification, no attestation walk and no trunk audit, only the instance, the scan, the
+`push` gate tier, the Mermaid parse and the forge reports. It reads that key from the base,
+refuses a pull request that sets it over a base whose `.claude/sdd.json` does not, and honours it only where the
+tree that records it carries no stamp record of another mode, no `.githooks/pre-push` and no
+trunk audit.
 
 #### It governs the merge button only where the trunk requires it
 
@@ -2661,7 +2708,11 @@ The stamped `.github/CODEOWNERS` names the enforcement layer as a reviewed chang
 forge enforces only under its "Require review from Code Owners" setting. The check reads that
 setting (v1.18) and reports it under every custody. Under `forge` custody it refuses a trunk
 without it (`FC-NO-CODE-OWNER-REVIEW`). The file puts `/.githooks/`, `/.claude/`,
-`/specs/attest/` and `/.github/` under one `@OWNER` slot the team fills. The audit and the check
+`/specs/attest/` and `/.github/` under one `@OWNER` slot the team fills. It is the full set's: a
+solo stamp writes none (Part 8c), and the check reads whether the base of a pull request carries
+an ownership file (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`), so where none is in
+force its reports and its refusal under `forge` custody say so, with the same verdicts, and name
+both fixes: an ownership file naming a reviewer, and the setting. The audit and the check
 read the same file, in the core grammar the forges share: patterns, `@login`, `@org/team`,
 emails, last match wins, and sections, negations and character classes refused by name. They
 judge a close's `Owns:` declarations against it. A declared file another owner's pattern claims
@@ -2705,7 +2756,8 @@ unprotected trunk and a trunk with no review required.
 The check reads neither `SETLIST_SKIP_HOOKS` nor `SETLIST_SKIP_TRUNK_AUDIT`, and nothing it
 prints names either. A workflow that wants to skip the check edits the workflow, which the
 stamped CODEOWNERS makes a reviewed change from the day the instance is born, on a trunk that
-requires review from Code Owners.
+requires review from Code Owners; a solo instance carries no such file until it grows (Part 8c),
+and the forge check alone carries none, so there the edit is reviewed only as any pull request is.
 
 #### It runs the pull request's own copy of itself, and says so (v1.18)
 
@@ -2717,7 +2769,16 @@ REPORTS it by name under every custody
 (`FC-ENFORCEMENT-PATH-TOUCHED`), before any step can refuse, and never refuses on it. Running
 the base branch's copy instead was considered and declined. On a pull-request event the
 workflow definition is itself the pull request's, so a base-branch script run by it moves the
-question one file up and leaves it unanswered.
+question one file up and leaves it unanswered. One key is read from the base when the base
+requires approval with a whole block (plugin 2.20.0): the `attestation` block of
+`.claude/sdd.json`, when there its `required` is true, its `custody` is one Setlist knows and its
+`verify_with` is a path that is not empty. A pull request that removes or changes the block is then judged under the
+block of the base, as the trunk is read, so one that turns the approval requirement off is judged
+under the requirement it removes, and the change applies from the next pull request
+(`FC-ATTESTATION-FROM-BASE` says so). A block the base does not carry, carries switched off (null,
+empty, or `required` absent or false) or carries not whole (no custody or `verify_with`, a custody
+Setlist does not know, or a value that is not a string) applies from the pull request that adds it,
+switches it on or repairs it, as before.
 
 ### Known limitations of the mechanical layer
 
@@ -2838,9 +2899,17 @@ that layer ends. Everything below is a real hole, known and accepted, and none i
 - **The secret scan is a first cut.** It matches the key shapes the common providers publish, a
   connection string carrying a password, and a high-entropy value assigned to a secret-named key
   (since 2.17.0); it passes a reference to a secret whose parts read as names and refuses one with
-  a part that reads as a literal: a part where a letter meets a digit four times or more, or a part
-  of sixteen characters or more that it would refuse standing alone as the value. It will miss
-  things. It is a seatbelt, and no vault.
+  a part that reads as a literal (a part where a letter meets a digit four times or more, or a part
+  of sixteen characters or more that it would refuse standing alone as the value), or whose value
+  read whole, sixteen characters or more, reads as a literal: two lone lowercase letters (a
+  lowercase letter with a capital or a digit on each side), six places where a letter meets a digit,
+  one lone lowercase letter and three such places, or with no digit one lone lowercase letter and two
+  capitals side by side. The value is what follows the assignment, also when a type or a closing
+  bracket stands between the name and the operator, and so does a `?` or `!` before the colon. A
+  URL whose username carries an at sign is read to its password, Slack's app-level token
+  (`xapp-`) is known, and an unquoted value ends at a carriage return, so a dotted reference in a
+  file with CRLF line ends passes. It will miss things. It is a seatbelt, and no
+  vault.
   **What the scans read (merged in v1.18 from a bullet of its own):**
   `pre-commit` reads the index git is committing, in the project it governs. So
   `git -C some/nested/repo commit ...` runs THAT repository's hooks, and a commit made through
@@ -2890,17 +2959,23 @@ it and warns on a mismatch.
 #### What is hashed, and why each exclusion is essential
 
 The hash is sha256 over the spec from its first line through the line just before the
-`## Closing report` heading, with the `Spec-hash:` line itself removed. The Closing report is
+first line outside a fenced block that begins `## Closing report` (a heading that only begins
+with those words ends it too, unlike the close review's reader), with the `Spec-hash:` line
+itself removed (v1.28: a quoted heading inside a closed fence no longer ends the range, and a
+fence never closed hides nothing, which the hash script warns of as `ST-SPEC-FENCE-OPEN`). The Closing report is
 excluded because it is APPENDED during the build by design. Including it would make every
 legitimate build read as drift, and a warning that fires on correct work is a warning people
 learn to scroll past. The `Spec-hash:` line is excluded because it lives inside the hashed
 range, so hashing it would change the value being written; excluding it is what makes writing
 the hash idempotent. Every other header line is inside the range, the `Driver:` line (new in
 v1.22) and the `Owns:` lines included, so an edit to who holds the spec drifts the hash like any
-other edit. With attestation off, checkpoint refreshes the hash after its own `Owns:` appends,
-through a mode that writes only when nothing but appended `Owns:` lines moved since the spec's last
-commit and prints each appended file with the hash before and after, so the drift is reported and
-never silent (v1.22); any other edit it refuses.
+other edit. With attestation off, checkpoint declares a file in one call that writes the `Owns:`
+line and the new hash together, and prints each appended file with the hash before and after, so
+the drift is reported and never silent; any other edit it refuses. Hooks stamped before plugin
+2.20.0 cut at the first heading, fences included: until `/setlist:upgrade` refreshes them, a spec
+that quotes the heading in a fence above its real one reads SPEC DRIFT and, with attestation on, is
+refused `SLH-ATTEST-STALE` until it is re-approved, and the hash script warns at the flip
+(`ST-SPEC-CUT-SKEW`, its Next line naming `/setlist:upgrade`).
 
 #### It warns; it does not deny
 
@@ -3202,12 +3277,19 @@ whose answer decides one of the audit's verdicts is read for its exit status: th
 merge's parents, a close's trees, the record and page reads, the ancestry tests, the diagram
 switch. A call that fails refuses by name as `SLH-AUDIT-GIT-FAILED`. The message names the
 command and its status and says the audit audited nothing, and the exit status is 2, which
-`pre-push` reports as an audit that could not run. Until then a missing or corrupt object, an
+`pre-push` reports as an audit that could not run. An audit that dies by a signal or a crash, at
+exit 3 or more, is reported the same way, by name as `SLH-AUDIT-CRASHED`, at `pre-push` and at
+the forge check, never as a history violation (plugin 2.20.0). The same code names an audit that
+ends at exit 0 or 1 without the line that counts what it audited: it did not finish reading, so it
+has not passed. Until then a missing or corrupt object, an
 object file git cannot read, or a git process killed mid-read read as an empty answer, and an
 empty answer read as a clean trunk. The audit reads its predicates from the hook library it was
 delivered beside, found by its own path and never by a variable (plugin 2.16.0): with no library
 there, or one written for another audit, it refuses by name as `SLH-AUDIT-LIBRARY` at exit 2, an
-audit that could not run.
+audit that could not run. The tools the hooks pipe through read the same way (plugin 2.20.0): a
+fold of case or of slashes and the read of the remote's branches are done in the shell, and a
+text tool that dies while reading the inventory refuses by name as `SLH-NO-TOOLCHAIN`, so a tool killed mid-read
+never turns a role, an owner or an active spec into an empty answer.
 
 The commit layer reads the same way (plugin 2.13.0). Every git call a commit-time hook makes to
 read the index, a tree or a merged branch for a verdict is read for its exit status, and a call
@@ -3295,7 +3377,8 @@ exactly as before.
 
 A gate becomes a hook exactly when its predicate can be decided by a grep or an exit code, and
 judgment gates stay with the human. Four session hooks are stamped into every instance,
-enabled, and wired in `settings.json`. Two are PreToolUse hooks: the scope hook, new in v1.5 and
+enabled, and wired in `settings.json` (the forge check added alone, Part 8b, stamps none of
+them). Two are PreToolUse hooks: the scope hook, new in v1.5 and
 **advisory since v1.7** (see "The enforcement boundary" above), and the bypass deny, new in
 v1.16. One is a SessionStart re-grounding hook (new in v1.6), and one a Stop hook (new in
 v1.14). The two Bash advisory gates, the commit gate and the close gate, left in v1.16. Every
@@ -3315,8 +3398,9 @@ time. Part 8c's v1.16 delta says how an existing instance learns that.
   `core.hooksPath` unset are judged as before. It refuses ONCE per end of turn and allows the
   continuation the harness marks, so a change the session cannot stage is a nudge and never a
   lock. Its reason is delivered to the agent, as the bypass deny's and the scope hook's are (the
-  scope hook's through `additionalContext`). A session killed from outside fires no Stop, which
-  is the boundary it does not reach.
+  scope hook's through `additionalContext`). A session killed from outside fires no Stop, and
+  neither does a turn a person interrupts (row H30 of the compatibility table), which is the
+  boundary it does not reach.
 
 - **The scope hook** (Write and Edit): REPORTS a verdict on writes under the src and tests role
   paths, and permits them, while the current branch is the trunk, once `/scaffold` has flipped
@@ -3324,9 +3408,10 @@ time. Part 8c's v1.16 delta says how an existing instance learns that.
   at stamp or upgrade time, detected from the repo with main only as the final fallback, and
   never assumed. Each role path is a string or a list of strings: a directory entry covers its
   subtree, and a file entry covers exactly that file. Spread layouts list every code location.
-  A flat-root repo enumerates its real code files and never writes `"."`, which the hook
-  deliberately ignores, since covering the whole root would deny the docs-only trunk commits the
-  loop depends on. This mechanizes "never feature code directly on the trunk", and it gives the
+  A flat-root repo enumerates its real code files and never writes `"."`. The scope hook ignores
+  it, since covering the whole root would deny the docs-only trunk commits the loop depends on,
+  and since plugin 2.20.0 the git hooks and the trunk audit refuse a role that names no directory
+  (`""`, `.`, `./`, `/`) by name as `SLH-ROLES-SHAPE`, naming the file, the key and the role. This mechanizes "never feature code directly on the trunk", and it gives the
   role boundary an enforcement shaped by branches that holds where plan mode does not exist
   (Part 7c).
 - **The bypass deny** (Bash, new in v1.16): denies a command that would disarm the git hooks

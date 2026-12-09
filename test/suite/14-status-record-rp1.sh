@@ -776,14 +776,12 @@ else
       "$(tr '\n' ' ' < "$WORK/rp1-owns-del-landing.out")"
 fi
 
-# THE FENCED-QUOTE LAYOUT (2.4.0 leg F1, ruled option C 2026-09-01): a fenced
-# copy of the Closing-report template ABOVE the declaration ends the hashed
-# range early, the reader and spec-hash.sh agree on that cut byte for byte, and
-# the ruling keeps them agreed: the layout REFUSES, and the refusal must name
-# the actual cause and the one-edit fix instead of stating the opposite of the
-# file's contents. If a later change fence-strips the reader, this pin flips
-# and the Known-limitations bullet, spec-hash.sh and the attestation-custody
-# question all have to move in the same commit.
+# THE FENCED-QUOTE LAYOUT (2.4.0 leg F1). Until 2.20.0 a fenced copy of the Closing-report template
+# ABOVE the declaration ended the hashed range early and the layout refused; the cut now ends at the
+# first Closing report heading OUTSIDE a closed fence, in the hash and in this reader alike, so the
+# fenced quote is content and the declaration below it is inside the range: accepted at the audit
+# and at the close (a real squash landing, which is where the library reads the declaration). A
+# quote OUTSIDE a fence still ends the range, and the refusal names the cut and the one-edit fix.
 RP1OB="$WORK/rp1-owns-fenced"
 rp1_fixture "$RP1OB"
 printf '# Spec 0001\n\nStatus: CLOSED\n\nI will fill this in at the close:\n\n```markdown\n## Closing report\n\nArchitecture diagram: <updated in this commit | no impact>\n```\n\nOwns: src/feat.txt\n\n## Closing report\n\nArchitecture diagram: no impact\n\n```qa-pass-1\na: PASS\n```\n' > "$RP1OB/specs/0001-thing.md"
@@ -793,13 +791,46 @@ sed -e 's/| ACTIVE |/| CLOSED |/' "$RP1OB/specs/STATUS.md" > "$RP1OB/specs/STATU
 git -C "$RP1OB" add -A >/dev/null 2>&1
 git -C "$RP1OB" -c core.hooksPath=/dev/null commit -qm "close with a fenced template quote above the declaration" >/dev/null 2>&1
 RP1OB_OUT="$(bash "$SCRIPTS/trunk-audit.sh" "$RP1OB" 2>&1)" || true
-if printf '%s' "$RP1OB_OUT" | grep -q '\[SLH-OWNS-MALFORMED\]' \
-   && printf '%s' "$RP1OB_OUT" | grep -q 'fences included' \
-   && printf '%s' "$RP1OB_OUT" | grep -q 'one edit'; then
-  ok "owns l (2.4.0 leg F1, ruled option C): the fenced-quote layout refuses WITH the honest message naming the cause and the one-edit fix"
+if printf '%s' "$RP1OB_OUT" | grep -q ' 0 violations' && ! printf '%s' "$RP1OB_OUT" | grep -q 'SLH-OWNS-MALFORMED'; then
+  ok "owns l: a fenced template quote above the declaration is content, and the audit accepts the declaring close"
 else
-  bad "owns l (2.4.0 leg F1, ruled option C): the fenced-quote layout refuses WITH the honest message naming the cause and the one-edit fix" \
+  bad "owns l: a fenced template quote above the declaration is content, and the audit accepts the declaring close" \
       "audit said: $(printf '%s' "$RP1OB_OUT" | tail -3 | tr '\n' ' ')"
+fi
+RP1OL="$WORK/rp1-owns-fenced-landing"
+rp1_fixture "$RP1OL"
+git -C "$RP1OL" checkout -qb spec/0001-thing 2>/dev/null
+cp "$RP1OB/specs/0001-thing.md" "$RP1OL/specs/0001-thing.md"
+printf 'declared\n' > "$RP1OL/src/feat.txt"
+cp "$RP1OB/.claude/status.json" "$RP1OL/.claude/status.json"
+cp "$RP1OB/specs/STATUS.md" "$RP1OL/specs/STATUS.md"
+git -C "$RP1OL" add -A >/dev/null 2>&1
+git -C "$RP1OL" -c core.hooksPath=/dev/null commit -qm "build and close 0001, a fenced quote above the declaration" >/dev/null 2>&1
+git -C "$RP1OL" checkout -q main 2>/dev/null
+git -C "$RP1OL" -c merge.ff=true merge --squash spec/0001-thing >/dev/null 2>&1
+if git -C "$RP1OL" commit -qm "squash close of 0001" >"$WORK/rp1-owns-fenced-landing.out" 2>&1; then
+  ok "owns l close: the squash landing accepts the declaring close with a fenced template quote above the declaration"
+else
+  bad "owns l close: the squash landing accepts the declaring close with a fenced template quote above the declaration" \
+      "$(tr '\n' ' ' < "$WORK/rp1-owns-fenced-landing.out" | cut -c1-400)"
+fi
+RP1OU="$WORK/rp1-owns-unfenced"
+rp1_fixture "$RP1OU"
+printf '# Spec 0001\n\nStatus: CLOSED\n\nI will fill this in at the close:\n\n## Closing report\n\nArchitecture diagram: <updated in this commit | no impact>\n\nOwns: src/feat.txt\n\n## Closing report\n\nArchitecture diagram: no impact\n\n```qa-pass-1\na: PASS\n```\n' > "$RP1OU/specs/0001-thing.md"
+printf 'declared\n' > "$RP1OU/src/feat.txt"
+cp "$RP1OB/.claude/status.json" "$RP1OU/.claude/status.json"
+cp "$RP1OB/specs/STATUS.md" "$RP1OU/specs/STATUS.md"
+git -C "$RP1OU" add -A >/dev/null 2>&1
+git -C "$RP1OU" -c core.hooksPath=/dev/null commit -qm "close with an unfenced template quote above the declaration" >/dev/null 2>&1
+RP1OU_OUT="$(bash "$SCRIPTS/trunk-audit.sh" "$RP1OU" 2>&1)" || true
+if printf '%s' "$RP1OU_OUT" | grep -q '\[SLH-OWNS-MALFORMED\]' \
+   && printf '%s' "$RP1OU_OUT" | grep -q 'outside a fenced block' \
+   && printf '%s' "$RP1OU_OUT" | grep -q 'fence the quote' \
+   && ! printf '%s' "$RP1OU_OUT" | grep -q 'fences included'; then
+  ok "owns l2: a quote OUTSIDE a fence above the declaration still refuses, naming the cut outside fences and the one-edit fix"
+else
+  bad "owns l2: a quote OUTSIDE a fence above the declaration still refuses, naming the cut outside fences and the one-edit fix" \
+      "audit said: $(printf '%s' "$RP1OU_OUT" | grep -A2 'SLH-OWNS-MALFORMED' | tr '\n' ' ' | cut -c1-500)"
 fi
 
 # stamp.sh delivers the record in BOTH modes; refresh-instance.sh (the upgrade

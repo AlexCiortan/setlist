@@ -52,6 +52,11 @@ the trunk and the remote, names every collision it can see, and refuses
 nothing; its lines are information, never findings, and it exits 2 only when it
 could not read, which is reported as the one line it prints.
 
+On a forge add (`.claude/sdd.json` records `"profile": "forge"`, the forge
+check alone, Part 8b), the checks below are not this instance's: report the
+five files the add wrote (each present or absent) and the plugin version the
+config records, say the forge check alone carries nothing else, and stop.
+
 Checks:
 
 1. `.claude/settings.json` parses as JSON and still carries the permission
@@ -85,8 +90,10 @@ Checks:
    other shape is refused `SLH-GATES-SHAPE` by the hooks). An absent block is
    not a finding: it reads as the single `gate_command` at `close` and `push`,
    and `/setlist:upgrade`'s refresh writes it. A role path
-   of `"."` is a finding: the scope hook ignores it by design;
-   recommend enumerating the real code paths as a list.
+   of `"."` is a finding: the scope hook ignores it by design, and since
+   plugin 2.20.0 the git hooks and the trunk audit refuse it as
+   `SLH-ROLES-SHAPE`, with every role that names no directory (`""`, `./`,
+   `/`); recommend enumerating the real code paths as a list.
    A role path that does not exist, or that holds no tracked file (`git ls-files
    -- <path>` prints nothing), is a finding too: it governs no code while the
    instance reads armed (a retrofit stamped with the default `src` and `tests` on
@@ -113,7 +120,8 @@ Checks:
    diagram it was never meant to carry.
 7. .gitignore does not exclude `.claude/`.
 8. No [PHASE 2 SLOT: ...] markers remain anywhere in the instance (a leftover
-   slot means tailored generation skipped a file).
+   slot means tailored generation skipped a file). A solo instance
+   (`"profile": "solo"`) has no `.github/CODEOWNERS`, so no owner slot to fill.
 9. DECISIONS.md has its index table, and no INFERRED row lingers past the flip
    ceremony (retrofits only).
 10. The `verify` skill is stamped: `.claude/skills/verify/SKILL.md`
@@ -211,7 +219,8 @@ Checks:
     `${CLAUDE_PLUGIN_ROOT}/skills/validate/references/checks.md`, check 20.
 21. **The two wiring files the refresh never replaces** (2.6.0): the forge
     check's workflow and `.github/CODEOWNERS`, compared with the plugin's
-    templates and reported. Run it from `${CLAUDE_PLUGIN_ROOT}/skills/validate/references/checks.md`, check 21.
+    templates and reported; under `"profile": "solo"` an absent ownership file
+    is information. Run it from `${CLAUDE_PLUGIN_ROOT}/skills/validate/references/checks.md`, check 21.
 22. **The diagram reports** (projects with `docs/diagrams/`): reports only,
     never blocking findings; where the directory does not exist, report
     nothing. Run it from `${CLAUDE_PLUGIN_ROOT}/skills/validate/references/checks.md`, check 22.

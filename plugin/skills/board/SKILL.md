@@ -45,3 +45,8 @@ and a trigger) and it is done only on their word.
 Exit 2 means the script could not read and says why (no repository, no
 `.claude/sdd.json`, no usable `jq`, a git read that failed); report that line
 as it stands.
+
+## Gotchas (field-observed)
+
+None recorded yet for this surface. Entries come from dogfood runs and
+instance journals; nothing lands here without a real observed occurrence.

@@ -276,7 +276,7 @@ printf 'project_name=P\nstack=Python\nworking_mode=solo\nui=no\nopusplan_verifie
 rr_repo "$RR/a"
 RR_OUT="$(bash "$ROOT/scripts/stamp.sh" "$RR_ANS" "$RR/a" 2>&1)"; RR_RC=$?
 if [[ "$RR_RC" -eq 1 && "$RR_OUT" == *'src_role is "src", which does not exist in this repository'* \
-      && "$RR_OUT" == *"inventory scan"* && "$RR_OUT" == *"takes a list"* \
+      && "$RR_OUT" == *"git ls-files lists them"* && "$RR_OUT" == *"takes a list"* \
       && ! -e "$RR/a/src" && ! -e "$RR/a/tests" && ! -e "$RR/a/.claude" ]]; then
   ok "retrofit roles a: a retrofit whose answers kept the default src on a project with its code in app/ is refused by name, nothing written"
 else
@@ -637,3 +637,18 @@ if bash "$ROOT/scripts/stamp.sh" "$RRF.ans" "$RRF" > "$RRF.stamp.log" 2>&1; then
 else bad "reader refresh a: fixture" "the stamp did not run: $(tail -n 2 "$RRF.stamp.log" | tr '\n' ' ' | cut -c1-200)"; fi
 fi; shard_region_end
 # <<< SHARD-END reader-refresh-0224
+
+# OBSERVE READS FIRST UNDER ITS FLAG. Invoked with --observe, the retrofit runs the read (steps 1 to
+# 3) with no question before it; the question is asked only when the flag was not given.
+# >>> SHARD-BEGIN observe-first-0254 cost=1
+if shard_region observe-first-0254; then
+OF_S0="$(awk '/^## 0\. /{ f = 1; next } /^## 1\. /{ f = 0 } f' "$ROOT/skills/retrofit/SKILL.md" | tr '\n' ' ' | tr -s ' ')"
+if [[ "$OF_S0" == *'Invoked with `--observe`, run the read first and ask nothing before it: steps 1 to 3, with no question.'* \
+      && "$OF_S0" == *'Only when the flag was not given, your FIRST question:'* \
+      && "$OF_S0" != *'invoked with `--observe`, or when the user answers yes to this, your FIRST question'* ]]; then
+  ok "0254 observe a: under --observe the retrofit reads first and asks nothing before the read; the question is asked only without the flag"
+else
+  bad "0254 observe a: under --observe the retrofit reads first and asks nothing before the read; the question is asked only without the flag" "section 0: $(cut -c1-300 <<< "$OF_S0")"
+fi
+fi; shard_region_end
+# <<< SHARD-END observe-first-0254

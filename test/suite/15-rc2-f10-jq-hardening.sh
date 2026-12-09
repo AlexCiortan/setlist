@@ -691,8 +691,10 @@ for jc_src in startup resume compact; do
   jc_hook "$JC_HEALTHY" "$HOOKS/regrounding-hook.sh" "$JCC" "{\"source\":\"$jc_src\"}"
   expect_context "0159 h b: the $jc_src re-grounding string names Setlist" "Setlist re-grounding ("
 done
+# SLH_SDD is the library's existing seam for the configuration read (set empty at its load); the forge
+# check sets and clears it since spec 0250, so the name is kept with the others, never a new one.
 JC_SDD="$(grep -n 'SDD' "$HOOKS"/*.sh "$ROOT"/scripts/*.sh 2>/dev/null \
-  | grep -vE 'SH-SDD-SHAPE|\$SDD|SDD_JSON|SDD-LIFECYCLE|sdd\.json' || true)"
+  | grep -vE 'SH-SDD-SHAPE|\$SDD|SLH_SDD|SDD_JSON|SDD-LIFECYCLE|sdd\.json' || true)"
 if [[ -z "$JC_SDD" ]]; then
   ok "0159 h c: no string or comment in the stamped hooks or scripts/ says SDD outside the kept names"
 else

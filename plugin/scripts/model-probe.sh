@@ -3,7 +3,30 @@
 # on this machine, now? The harness can substitute a blocked planning model in
 # silence, so the binding is re-read rather than trusted.
 #
-# Usage: model-probe.sh [--claude <bin>]     (default: `claude` on PATH)
+# Usage: model-probe.sh [--claude <bin>] [--plugin-dir <dir>]... [--setting-sources <list>]
+#        model-probe.sh --which [--claude <bin>]
+#
+# THE BINARY, in order: --claude when given; else the executable of the Claude
+# Code session that runs this probe (CLAUDE_PID, which the session sets in the
+# commands it starts, taken only when that process is an ancestor of this one,
+# and only when its --version reads as Claude Code); else CLAUDE_CODE_EXECPATH
+# under the same version check; else `claude` on PATH. Each route is passed over,
+# with no error of its own, when its tool is absent, slow or unreadable. The first line printed
+# names the binary, the route that chose it and its version.
+#
+# --which prints that first line and exits 0: the binary found by the same route and the line
+# printed by the same statements, asking the binary for --version alone, so no session starts,
+# no scratch directory is made and no network is called. Where no binary is found it answers as
+# the probe answers there, with the same code and Next line and the same exit status.
+#
+# THE PLUGIN TREE AND THE SETTING SOURCES: --plugin-dir and --setting-sources
+# are handed to both sessions, so a session started from a plugin directory or
+# a limited set of setting sources probes with the same ones. A --plugin-dir
+# copy replaces an installed plugin of the same name for the session, unless
+# managed settings lock that plugin (the plugin loading reference of the vendor).
+# With no --setting-sources, a list the calling session was started with is
+# read from its command line and handed on only when it is user, project and
+# local alone, comma-joined; otherwise none is passed.
 #
 # Why this exists. `/setlist:new` and `/setlist:retrofit` verify `opusplan` by a
 # live probe at bootstrap. They record the served ids (below), and validate
@@ -19,10 +42,11 @@
 # What it runs: two short headless sessions, `claude -p --model opusplan` with
 # and without `--permission-mode plan` (plan mode is what makes `opusplan` serve
 # its planning model), each asked for one word, from a fresh scratch directory
-# so no instance hook or project setting enters the probe. Managed and user
-# settings still apply, and those are where an allowlist lives (both keys are
-# read from managed settings only). The sessions spend a little of the user
-# quota; the first line of output says so before either runs.
+# so no instance hook or project setting enters the probe. Managed settings
+# still apply, and those are where an allowlist lives (both keys are read from
+# managed settings only); user settings apply unless the setting sources leave
+# them out. The sessions spend a little of the user quota; the second line of
+# output says so before either runs.
 #
 # THE SERVED MODEL is the one `modelUsage` entry whose output tokens equal the
 # `usage.output_tokens` of the result, never the first key: the harness lists an
@@ -51,27 +75,135 @@
 
 set -u
 
-CLAUDE_BIN="claude"
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
+die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "model-probe.sh" "%t Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "model-probe.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
+  exit 2
+}
+
+CLAUDE_BIN=""
+MP_ROUTE=""
+MP_WHICH=0
+MP_SOURCES=""
+MP_FWD=()
+mp_sources_ok() { # mp_sources_ok <list>: 0 when it is user, project and local alone, comma-joined
+  [[ "$1" =~ ^(user|project|local)(,(user|project|local)){0,2}$ ]]
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --claude) CLAUDE_BIN="${2:-}"; shift 2 ;;
-    *) printf 'model-probe.sh: unknown argument: %s\n' "$1" >&2; exit 2 ;;
+    --which) MP_WHICH=1; shift ;;
+    --claude)
+      [[ $# -ge 2 ]] || die "[MP-USAGE] --claude needs the path of the claude binary after it." "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
+      CLAUDE_BIN="$2"; MP_ROUTE="--claude"; shift 2 ;;
+    --plugin-dir)
+      [[ $# -ge 2 ]] || die "[MP-USAGE] --plugin-dir needs a plugin directory after it." "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
+      [[ -d "$2" ]] || die "[MP-USAGE] --plugin-dir names no directory: $2" "pass the directory of the plugin tree, for a skill \${CLAUDE_PLUGIN_ROOT}, then run the probe again."
+      MP_FWD+=(--plugin-dir "$2"); shift 2 ;;
+    --setting-sources)
+      [[ $# -ge 2 ]] && mp_sources_ok "$2" || die "[MP-USAGE] --setting-sources needs user, project or local, comma-joined, after it." "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
+      MP_SOURCES="$2"; shift 2 ;;
+    *) die "[MP-USAGE] unknown argument: $1" "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes." ;;
   esac
 done
 
-if ! command -v jq >/dev/null 2>&1; then
+# A ROUTE NEVER WAITS: a reading that does not answer within its limit reads as nothing.
+mp_limited() { # mp_limited <seconds> <command...>: its output, or nothing when it does not finish in time
+  local s="$1" c t; shift
+  "$@" 2>/dev/null & c=$!
+  ( sleep "$s"; kill "$c" 2>/dev/null ) >/dev/null 2>&1 & t=$!
+  wait "$c" 2>/dev/null
+  kill "$t" 2>/dev/null; wait "$t" 2>/dev/null
+  return 0
+}
+mp_ppid() { # mp_ppid <pid>: its parent, or nothing
+  mp_limited 3 ps -o ppid= -p "$1" | tr -d ' \n'
+}
+mp_ancestor() { # mp_ancestor <pid>: 0 when it is this process or one of its first sixteen ancestors
+  local want="$1" p="$$" i=0
+  [[ "$want" =~ ^[1-9][0-9]*$ ]] || return 1
+  while [[ "$i" -lt 16 ]]; do
+    [[ "$p" == "$want" ]] && return 0
+    p="$(mp_ppid "$p")"
+    [[ "$p" =~ ^[1-9][0-9]*$ && "$p" != 1 ]] || return 1
+    i=$((i + 1))
+  done
+  return 1
+}
+mp_exe() { # mp_exe <pid>: the file its process runs, or nothing
+  if [[ -e "/proc/$1/exe" ]]; then mp_limited 3 readlink "/proc/$1/exe"
+  elif command -v lsof >/dev/null 2>&1; then mp_limited 5 lsof -b -w -a -p "$1" -d txt -Fn | sed -n 's/^n//p' | head -n 1
+  fi
+}
+mp_is_claude() { # mp_is_claude <file>: 0 when it is an executable whose --version reads as Claude Code
+  [[ -n "$1" && -f "$1" && -x "$1" ]] || return 1
+  [[ "$(mp_limited 10 "$1" --version | head -n 1)" == *"(Claude Code)" ]]
+}
+MP_NOTE=""
+if [[ -z "$CLAUDE_BIN" && -n "${CLAUDE_PID:-}" ]]; then
+  if ! mp_ancestor "$CLAUDE_PID"; then
+    MP_NOTE="the process CLAUDE_PID names is not one this probe runs under, so it was passed over"
+  else
+    __exe="$(mp_exe "$CLAUDE_PID")"
+    if mp_is_claude "$__exe"; then
+      CLAUDE_BIN="$__exe"; MP_ROUTE="the calling session"
+      if [[ -z "$MP_SOURCES" ]]; then
+        __args="$(mp_limited 3 ps -o args= -p "$CLAUDE_PID")"
+        # The list is held before mp_sources_ok runs: its own match overwrites BASH_REMATCH, and a
+        # read after it forwards the last part of the list, or nothing, in place of the list.
+        if [[ "$__args" =~ (^|[[:space:]])--setting-sources[=[:space:]]([^[:space:]]+) ]]; then
+          __list="${BASH_REMATCH[2]}"
+          mp_sources_ok "$__list" && MP_SOURCES="$__list"
+        fi
+      fi
+    else
+      MP_NOTE="the executable of the calling session could not be read as Claude Code, so it was passed over"
+    fi
+    unset __exe __args __list
+  fi
+fi
+if [[ -z "$CLAUDE_BIN" && -n "${CLAUDE_CODE_EXECPATH:-}" ]] && mp_is_claude "$CLAUDE_CODE_EXECPATH"; then
+  CLAUDE_BIN="$CLAUDE_CODE_EXECPATH"; MP_ROUTE="CLAUDE_CODE_EXECPATH"
+fi
+if [[ -z "$CLAUDE_BIN" ]]; then CLAUDE_BIN="claude"; MP_ROUTE="PATH"; fi
+[[ -z "$MP_SOURCES" ]] || MP_FWD+=(--setting-sources "$MP_SOURCES")
+
+if [[ "$MP_WHICH" -eq 0 ]] && ! command -v jq >/dev/null 2>&1; then
   printf '[MP-PROBE-UNAVAILABLE] jq is not on PATH, so no result can be read.\nNext: install jq (brew install jq or apt-get install jq), then re-run this probe.\n'
   exit 2
 fi
+# NO BINARY FOUND: one answer, for the probe and for --which alike, through the printer.
+# Without the library the same refusal prints as fixed text, without the name.
 if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
-  printf '[MP-PROBE-UNAVAILABLE] the claude binary %s is not on PATH, so neither phase could be probed.\nNext: put claude on PATH, or pass its path with --claude, then re-run this probe.\n' "${CLAUDE_BIN//$'\n'/ }"
+  if [ "$(type -t slh_say)" = function ]; then
+    slh_say 1 "model-probe.sh" "[MP-PROBE-UNAVAILABLE] the claude binary %p is not on PATH, so neither phase could be probed. Next: put claude on PATH, or pass its path with --claude, then re-run this probe." "$CLAUDE_BIN"
+  else
+    printf '%s\n' "model-probe.sh: [MP-PROBE-UNAVAILABLE] the claude binary is not on PATH, so neither phase could be probed." "Next: put claude on PATH, or pass its path with --claude, then re-run this probe."
+  fi
   exit 2
 fi
 
-WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-model-probe.XXXXXX")" || {
-  printf '[MP-PROBE-UNAVAILABLE] could not create a scratch directory to probe from.\nNext: point TMPDIR at a writable directory, then re-run this probe.\n'; exit 2; }
-trap 'rm -rf "$WORKDIR"' EXIT
+if [[ "$MP_WHICH" -eq 0 ]]; then
+  WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-model-probe.XXXXXX")" || {
+    printf '[MP-PROBE-UNAVAILABLE] could not create a scratch directory to probe from.\nNext: point TMPDIR at a writable directory, then re-run this probe.\n'; exit 2; }
+  trap 'rm -rf "$WORKDIR"' EXIT
+fi
 
+MP_VER="$(mp_limited 10 "$CLAUDE_BIN" --version | head -n 1)"
+if [ "$(type -t slh_line)" = function ]; then
+  slh_line "the binary %n (from %t), version %t%t." "$CLAUDE_BIN" "$MP_ROUTE" "${MP_VER:-unread}" "${MP_NOTE:+; $MP_NOTE}"
+  printf 'model-probe: %s\n' "$SLH_LINE"
+else
+  printf 'model-probe: the binary is not named here (the hook library of the plugin tree did not load).\n'
+fi
+# --which ends here: the first line is its whole answer, and no session has started.
+[[ "$MP_WHICH" -eq 0 ]] || exit 0
 printf 'model-probe: running two short headless sessions (the plan and execution phases of opusplan); they spend a little of your quota.\n'
 
 served_model() { # <result file> -> model id, or nothing when no unique entry matches
@@ -104,7 +236,7 @@ probe_phase() { # <label> <expected family> <code> [claude args...]
   local label="$1" want="$2" code="$3" out rc id fam cost
   shift 3
   out="$WORKDIR/$label.json"
-  ( cd "$WORKDIR" && "$CLAUDE_BIN" -p "$@" --model opusplan --output-format json \
+  ( cd "$WORKDIR" && "$CLAUDE_BIN" -p "$@" ${MP_FWD[@]+"${MP_FWD[@]}"} --model opusplan --output-format json \
       'Reply with the single word ok.' ) > "$out" 2> "$WORKDIR/$label.err"
   rc=$?
   if [[ "$rc" -ne 0 ]]; then

@@ -12,8 +12,13 @@ the Part is the procedure, and it does not fit beside this file.
 
 ## 1. Guards and grounding
 
-- Output contract for your FIRST message: it opens with the model expectation,
-  before any question or observation. Session zero is architecture work: it
+- Output contract for your FIRST message: it opens with the proof line, one
+  line naming the plugin's version and the directory it loaded from:
+  `Setlist <version>, loaded from <directory>.` The version is what
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-version.sh"` prints and the
+  directory is `${CLAUDE_PLUGIN_ROOT}`; nothing else finds either.
+- Right after the proof line comes the model expectation, before any question
+  or observation. Session zero is architecture work: it
   runs on `opus`, the planning tier's model, and a complex project on the escalation tier
   of the model ladder (`/model fable` under the current bindings; without Fable
   access the tier is `/model opus`). It is not the day-to-day
@@ -38,128 +43,139 @@ the Part is the procedure, and it does not fit beside this file.
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" 8`
   and follow that text (the Bootstrap Protocol) for everything below.
 
-## 2. Gather conversationally (before the interview)
+## 2. Read the idea (nothing is asked before the round)
 
-Ask for, in plain conversation:
+Read the idea the user gave: what it is, the core user job, the pitch, who
+builds it, what is mandated. Ask nothing yet: the product, the constraints and
+the working mode are numbered items 1, 3 and 4 of the round, each with your
+reading as its recommendation. Only when the user gave no idea at all, ask for
+the project paragraph in one line, and start the round from the answer.
 
-- The project paragraph: what it is, the core user job, the one-sentence pitch.
-- Constraints: budget, solo vs team, time, legal/privacy, anything mandated.
-  A team answer opens the team round in section 3.
-- The working mode: the user writes code too, or reviews only.
+## 3. The round, as Part 8 Step 1 writes it
 
-## 3. The Part 8 interview and decisions, exactly as written
+- Derive first (Part 8 Step 1). If you cannot name the deployables, the users
+  and the core data from what the user told you, derive the decisions the idea
+  leaves open before proposing anything. In ordinary mode they are the round's
+  numbered items and default lines. In deep and estate ask them in order of
+  consequence, three at a time, and the stopping rule does not apply until the
+  derivation is done. Each decision you derive carries its register id from
+  the turn it is first named.
+- The sizing picks the mode (Part 8 Step 1, the depth modes): ordinary for one
+  deployable, deep for several, estate for a system that already runs as
+  several repositories. It is numbered item 2, with your reading of the idea
+  as its recommendation; say which mode, and what it will ask. Never force
+  deep on one deployable.
+- **Ordinary mode is one round**: the first reply carries at most 15 numbered
+  items and the defaults table, nothing is asked before it, and no second
+  round follows it. The first reply, in this order, one message:
+  1. The proof line, the model line and the contract (section 1).
+  2. Where it stands, one line:
+     `Round 1 of 1 (ordinary): 0 decided, <n> to answer, <m> defaults shown; next, the stamp.`
+  3. The numbered items, at most 15 numbered items, each one line or a short
+     block with its register id and its recommendation inline. An item that
+     does not apply is left out, never padded. Write them as a plain numbered
+     list, never inside a fence:
+     1. The product, as read from the idea: the paragraph, the core user job, the pitch, the name.
+     2. Sizing: one deployable, who else builds here (solo or a team), what already exists; so ordinary mode. A team answer opens the team round as a second exchange. Solo stamps the solo set (`profile=solo` below) unless the driver says full.
+     3. Constraints: budget, time, privacy and legal, anything mandated; and the licence: which one, and its holder, the holder asked with no value filled in.
+     4. Working mode: you write code too, or you review only.
+     5. The stack, and what it rejects.
+     6. The core data model, the first of the at most four decisions that most change it, with its recommendation (items 6 to 9, one decision each; fewer when fewer decide it).
+     7. The core data model, the second decision.
+     8. The core data model, the third decision.
+     9. The core data model, the fourth decision.
+     10. Scope for the first version, and the out-of-scope list.
+     11. The riskiest assumption: spike 0000, or none.
+     12. The first specs, 0001 to 0003, in order.
+     13. The driver handle Setlist writes into each spec's `Driver:` line and the status record, both tracked and pushed, asked with no value filled in.
+     14. The model probe: run it now (two short headless sessions of your quota), or skip it and leave the model line out of `settings.json`.
+     15. UI projects only: the design surface on Claude Code's `/design`, and what yes commits the instance to. Otherwise left out.
+  4. The defaults table, opened by its line, one register line per default in
+     the register's five fields, the fifth carrying where it is recorded and
+     how to change it later. Every default phase 2 or `/scaffold` writes is
+     shown before anything is written, so every one is in this table; the ids
+     continue the series after the items. Write each `<...>` with its value:
 
-- Derive first when the idea is high-level (Part 8 Step 1). If you cannot
-  name the deployables, the users and the core data from what the user told
-  you, derive the decisions the idea leaves open before proposing anything.
-  Ask them in order of consequence, three at a time. The stopping rule does
-  not apply until the derivation is done. Each decision you derive is a
-  question or a register line, carrying its register id from the turn it is
-  first named.
-- Run Part 8 Step 1's rule: every decision the idea leaves open is a
-  question or a stated default. Ask the questions in structured rounds with
-  recommendations inline. The sizing picks the mode (Part 8 Step 1, the depth
-  modes): ordinary for one deployable, deep for several, estate for a system
-  that already runs as several repositories; say which, and what it will ask.
-  In the ordinary mode the stopping rule bounds the rounds (one is right, two
-  is fine, three is procrastination). In deep and estate it is per round: a
-  round ends when its decisions are written or the user says enough, never
-  when you run out of defaults. One round per topic is right, two on a hard
-  one are fine, and a third on the same topic is procrastination. Never force
-  deep on one deployable. Write every default as a register
-  line, `A-07 | decision | default taken | why | the question that would
-  change it`, and show the lines as you go, all five fields in the chat
-  exactly as they will stand on disk. Use one id series: `A-nn` for every
-  register line, and the same id when a line is carried into Open
-  questions; keep question and round labels out of the written register. The user answers each inline:
-  keep, change, or ask me later. A line left for later reads "ask me later"
-  as its default and "not set" as its why, in the chat as on disk. Never
-  assume a default without its line.
-  The first round OPENS with
-  what has changed since this framework edition was written (tooling,
-  models, workflow), Part 8's first item, never its last. Read what a reading
-  can show (`claude --version` against Part 2's compatibility table; the
-  models come from the one probe below, announced as it is), write each
-  difference as a register line, and ask the user only the rest. The
-  sizing comes second (Part 8 Step 1): one deployable, several with their own
-  pipelines, or an existing estate; who else builds here; what already
-  exists. Write the answers as the sizing line in `steering/product.md`. Include
-  the environment facts Step 1 demands: the opusplan check below, the QA
-  tooling for this project type, the design surface question for UI projects,
-  and the riskiest assumption worth a spike. The design surface question
-  names Claude Code's `/design` and what yes commits the instance
-  to. Each design intake is an interactive `/design` session. Each locked
-  redline and its artboard exports are committed under `docs/design/` before
-  the spec that builds to it goes ACTIVE. Design QA reads the committed
-  redline. `/design` needs a claude.ai sign-in with the Design template on;
-  without it, yes still holds and mocks made another way are committed.
+```
+Defaults (each stands unless you name it):
+A-nn | The build | <the binary, its route and its version, from the probe's first line> against its compatibility row | read from this session, not chosen | recorded in steering/tech.md Assumptions; change later by nothing: /setlist:validate re-reads it
+A-nn | jq | present, <its version> (a miss is said, with the install command) | the stamp refuses without it | recorded in nothing; change later by installing it
+A-nn | Repository split | one repository | one deployable | recorded in steering/product.md; change later by a planning session and an ADR
+A-nn | Pipeline and release | the local gate plus the stamped forge check, a report until the trunk requires it | the check binds where the trunk requires it | recorded in steering/product.md and RUNBOOK.md; change later by the forge's branch settings and a planning session
+A-nn | QA tooling | <by project type> | it decides what acceptance criteria assert | recorded in steering/tech.md and each spec's QA binding: line; change later by that header line
+A-nn | UI | <the idea's answer, yes or no> | read from the idea | recorded in the answers as ui=, browser-qa stamped for yes; change later by hand: copy the plugin's templates/claude/skills/browser-qa/SKILL.md into .claude/skills/browser-qa/ (no script adds it later)
+A-nn | Design surface (non-UI) | not used | no interface to design | recorded in the answers as design_surface=; change later by hand: create docs/design/ with the plugin's templates/docs-design/INDEX.md (no script writes it later)
+A-nn | Role paths | src, tests | the stack's convention | recorded in .claude/sdd.json roles; change later by an edit of .claude/sdd.json (a protected path) through a spec or chore
+A-nn | Trunk | main, the branch /scaffold creates | git's default branch | recorded in .claude/sdd.json trunk; change later by an edit of .claude/sdd.json
+A-nn | Generated diagram view | none | the framework ships no extractor | recorded in .claude/sdd.json diagram_command, empty; change later by writing the command into the key
+A-nn | docs/diagrams/ seeded | yes, which arms the close's diagram checks | the diagrams start in step with the code | recorded in the directory; change later by deleting it, and every reader behaves as before
+A-nn | Em-dash scan | off | a project's own style | recorded in .claude/sdd.json scans.emdash and golden rule 1 of CLAUDE.md; change later by setting scans.emdash to true AND editing golden rule 1 by hand (no refresh rewrites it)
+A-nn | Approval attestation | off | signing needs a custody the team declares | recorded in .claude/sdd.json attestation; change later by a config edit and a custody declaration
+A-nn | CODEOWNERS owner | none when solo (the file is left out); a team: ask me later | a reviewer needs a second person | recorded in .claude/sdd.json profile, or the owner slot of .github/CODEOWNERS; change later by /setlist:upgrade grow, or by writing the owner (/setlist:validate reports the slot)
+A-nn | Gate command | <from the stack, named> | the suite the stack runs | recorded in .claude/sdd.json gate_command, gates.close and gates.push; change later by an edit (/scaffold verifies the first)
+A-nn | Commit gate | <from the stack: its standard linter and type check, or empty> | fast enough for every commit | recorded in .claude/sdd.json gates.commit; change later by an edit
+A-nn | Publishing, packaging | not now | nothing to ship yet | recorded in spec 0001's Open questions; change later by a spec
+A-nn | The data model's remaining rules | <each with its default and its question> | items 6 to 9 carry the decisions that change it most | recorded in steering/structure.md and ADRs; change later by REVISED on the spec that rests on it, or a superseding ADR
+```
+
+  5. One closing line: `Answer the numbered items; a default stands unless you name it.`
+- The reply after the answers shows the register as it will stand on disk and
+  asks one thing: whether to stamp now. A consequence an answer opens (a
+  changed stack moving a data-model item) is a default line of that reply,
+  never a second round. The user may name any default line: keep, change, or
+  ask me later. A line left for later reads "ask me later" as its default and
+  "not set" as its why, in the chat as on disk. Never assume a default without
+  its line.
+- No default is taken before it is shown. A default that phase 2 or
+  `/scaffold` finds it needs and the table did not show stops phase 2: show it
+  with its id and its question, and get the answer, before you write it.
+- Use one id series: `A-nn` for every register line, and the same id when a
+  line is carried into Open questions; keep question and round labels out of
+  the written register.
+- What has changed since this framework edition was written (tooling, models,
+  workflow), Part 8's first item, is read, not asked. Read the build with
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/model-probe.sh" --which`: it prints the
+  probe's first line (the binary of this session, the route that chose it and
+  its version) and starts no session. Compare the version with Part 2's
+  compatibility table; the models come from the probe below when item 14 says
+  run it. Write each difference as a default line, and ask only what a reading
+  cannot show, as a numbered item. The sizing line goes into
+  `steering/product.md`. For a UI project, read
+  `${CLAUDE_PLUGIN_ROOT}/skills/new/references/ui-design-surface.md` before item 15.
 - Say where the session stands at the end of every round of questions, in
   one line above the next round: the round, the rounds its mode has left at
   most, and what it has so far by count. Decided counts the register lines
   answered and the decisions written; open counts the questions and "ask me
-  later" lines still standing. Ordinary mode counts against the stopping rule:
-  `Round 1 of at most 3 (ordinary): 12 decided, 3 open; next, the foundational
-  decisions.` Deep and estate count the first round, the team round where there
-  is one, the six deep rounds and the foundational decisions: `Round 4 of 9
+  later" lines still standing. Ordinary mode has one round:
+  `Round 1 of 1 (ordinary): 0 decided, 12 to answer, 18 defaults shown; next,
+  the stamp.` Deep and estate count the first round, the team round where
+  there is one, the six deep rounds and the foundational decisions: `Round 4 of 9
   (deep): 21 decided, 5 open; next, data.` A second round on one topic keeps its
   number with a letter (`Round 4b`).
-- Verify `opusplan` by LIVE PROBE before parking: run
-  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/model-probe.sh"` (say first that it
-  spends two short headless sessions of the user's quota) and keep its two
-  `served planning <id>` and `served execution <id>` lines for the answers
-  file. They record the model each phase served, which `/setlist:validate`
-  compares with a later run. Only if the probe cannot run or names no model:
-  leave both answers empty, which leaves the model line out of settings.json,
-  and park verification in STATUS.md with a named owner. Never park without
-  attempting the probe.
-- Verify `jq` in the same environment check (`command -v jq`). The stamp
+- When item 14 is answered, read `${CLAUDE_PLUGIN_ROOT}/skills/new/references/model-probe.md`
+  and follow it.
+- Verify `jq` in the same environment check (`command -v jq`), for its
+  default line. The stamp
   refuses before it writes anything when `jq` is missing or not working (it
   builds `.claude/sdd.json` with `jq`, and the three stamped GIT hooks fail
   closed without it; the session hooks report, or stay silent, and do not block), so
   check first rather than meet the refusal; a clean container is the common
   case, since jq is not in most default installs. Report the install command
   and let the user run it; install nothing yourself.
-- Show the `diagram_command` default as a register line in the same round,
-  DEFAULT NONE, its question: "Is there
-  a command that prints this project's structure as one Mermaid block (an import
-  graph, a schema dump)?" A yes records it in `.claude/sdd.json` beside
-  `gate_command`, and its committed output under `docs/diagrams/generated/` is
-  then required to equal what it prints at every close. A no records nothing,
-  which is the right default: the framework ships no extractor, and a declared
-  command that does not run refuses the close rather than degrading.
-- Ask the pipelines question in the round: which deployables, and for each
-  its pipeline, its release cadence and its team. Then propose the
-  repository split as a Step 2 decision: one repository per deployable that
-  needs its own pipeline, cadence or team, one repository where they share
-  all three. Name the trade (each repository is its own instance, and a
-  change across them is a spec in each) and record the choice with its
-  reason in `steering/product.md`. This instance is one of those
-  repositories.
-- For a team, ask the team round (Part 8 Step 1): who else builds here and
-  how many at once; whether the trunk is protected and by what; who approves
-  a spec; who may flip it ACTIVE; what happens to a claim nobody touches for
-  N days. The answers write a Team section in `steering/product.md`. Who may
-  flip ACTIVE feeds the attestation, a register line that stays OFF by default
-  and is never turned on by this round alone. The CODEOWNERS owner question and
-  the headless-build question stay where they are.
-- In estate mode, first read the repositories this one joins, read-only:
-  ask for each one's path or URL, read its layout,
-  languages, pipeline files and visible crossings, and show what you found.
-- In deep and estate mode, run the six deep rounds after the round above, in
-  Part 8 Step 1's order and words. Each takes one topic and ends with what was
-  decided and what stays open. Boundaries and ownership asks, where the system
-  has end users, how they sign in and which component owns their identity, and writes
-  `structure.md`. Contracts between components gives every crossing a
-  contract or an open question and proposes a `contracts/` location, never
-  creating it (`structure.md`). A crossing between two other repositories is
-  an open question by id, owned by the session of the repository that
-  publishes its contract. Data asks consistency per user flow
-  (`state.md`). Pipelines and deployment writes `RUNBOOK.md` and `tech.md` and
-  names each repository's full-suite command for `/scaffold`. Failure modes
-  per crossing and the riskiest integration scope spike 0000
-  (`structure.md`). Observability and operations comes last (`tech.md`'s
-  Operations section).
-- Run Step 2 foundational decisions WITH the user at full depth. This is the
+- When the user names the generated diagram view line, read
+  `${CLAUDE_PLUGIN_ROOT}/skills/new/references/diagram-view.md` and follow it.
+- For a team, the team answer at the sizing opens the team round as a second
+  exchange (Part 8 Step 1): who else builds here and how many at once; whether
+  the trunk is protected and by what; who approves a spec; who may flip it
+  ACTIVE; what happens to a claim nobody touches for N days. The answers write
+  a Team section in `steering/product.md`. Who may flip ACTIVE feeds the
+  attestation, a register line that stays OFF by default and is never turned
+  on by this round alone. The CODEOWNERS owner is a default line, not a question;
+  the headless-build question stays where it is.
+- In deep and estate mode, read `${CLAUDE_PLUGIN_ROOT}/skills/new/references/deep-rounds.md`
+  and follow it: the pipelines question, estate mode's read and the six deep rounds.
+- Run Step 2 foundational decisions WITH the user at full depth: items 5 to
+  12 in ordinary mode, the deep rounds in deep and estate. This is the
   product of the whole session; do not compress it. The core data model gets
   the most effort.
 
@@ -183,6 +199,7 @@ trunk=<only for a target that is already a repository with a local branch: the b
 sizing=<ordinary | deep | estate, the mode the sizing selected>
 system_spec=<a system of repositories only: the system spec's path from this repository, or its URL>
 user_email=<the driver handle the user gave, or leave the line out>
+profile=<solo when no one else builds here and the driver did not say full; otherwise leave the line out>
 mode=new
 ```
 
@@ -192,11 +209,13 @@ either way, and stamps the golden rule that matches it. The stamp does not read 
 other answers. Leave `trunk` out for an empty target: the stamp records the
 branch HEAD names, `main` once `/scaffold`'s `git init` runs. It records `system_spec` in `.claude/sdd.json` and reads it
 back; leave the line out for a system of one repository.
-Ask once, as a register line, which handle Setlist writes into each spec's
-`Driver:` line and the status record, both tracked and pushed: offer the
-`git config user.email` this directory reads, or another handle. Write the
-answer as `user_email`; with none, or with no one to ask, leave the line out,
-and say that the first flip then writes git's `user.email`.
+The driver handle is item 13, asked with no value filled in: the handle
+Setlist writes into each spec's `Driver:` line and the status record, both
+tracked and pushed. Git's identity is never read, offered or written for it.
+Write the answer as `user_email`; with none, or with no one to ask, leave the
+line out, and say that the first flip then asks for it, and that a flip with
+no one to ask parks until `identity.user_email` is declared in
+`.claude/sdd.json`.
 
 Then run:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.sh" .claude/stamp-answers.txt .`
@@ -210,47 +229,10 @@ another way.
 When the team round set a stale-claim rule, add `"stale_days": <N>` to
 `.claude/sdd.json` after the stamp. Absent, the instance behaves as before.
 
-The stamp emits every framework-fixed file, including the four session hooks
-(enabled; each documents its one-line disable in its header), the git hooks,
-the trunk audit and the forge check beside it, `.github/workflows/
-setlist-forge-check.yml` (the check as a required status check, `setlist forge
-check`) and `.github/CODEOWNERS` (the four protected paths under an `@OWNER`
-slot that phase 2 fills with the owner the human names for the enforcement
-layer, a team or a handle, asked in the interview and never inferred from the
-plugin's own metadata or its author; with no answer the slot stands, and a
-standing slot is a validate finding), the `gates` block in `sdd.json` (three
-empty tiers `/scaffold` records beside `gate_command`), `specs/TEMPLATE.md`
-extracted from the edition, the committed edition copy, the `verify` skill
-(Claude Code asks for it before a commit; it runs `gate_command` and reports,
-and refuses nothing), and `AGENTS.md` beside
-`CLAUDE.md` (a pointer to it and to the edition for agents that read
-`AGENTS.md`, never a second copy of the golden rules). Do not regenerate
-any stamped file by hand. Requiring the check on the trunk is the user's act at
-their forge; name it in the hand-off rather than assuming it.
+After the stamp, read `${CLAUDE_PLUGIN_ROOT}/skills/new/references/stamp-output.md` and follow it.
 
-### A system of repositories: walk the bootstrap plan
-
-Part 8 Step 3 defines the plan. Write
-`system.md` first, with its `## Bootstrap plan`: one numbered step per
-repository, each with its directory, role paths, gate command and
-`system_spec`. The system repository is not stamped as an instance unless the
-user asks for it; say so where its role paths would otherwise be proposed. A
-default you take while writing is still a register line: show it with its id
-and its question, and get the answer, before you write it. Check each contract
-file you wrote against its own format (an OpenAPI linter, a JSON Schema
-validator, at the least a parse) and fix what fails before the first stamp.
-Then, step by step:
-write that repository's answers file, run the stamp with that directory as the
-target and print its exit code on a line of its own (`bash ... stamp.sh
-<answers> <dir>; echo "stamp exit $?"`), write its phase 2 (section 5)
-and its spec 0001 with the `Cites:` line, and report one progress line
-(`plan step 2 of 3, api: stamped (exit 0), phase 2 written, spec 0001 cites
-../shop-system/system.md`). This session writes each repository's phase 2 itself, one after
-another, never as a fork: a fork spends this session's model on a copy of its context
-(golden rule 13). A stamp exit other than 0, or a step you cannot
-write, stops the plan there: name the step and the stamp's message, list the
-steps left, and wait for the user. Mark each step done in `system.md` as it
-lands, the system repository's own commit included.
+Where the repository split named two or more repositories, read
+`${CLAUDE_PLUGIN_ROOT}/skills/new/references/system-of-repositories.md` and follow it before phase 2.
 
 ## 5. Phase 2: tailored generation (the 20 percent that is the product)
 
@@ -267,28 +249,11 @@ each line with the user's answer, and every "ask me later" line by id under an
 `## Open questions` heading in spec 0001 and in STATUS.md's open questions.
 In deep and estate mode the deep rounds' answers land in the documents each
 round names, and every crossing left open is one of those open questions.
-Where the repository split named two or more repositories, write the system
-spec first: `system.md` in the system repository, with the bootstrap
-plan (section 4), `contracts/` and the system's founding ADRs. Then each
-repository's phase 2 follows in the plan's order, and its spec 0001 carries a
-`Cites:` line naming `system.md`.
-
-Seed `docs/diagrams/` here, in phase 2, and never in the stamp. Create the
-directory and write two files from the decisions just made: `context.md` at L1
-(the system, its users and the outside services it talks to) and the L2
-container block at the bottom of `steering/structure.md` beside the core model.
-Both under the `diagrams` skill's rules, each opening with the four-line header
-from `${CLAUDE_PLUGIN_ROOT}/templates/root/DIAGRAM-HEADER.md` and
-`Synced by: bootstrap`. Node names are the role paths the answers file recorded,
-so they resolve against the tree from the first close.
-
-Say plainly what creating the directory does, because it is a decision and not a
-formality: its presence ARMS the close's diagram checks, so from the first spec
-onward a close that says `updated` names its files and one that says
-`no impact` while a diagram moved is refused. That is the intended state for a
-project born under this edition. A user who wants to start without it deletes
-the directory, and every reader behaves as it did before the diagram half
-existed.
+The licence holder is the one item 3 named; where it was left for later it
+reads "ask me later", and `/scaffold` asks for it, never filling it from git
+config.
+Seed `docs/diagrams/` in phase 2: read
+`${CLAUDE_PLUGIN_ROOT}/skills/new/references/diagrams-seed.md` and follow it.
 
 ## 6. Hand off
 

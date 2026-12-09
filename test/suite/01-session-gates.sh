@@ -118,6 +118,41 @@ sh_fixture() { # sh_fixture <dir> <status> <with-hash: yes|no> <body>
 }
 sh_context() { printf '%s' "$HOOK_OUT" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
 
+# THE FENCED LAYOUTS OF THE HASHED RANGE, shared by the lockstep regions of shards 1 and 9 (defined
+# above every region, so each region stays independent). The range ends at the first line opening
+# "## Closing report" outside a closed fence; a fence never closed hides nothing. Each member carries
+# the sentinel line END-OF-RANGE as the last line its range keeps, so the expected range is read with
+# head, never with a copy of the cut. The members: a control, a backtick fence, a tilde fence of four
+# closed by four, an unclosed fence, a list fence at three spaces, four spaces (not a fence), a
+# backtick in the info string (not a fence), a CRLF fence, a heading inside an HTML comment, and the
+# unclosed fence of three that a four-backtick fence below the heading closes (open and closed states).
+FENCE_MEMBERS="plain backtick tilde4 unclosed list3 list4 infotick crlf htmlcomment open3 open3closed4"
+fence_member() { # fence_member <label> <file>: writes the member; prints the line number of END-OF-RANGE
+  local lbl="$1" f="$2" h='## Closing report'
+  {
+    printf '# Spec 0001 - thing\n\nStatus: ACTIVE\nSpec-hash: PLACEHOLDER\n\n## Goal\nBuild the thing.\n\n'
+    case "$lbl" in
+      plain)        printf 'END-OF-RANGE\n%s\n- after\n' "$h" ;;
+      backtick)     printf 'The close will read:\n\n```markdown\n%s\n\n- What was built: x\n```\n\nEND-OF-RANGE\n%s\n- after\n' "$h" "$h" ;;
+      tilde4)       printf '~~~~\n%s\n~~~\nstill inside\n~~~~\nEND-OF-RANGE\n%s\n- after\n' "$h" "$h" ;;
+      unclosed)     printf '```\nEND-OF-RANGE\n%s\n- after, never closed\n' "$h" ;;
+      list3)        printf -- '- an item\n   ```\n%s\n   ```\nEND-OF-RANGE\n%s\n- after\n' "$h" "$h" ;;
+      list4)        printf -- '- an item\n    ```\nEND-OF-RANGE\n%s\n- after\n    ```\n' "$h" ;;
+      infotick)     printf '``` a`b\nEND-OF-RANGE\n%s\n- after\n```\n' "$h" ;;
+      crlf)         printf '```\r\n%s\r\n```\r\nEND-OF-RANGE\r\n%s\r\n- after\r\n' "$h" "$h" ;;
+      htmlcomment)  printf '<!--\nEND-OF-RANGE\n%s\n-->\n%s\n- after\n' "$h" "$h" ;;
+      open3)        printf '```\nEND-OF-RANGE\n%s\n- What was built: x\n' "$h" ;;
+      open3closed4) printf '```\n%s\n- What was built: x\n\n````text\nthe pasted report\n````\nEND-OF-RANGE\n' "$h" ;;
+      *) return 1 ;;
+    esac
+  } > "$f"
+  LC_ALL=C grep -n '^END-OF-RANGE' "$f" | head -n1 | cut -d: -f1
+}
+fence_expected() { # fence_expected <file> <k>: the digest of the first k lines without the field line
+  LC_ALL=C head -n "$2" "$1" | LC_ALL=C grep -v '^[-*+[:space:]]*Spec-hash:' \
+    | { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } | cut -d' ' -f1
+}
+
 # >>> SHARD-BEGIN session-gates-01 cost=7
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region session-gates-01; then
@@ -514,6 +549,205 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END session-gates-01
+
+# --- THE HASHED RANGE ENDS OUTSIDE A CLOSED FENCE: the writer and the session warning ---
+# Each fenced member is hashed by scripts/spec-hash.sh and compared with the digest of its expected
+# range, read with head; then the digest is written into the field and the regrounding hook, which
+# prints no digest, gives its verdict: no SPEC DRIFT on a spec the writer signed.
+# >>> SHARD-BEGIN fence-lock-01 cost=2
+if shard_region fence-lock-01; then
+FL1_N=0; FL1_BAD=""; FL1_HOOK_BAD=""
+for fl1_m in $FENCE_MEMBERS; do
+  FL1="$WORK/fence-lock-01-$fl1_m"; sh_fixture "$FL1" ACTIVE no "x"
+  fl1_k="$(fence_member "$fl1_m" "$FL1/specs/0001-thing.md")"
+  fl1_want="$(fence_expected "$FL1/specs/0001-thing.md" "$fl1_k")"
+  fl1_got="$(bash "$ROOT/scripts/spec-hash.sh" "$FL1/specs/0001-thing.md" 2>/dev/null)"
+  FL1_N=$((FL1_N + 1))
+  [[ -n "$fl1_want" && "$fl1_got" == "$fl1_want" ]] || FL1_BAD="$FL1_BAD $fl1_m"
+  LC_ALL=C sed -e "s/^Spec-hash: PLACEHOLDER/Spec-hash: $fl1_got/" "$FL1/specs/0001-thing.md" > "$FL1/t" && mv "$FL1/t" "$FL1/specs/0001-thing.md"
+  run_hook "$HOOKS/regrounding-hook.sh" "$FL1" "$(hook_payload startup)"
+  if [[ "$HOOK_RC" -ne 0 ]] || sh_context | grep -q 'SPEC DRIFT'; then FL1_HOOK_BAD="$FL1_HOOK_BAD $fl1_m"; fi
+done
+if [[ "$FL1_N" -eq 11 && -z "$FL1_BAD" ]]; then
+  ok "fence lock 01 a: spec-hash.sh cuts the range at the first Closing report heading outside a closed fence, on all 11 fenced members"
+else
+  bad "fence lock 01 a: spec-hash.sh cuts the range at the first Closing report heading outside a closed fence, on all 11 fenced members" \
+      "$FL1_N members read; the writer disagrees with the expected range on:$FL1_BAD"
+fi
+if [[ "$FL1_N" -eq 11 && -z "$FL1_HOOK_BAD" ]]; then
+  ok "fence lock 01 b: the regrounding hook draws no SPEC DRIFT on any of the 11 fenced members the writer signed"
+else
+  bad "fence lock 01 b: the regrounding hook draws no SPEC DRIFT on any of the 11 fenced members the writer signed" \
+      "$FL1_N members read; the session warning disagrees with the writer on:$FL1_HOOK_BAD"
+fi
+fi; shard_region_end
+# <<< SHARD-END fence-lock-01
+
+# --- ONE CALL DECLARES A FILE AND RE-SIGNS: spec-hash.sh --append-owns ---
+# The order that cannot be got wrong: the call writes each Owns: line and the new digest together, and
+# the spec is committed with the file. It checks what --refresh-owns checks (tracked, a recorded hash,
+# the committed spec in step with it, no other change in the range), decides each file argument by the
+# ownership grammar of the hook library (SLH_OWNS_AWK, the one grammar), and writes nothing on any
+# refusal. A leading dash, a space, a backslash and a newline are each decided by that grammar, and the
+# end-of-options marker is accepted.
+# >>> SHARD-BEGIN append-owns-01 cost=2
+if shard_region append-owns-01; then
+AO_HOME="$HOME"; HOME="$WORK/append-owns-01-home"; export HOME; mkdir -p "$HOME"
+ao_fixture() { # ao_fixture <dir>: an ACTIVE spec with its Spec-hash, committed
+  sh_fixture "$1" ACTIVE yes "Build the thing."
+  git_init "$1"; git -C "$1" add -A >/dev/null 2>&1; git -C "$1" -c core.hooksPath=/dev/null commit -qm "flip 0001 ACTIVE" >/dev/null 2>&1
+}
+ao_field() { grep -m1 'Spec-hash:' "$1" | sed 's/.*Spec-hash: //'; }
+AO="$WORK/append-owns-01"; ao_fixture "$AO"; AO_S="$AO/specs/0001-thing.md"
+AO_OLD="$(ao_field "$AO_S")"
+AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$AO_S" src/a.js 2>&1)"; AO_RC=$?
+AO_NEW="$(ao_field "$AO_S")"
+if [[ "$AO_RC" -eq 0 && "$AO_NEW" != "$AO_OLD" && "$AO_NEW" == "$(bash "$ROOT/scripts/spec-hash.sh" "$AO_S" 2>/dev/null)" ]] \
+   && [[ "$(sed -n '/^Spec-hash:/{n;p;}' "$AO_S")" == "Owns: src/a.js" ]] \
+   && grep -qF 'appended: src/a.js' <<< "$AO_OUT" && grep -qF "$AO_OLD" <<< "$AO_OUT" && grep -qF "$AO_NEW" <<< "$AO_OUT"; then
+  ok "append owns a: one file is declared after the Spec-hash line, the new digest written equal to a fresh hash, the file and both digests printed"
+else
+  bad "append owns a: one file is declared after the Spec-hash line, the new digest written equal to a fresh hash, the file and both digests printed" "rc=$AO_RC $AO_OLD -> $AO_NEW: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-300)"
+fi
+git -C "$AO" add -A >/dev/null 2>&1; git -C "$AO" -c core.hooksPath=/dev/null commit -qm "declare src/a.js" >/dev/null 2>&1
+AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$AO_S" src/b.js src/a.js 'src/c d.js' -- -e.js 2>&1)"; AO_RC=$?
+AO_OWNS="$(grep '^Owns: ' "$AO_S" | tr '\n' '|')"
+if [[ "$AO_RC" -eq 0 && "$AO_OWNS" == "Owns: src/a.js|Owns: src/b.js|Owns: src/c d.js|Owns: -e.js|" && "$(ao_field "$AO_S")" == "$(bash "$ROOT/scripts/spec-hash.sh" "$AO_S" 2>/dev/null)" ]] \
+   && grep -qF 'already declared: src/a.js' <<< "$AO_OUT"; then
+  ok "append owns b: several files in one call, each after the last Owns: line, one already declared skipped and said, a space and a leading dash kept as the grammar reads them, the end-of-options marker accepted"
+else
+  bad "append owns b: several files in one call, each after the last Owns: line, one already declared skipped and said, a space and a leading dash kept as the grammar reads them, the end-of-options marker accepted" "rc=$AO_RC owns=$AO_OWNS: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-300)"
+fi
+git -C "$AO" add -A >/dev/null 2>&1; git -C "$AO" -c core.hooksPath=/dev/null commit -qm "declare three more" >/dev/null 2>&1
+AO_REF_BAD=""
+for ao_arg in 'src/*.js' 'src/' 'src\x.js' "$(printf 'src/x.js\nOwns: src/y.js')" './src/x.js' "src/x.js$(printf '\r')"; do
+  AO_SUM="$(cksum < "$AO_S")"
+  AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$AO_S" src/fine.js "$ao_arg" 2>&1)"; AO_RC=$?
+  if [[ "$AO_RC" -ne 1 || "$(cksum < "$AO_S")" != "$AO_SUM" ]] || ! grep -q '\[ST-OWNS-SHAPE\]' <<< "$AO_OUT" || ! grep -q '^Next: ' <<< "$AO_OUT"; then
+    AO_REF_BAD="$AO_REF_BAD [$(printf '%s' "$ao_arg" | tr '\n\r' 'NR')] rc=$AO_RC"
+  fi
+done
+if [[ -z "$AO_REF_BAD" ]]; then
+  ok "append owns c: a glob, a directory, a backslash, a newline, a ./ path and a carriage return are each refused by the grammar with ST-OWNS-SHAPE and a Next line, nothing written"
+else
+  bad "append owns c: a glob, a directory, a backslash, a newline, a ./ path and a carriage return are each refused by the grammar with ST-OWNS-SHAPE and a Next line, nothing written" "$AO_REF_BAD"
+fi
+# An edited line in the range, and a committed spec already out of step: refused, nothing written.
+sed -e 's/^Build the thing\.$/Build a different thing./' "$AO_S" > "$AO/t" && mv "$AO/t" "$AO_S"
+AO_SUM="$(cksum < "$AO_S")"
+AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$AO_S" src/z.js 2>&1)"; AO_RC=$?
+AO_E1=0; [[ "$AO_RC" -eq 1 && "$(cksum < "$AO_S")" == "$AO_SUM" ]] && grep -q '\[ST-SPEC-DRIFTED\]' <<< "$AO_OUT" && grep -q 'REVISED' <<< "$AO_OUT" && AO_E1=1
+git -C "$AO" add -A >/dev/null 2>&1; git -C "$AO" -c core.hooksPath=/dev/null commit -qm "an edit committed" >/dev/null 2>&1
+AO_SUM="$(cksum < "$AO_S")"
+AO_OUT2="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$AO_S" src/z.js 2>&1)"; AO_RC2=$?
+AO_E2=0; [[ "$AO_RC2" -eq 1 && "$(cksum < "$AO_S")" == "$AO_SUM" ]] && grep -q '\[ST-SPEC-DRIFTED\]' <<< "$AO_OUT2" && AO_E2=1
+if [[ "$AO_E1" -eq 1 && "$AO_E2" -eq 1 ]]; then
+  ok "append owns d: an edited line in the range, and a committed spec already out of step with its hash, are refused ST-SPEC-DRIFTED with nothing written"
+else
+  bad "append owns d: an edited line in the range, and a committed spec already out of step with its hash, are refused ST-SPEC-DRIFTED with nothing written" "edit rc=$AO_RC: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-200) / committed rc=$AO_RC2: $(tr '\n' ' ' <<< "$AO_OUT2" | cut -c1-200)"
+fi
+# --refresh-owns stays, unchanged, for a line written by hand.
+AO2="$WORK/append-owns-01-refresh"; ao_fixture "$AO2"
+awk '{ print } /^Spec-hash:/ { print "Owns: src/h.js" }' "$AO2/specs/0001-thing.md" > "$AO2/t" && mv "$AO2/t" "$AO2/specs/0001-thing.md"
+AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$AO2/specs/0001-thing.md" 2>&1)"; AO_RC=$?
+if [[ "$AO_RC" -eq 0 ]] && grep -q 'REFRESHED' <<< "$AO_OUT" && [[ "$(ao_field "$AO2/specs/0001-thing.md")" == "$(bash "$ROOT/scripts/spec-hash.sh" "$AO2/specs/0001-thing.md" 2>/dev/null)" ]]; then
+  ok "append owns e: --refresh-owns still re-signs a line written by hand"
+else
+  bad "append owns e: --refresh-owns still re-signs a line written by hand" "rc=$AO_RC: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-200)"
+fi
+# A spec with CRLF line endings: the declaration is written with the same ending as the line above it.
+AO3="$WORK/append-owns-01-crlf"; ao_fixture "$AO3"; AO3_S="$AO3/specs/0001-thing.md"
+LC_ALL=C sed -e 's/$/\r/' "$AO3_S" > "$AO3/t" && mv "$AO3/t" "$AO3_S"
+AO3_H="$(bash "$ROOT/scripts/spec-hash.sh" "$AO3_S" 2>/dev/null)"
+LC_ALL=C sed -e "s/^Spec-hash: [^[:space:]]*/Spec-hash: $AO3_H/" "$AO3_S" > "$AO3/t" && mv "$AO3/t" "$AO3_S"
+git -C "$AO3" add -A >/dev/null 2>&1; git -C "$AO3" -c core.hooksPath=/dev/null commit -qm "crlf" >/dev/null 2>&1
+AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$AO3_S" src/a.js 2>&1)"; AO_RC=$?
+AO3_LF="$(LC_ALL=C grep -c $'[^\r]$' "$AO3_S")"
+if [[ "$AO_RC" -eq 0 && "$AO3_LF" -eq 0 ]] && LC_ALL=C grep -q $'^Owns: src/a.js\r$' "$AO3_S" && [[ "$(ao_field "$AO3_S" | tr -d '\r')" == "$(bash "$ROOT/scripts/spec-hash.sh" "$AO3_S" 2>/dev/null)" ]]; then
+  ok "append owns f: in a spec with CRLF line endings the declaration is written with CRLF, no line left without its CR, the digest equal to a fresh hash"
+else
+  bad "append owns f: in a spec with CRLF line endings the declaration is written with CRLF, no line left without its CR, the digest equal to a fresh hash" "rc=$AO_RC lines-without-CR=$AO3_LF: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-200)"
+fi
+HOME="$AO_HOME"; export HOME
+fi; shard_region_end
+# <<< SHARD-END append-owns-01
+
+# --- THE WRITER SAYS WHAT A READER WILL SEE: the cut skew and the fence never closed ---
+# At a flip and at an append the writer warns, on stderr through the one printer, with a code and one
+# Next line, the digest still on stdout and the exit 0: (1) when the spec quotes the Closing report
+# heading in a closed fence above its real one AND the instance records a plugin.version older than
+# this plugin's (absent or unreadable reads as older), because hooks stamped before this cut end the
+# range at the quote; (2) when the range ends at a heading inside a fence never closed, because a
+# fence line written later in the Closing report would close it and move the end. Outside an
+# instance, and on a plain spec, nothing more is printed.
+# >>> SHARD-BEGIN hash-warn-01 cost=2
+if shard_region hash-warn-01; then
+HW_HOME="$HOME"; HOME="$WORK/hash-warn-01-home"; export HOME; mkdir -p "$HOME"
+HW_THIS="$(bash "$ROOT/scripts/plugin-version.sh")"
+hw_case() { # hw_case <dir> <member> <recorded: a version | absent | garbage | none>: HW_OUT, HW_ERR, HW_RC
+  local d="$1"
+  sh_fixture "$d" ACTIVE no "x"
+  fence_member "$2" "$d/specs/0001-thing.md" >/dev/null
+  case "$3" in
+    none) rm -f "$d/.claude/sdd.json" ;;
+    absent) ;;
+    garbage) printf '{"trunk":"main","plugin":{"version":"not a version"}}\n' > "$d/.claude/sdd.json" ;;
+    *) printf '{"trunk":"main","scaffolded":true,"plugin":{"version":"%s"}}\n' "$3" > "$d/.claude/sdd.json" ;;
+  esac
+  HW_OUT="$(bash "$ROOT/scripts/spec-hash.sh" "$d/specs/0001-thing.md" 2>"$d.err")"; HW_RC=$?
+  HW_ERR="$(cat "$d.err")"
+}
+HW_BAD=""
+hw_case "$WORK/hw-skew-old" backtick 1.0.0
+[[ "$HW_RC" -eq 0 && "$HW_OUT" =~ ^[0-9a-f]{64}$ ]] && grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" && grep -q '^Next: .*/setlist:upgrade' <<< "$HW_ERR" || HW_BAD="$HW_BAD old:[$HW_RC $(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+hw_case "$WORK/hw-skew-absent" backtick absent
+grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" || HW_BAD="$HW_BAD absent:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+hw_case "$WORK/hw-skew-garbage" backtick garbage
+grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" || HW_BAD="$HW_BAD garbage:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+if [[ -z "$HW_BAD" ]]; then
+  ok "hash warn a: a fenced quote above the real heading under a recorded plugin older than this one (or none, or unreadable) warns ST-SPEC-CUT-SKEW with a Next line naming /setlist:upgrade, the digest printed, exit 0"
+else
+  bad "hash warn a: a fenced quote above the real heading under a recorded plugin older than this one (or none, or unreadable) warns ST-SPEC-CUT-SKEW with a Next line naming /setlist:upgrade, the digest printed, exit 0" "$HW_BAD"
+fi
+HW_BAD=""
+hw_case "$WORK/hw-skew-same" backtick "$HW_THIS"
+[[ "$HW_RC" -eq 0 && -n "$HW_OUT" && -z "$HW_ERR" ]] || HW_BAD="$HW_BAD same:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+hw_case "$WORK/hw-plain-old" plain 1.0.0
+[[ "$HW_RC" -eq 0 && -n "$HW_OUT" && -z "$HW_ERR" ]] || HW_BAD="$HW_BAD plain:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+hw_case "$WORK/hw-skew-outside" backtick none
+[[ "$HW_RC" -eq 0 && -n "$HW_OUT" && -z "$HW_ERR" ]] || HW_BAD="$HW_BAD outside:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+if [[ -z "$HW_BAD" ]]; then
+  ok "hash warn b: the same spec under this plugin's own version, a plain spec under an older one, and a spec outside an instance print the digest and nothing more"
+else
+  bad "hash warn b: the same spec under this plugin's own version, a plain spec under an older one, and a spec outside an instance print the digest and nothing more" "$HW_BAD"
+fi
+HW_BAD=""
+hw_case "$WORK/hw-open" open3 "$HW_THIS"
+[[ "$HW_RC" -eq 0 && "$HW_OUT" =~ ^[0-9a-f]{64}$ ]] && grep -q '\[ST-SPEC-FENCE-OPEN\]' <<< "$HW_ERR" && grep -q '^Next: close the fence above the Closing report heading' <<< "$HW_ERR" || HW_BAD="$HW_BAD flip:[$HW_RC $(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-200)]"
+HWA="$WORK/hw-open-append"; hw_case "$HWA" open3 "$HW_THIS"
+LC_ALL=C sed -e "s/^Spec-hash: PLACEHOLDER/Spec-hash: $HW_OUT/" "$HWA/specs/0001-thing.md" > "$HWA/t" && mv "$HWA/t" "$HWA/specs/0001-thing.md"
+git_init "$HWA"; git -C "$HWA" add -A >/dev/null 2>&1; git -C "$HWA" -c core.hooksPath=/dev/null commit -qm "flip" >/dev/null 2>&1
+HW_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$HWA/specs/0001-thing.md" src/a.js 2>"$HWA.err")"; HW_RC=$?
+[[ "$HW_RC" -eq 0 ]] && grep -q '\[ST-SPEC-FENCE-OPEN\]' "$HWA.err" && grep -qF 'appended: src/a.js' <<< "$HW_OUT" || HW_BAD="$HW_BAD append:[$HW_RC $(tr '\n' ' ' < "$HWA.err" | cut -c1-200)]"
+hw_case "$WORK/hw-closed4" open3closed4 "$HW_THIS"
+[[ "$HW_RC" -eq 0 && -z "$HW_ERR" ]] || HW_BAD="$HW_BAD closed:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+if [[ -z "$HW_BAD" ]]; then
+  ok "hash warn c: a range ending at a heading inside a fence never closed warns ST-SPEC-FENCE-OPEN at the flip and at an append, Next: close the fence above the Closing report heading, exit 0; once closed, nothing"
+else
+  bad "hash warn c: a range ending at a heading inside a fence never closed warns ST-SPEC-FENCE-OPEN at the flip and at an append, Next: close the fence above the Closing report heading, exit 0; once closed, nothing" "$HW_BAD"
+fi
+HW_Q="$WORK/hw-quote-only"; mkdir -p "$HW_Q/.claude" "$HW_Q/specs"
+printf '{"trunk":"main","scaffolded":true,"plugin":{"version":"1.0.0"}}\n' > "$HW_Q/.claude/sdd.json"
+printf '# Spec 0001\n\nSpec-hash: x\nOwns: a.txt\n\n```\n## Closing report\n```\n\nbody\n' > "$HW_Q/specs/0001-thing.md"
+HW_OUT="$(bash "$ROOT/scripts/spec-hash.sh" "$HW_Q/specs/0001-thing.md" 2>"$HW_Q.err")"; HW_RC=$?
+if [[ "$HW_RC" -eq 0 && "$HW_OUT" =~ ^[0-9a-f]{64}$ ]] && grep -q '\[ST-SPEC-CUT-SKEW\]' "$HW_Q.err"; then
+  ok "hash warn d: a spec whose only Closing report heading is a fenced quote, under an older recorded plugin, warns ST-SPEC-CUT-SKEW (the older hooks still cut at the quote)"
+else
+  bad "hash warn d: a spec whose only Closing report heading is a fenced quote, under an older recorded plugin, warns ST-SPEC-CUT-SKEW (the older hooks still cut at the quote)" "rc=$HW_RC $(tr '\n' ' ' < "$HW_Q.err" | cut -c1-200)"
+fi
+HOME="$HW_HOME"; export HOME
+fi; shard_region_end
+# <<< SHARD-END hash-warn-01
 
 # =============================================================================
 # y. stamp integrity: hooks are copied byte-verbatim (C2)

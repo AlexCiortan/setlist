@@ -42,7 +42,18 @@
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true # fail-open-ok: bash 3.2 and 4.x have no such option, which is the state wanted
 
-die() { printf '%s\n' "unstamp.sh: $* Nothing has been changed." >&2; exit 1; }
+# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
+# the refusal prints fixed text with its code and its Next line, and no value.
+__say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
+# shellcheck disable=SC2034  # read by the library guard
+SLH_READERS_ONLY=$$
+# shellcheck disable=SC1090  # the library at a computed path
+[ -f "$__say_lib" ] && . "$__say_lib"; unset SLH_READERS_ONLY __say_lib
+die() { # die <message> [<next>]: the message and that nothing changed, then the Next text on its own line
+  if [ "$(type -t slh_say)" = function ]; then slh_say 2 "unstamp.sh" "%t Nothing has been changed. Next: %t" "$1" "${2:-}"
+  else printf '%s\n' "unstamp.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
+  exit 1
+}
 shown() { # shown <value> -> the value quoted, bounded to a path set and 80 characters, its tail kept
   # The TAIL is kept when it cuts: the head of a path is a
   # parent directory, and the plan and the prompt "yes" answers must name the instance itself.
@@ -52,6 +63,13 @@ shown() { # shown <value> -> the value quoted, bounded to a path set and 80 char
   [[ "$b" == "$v" ]] || e=" (characters outside a path set replaced with ?)"
   [[ "${#b}" -le 80 ]] || { b="...${b:$((${#b} - 77))}"; e="$e (cut at 80 characters)"; }
   printf '"%s"%s' "$b" "$e"
+}
+die_list() { # die_list <sentence with one %t> <next>: the head names the instance, then UNSAFE one bounded line per item
+  [ "$(type -t slh_say)" = function ] || die "$1" "$2"
+  slh_say 2 unstamp.sh "$1" "$(shown "$INST")"
+  slh_say_items 2 "  " "$UNSAFE"
+  printf '%s\n' "Nothing has been changed." "Next: $2" >&2
+  exit 1
 }
 # A PATH FROM THE RECORD OR THE INSTANCE IS PRINTED BOUNDED:
 # the .dirs refusal appended a record entry raw, and ESC and BEL from the record reached the terminal.
@@ -70,30 +88,30 @@ MODE=ask
 # remove the files a dry run promises to leave. A second mode is refused, whatever the order.
 while [[ $# -gt 1 ]]; do
   case "$1" in
-    --dry-run) [[ "$MODE" == ask || "$MODE" == dry ]] || die "--dry-run and --yes name two modes; give one. usage: unstamp.sh [--dry-run | --yes] <instance-dir>."; MODE=dry ;;
-    --yes) [[ "$MODE" == ask || "$MODE" == yes ]] || die "--dry-run and --yes name two modes; give one. usage: unstamp.sh [--dry-run | --yes] <instance-dir>."; MODE=yes ;;
-    *) die "unknown option $(shown "$1"); usage: unstamp.sh [--dry-run | --yes] <instance-dir>." ;;
+    --dry-run) [[ "$MODE" == ask || "$MODE" == dry ]] || die "[ST-USAGE] --dry-run and --yes name two modes. usage: unstamp.sh [--dry-run | --yes] <instance-dir>." "run /setlist:remove again with one of --dry-run or --yes."; MODE=dry ;;
+    --yes) [[ "$MODE" == ask || "$MODE" == yes ]] || die "[ST-USAGE] --dry-run and --yes name two modes. usage: unstamp.sh [--dry-run | --yes] <instance-dir>." "run /setlist:remove again with one of --dry-run or --yes."; MODE=yes ;;
+    *) die "[ST-USAGE] unknown option $(shown "$1"); usage: unstamp.sh [--dry-run | --yes] <instance-dir>." "run /setlist:remove again with --dry-run or --yes and the instance directory." ;;
   esac
   shift
 done
-[[ $# -eq 1 ]] || die "usage: unstamp.sh [--dry-run | --yes] <instance-dir>."
-[[ -d "$1" && ! -L "$1" ]] || die "$(shown "$1") is not a directory."
+[[ $# -eq 1 ]] || die "[ST-USAGE] usage: unstamp.sh [--dry-run | --yes] <instance-dir>." "run the same command with the instance directory last, as /setlist:remove shows it."
+[[ -d "$1" && ! -L "$1" ]] || die "[ST-ARG-NOT-FOUND] $(shown "$1") is not a directory." "run /setlist:remove again with the instance's directory itself, not a symlink to it."
 INST="$(cd "$1" && pwd -P)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-[[ "$INST" != "$ROOT" ]] || die "$(shown "$INST") is this plugin's own tree, not an instance."
+[[ "$INST" != "$ROOT" ]] || die "[ST-NOT-AN-INSTANCE] $(shown "$INST") is this plugin's own tree, not an instance." "run /setlist:remove again with the directory of the instance to remove Setlist from."
 # An instance is one that carries .claude/sdd.json, or the stamp record:
 # a run that failed a step keeps the record so a re-run can finish, and the re-run must be let in.
-[[ -f "$INST/.claude/sdd.json" || -f "$INST/.claude/stamp-record.json" ]] || die "$(shown "$INST") has no .claude/sdd.json, so it is not a Setlist instance."
-[[ -f "$SCRIPT_DIR/setlist-delivery-lib.sh" ]] || die "scripts/setlist-delivery-lib.sh is missing beside this script."
+[[ -f "$INST/.claude/sdd.json" || -f "$INST/.claude/stamp-record.json" ]] || die "[ST-NOT-AN-INSTANCE] $(shown "$INST") has no .claude/sdd.json, so it is not a Setlist instance." "run /setlist:remove again with the directory that carries .claude/sdd.json."
+[[ -f "$SCRIPT_DIR/setlist-delivery-lib.sh" ]] || die "[ST-PLUGIN-TREE-INCOMPLETE] scripts/setlist-delivery-lib.sh is missing beside this script." "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:remove again."
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/setlist-delivery-lib.sh"
-[[ -n "${SETLIST_GIT_HOOK_NAMES:-}" ]] || die "setlist-delivery-lib.sh loaded without SETLIST_GIT_HOOK_NAMES."
+[[ -n "${SETLIST_GIT_HOOK_NAMES:-}" ]] || die "[ST-PLUGIN-TREE-INCOMPLETE] setlist-delivery-lib.sh loaded without SETLIST_GIT_HOOK_NAMES." "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:remove again."
 
 # jq, probed by output, with the stamp line-ending rule.
 case "$(printf '["x","y"]' | command jq -r '.[]' 2>/dev/null)" in *$'\r'*) jq() { command jq -b "$@"; } ;; esac
-[[ "$(jq -n 1 2>/dev/null || true)" == "1" ]] || die "jq is missing or not working here (jq -n 1 did not print 1)." # fail-open-ok: a failing jq prints nothing and refuses
+[[ "$(jq -n 1 2>/dev/null || true)" == "1" ]] || die "[ST-NO-JQ] jq is missing or not working here (jq -n 1 did not print 1)." "install or reinstall jq (jq --version names the failure), then run /setlist:remove again." # fail-open-ok: a failing jq prints nothing and refuses
 
 # --- the stamp destination set (mirrors the file plan in scripts/stamp.sh) -----
 # <dest> TAB <kind> TAB <source below the plugin root>
@@ -156,6 +174,7 @@ COUPLINGS=".claude/settings.json	.claude/hooks/scope-hook.sh
 .githooks/pre-merge-commit	.githooks/setlist-hook-lib.sh
 .claude/hooks/forge-check.sh	.claude/hooks/trunk-audit.sh
 .claude/hooks/trunk-audit.sh	.githooks/setlist-hook-lib.sh
+.claude/hooks/forge-check.sh	.githooks/setlist-hook-lib.sh
 .claude/hooks/scope-hook.sh	.claude/sdd.json
 .claude/hooks/regrounding-hook.sh	.claude/sdd.json
 .claude/hooks/stop-hook.sh	.claude/sdd.json
@@ -196,13 +215,38 @@ path_unsafe() { # path_unsafe <relative path> -> prints why it is unsafe, or not
 REC=".claude/stamp-record.json"
 HAVE_REC=0
 if [[ -e "$INST/$REC" || -L "$INST/$REC" ]]; then
-  WHY="$(path_unsafe "$REC")"; [[ -z "$WHY" ]] || die "refusing: $REC: $WHY."
-  [[ -f "$INST/$REC" && ! -L "$INST/$REC" ]] || die "refusing: $REC is not a regular file."
+  WHY="$(path_unsafe "$REC")"; [[ -z "$WHY" ]] || die "[ST-PATH-UNSAFE] refusing: $REC: $WHY." "remove the symlink the message names, then run /setlist:remove again."
+  [[ -f "$INST/$REC" && ! -L "$INST/$REC" ]] || die "[ST-RECORD-MALFORMED] refusing: $REC is not a regular file." "restore .claude/stamp-record.json from git (git checkout -- .claude/stamp-record.json), then run /setlist:remove again."
   jq -e '.record == 1 and (.files | type) == "object" and (.dirs | type) == "array"' "$INST/$REC" >/dev/null 2>&1 \
-    || die "refusing: $REC does not parse as the stamp's record, so what the stamp wrote cannot be read."
+    || die "[ST-RECORD-MALFORMED] refusing: $REC does not parse as the stamp's record, so what the stamp wrote cannot be read." "restore .claude/stamp-record.json from git (git checkout -- .claude/stamp-record.json), then run /setlist:remove again."
   HAVE_REC=1
 fi
 rec_blob() { [[ "$HAVE_REC" -eq 1 ]] || return 0; jq -r --arg p "$1" '.files[$p] // empty' "$INST/$REC"; }
+# THE FORGE CHECK ALONE: a record of mode "forge", or with no record a config recording "profile": "forge", read by
+# the reader the refresh uses, on an instance that carries no more than the forge set. That add writes no git
+# setting and no templated file but the config, so neither is read as something it wrote. With the record, a hooks
+# path set after the add alone keeps the shape. A FORGE RECORD OVER A LARGER SET is what a later stamp that kept the
+# record leaves (a retrofit by an older plugin over the add): under a config of another set, or armed beside a pre-push
+# hook or a trunk audit, the record names four files of an instance that carries the hook set, so the remove refuses
+# rather than take the check and leave the clone armed. Unarmed, it is a grow that did not finish, read below.
+FORGE_SHAPE=0; FORGE_MORE=""
+if [[ "$HAVE_REC" -eq 1 ]] && jq -e -s 'length == 1 and (.[0] | type == "object") and .[0].mode == "forge"' "$INST/$REC" >/dev/null 2>&1; then
+  FORGE_PROFILE="forge"; [[ ! -f "$INST/.claude/sdd.json" ]] || FORGE_PROFILE="$(setlist_profile "$INST/.claude/sdd.json")" || true # fail-open-ok: an unreadable config reads as not forge, and refuses below only where the instance carries more than the add
+  FORGE_MORE="$(setlist_forge_carries_more "$INST")" || FORGE_MORE=""
+  # A pre-push that neither sources the hook library nor names itself as a Setlist hook belongs to the repository, and
+  # so does a hooks path at .githooks beside it: the add is taken and that hook is left, named. A pre-push this script
+  # cannot read is read as a Setlist hook, so it refuses.
+  FORGE_REST="${FORGE_MORE//core.hooksPath is set to .githooks/}"
+  if [[ "$FORGE_MORE" == *".githooks/pre-push is present"* && -f "$INST/.githooks/pre-push" && ! -L "$INST/.githooks/pre-push" && -r "$INST/.githooks/pre-push" ]] \
+     && ! grep -q -e 'setlist-hook-lib.sh' -e 'setlist pre-push' "$INST/.githooks/pre-push" 2>/dev/null; then
+    FORGE_REST="${FORGE_REST//.githooks\/pre-push is present/}"
+  fi
+  FORGE_REST="${FORGE_REST//;/}"; FORGE_REST="${FORGE_REST// /}"
+  if [[ -z "$FORGE_REST" ]]; then FORGE_SHAPE=1
+  elif [[ "$FORGE_PROFILE" != forge || "$FORGE_MORE" == *"core.hooksPath is set to .githooks"* ]]; then
+    die "[ST-FORGE-RECORD-KEPT] refusing: .claude/stamp-record.json records the forge check alone, and this instance carries more than that set ($FORGE_MORE), so the record does not name what this instance carries." "in one commit take .claude/stamp-record.json out (git rm .claude/stamp-record.json): it is the forge add's, and this instance no longer reads as the forge check alone. Then run /setlist:remove again; with no record it reads the instance by what it carries."
+  fi
+elif [[ "$(setlist_profile "$INST/.claude/sdd.json" 2>/dev/null)" == forge ]] && ! setlist_forge_carries_more "$INST" >/dev/null; then FORGE_SHAPE=1; fi # fail-open-ok: an unreadable file reads as not the forge shape, which plans as before
 
 # Record paths outside the destination set are named and ignored. Each record key is read whole (as
 # JSON, one per line, then decoded), so a key carrying a newline is one entry, and every entry of
@@ -275,6 +319,7 @@ while IFS= read -r p; do
   if [[ -L "$INST/$p" || ! -f "$INST/$p" ]]; then LEFT_CHANGED="$LEFT_CHANGED$ps (not a regular file)"$'\n'; continue; fi
   rb="$(rec_blob "$p")"
   if [[ "$HAVE_REC" -eq 1 && -z "$rb" ]]; then LEFT_NOTOURS="$LEFT_NOTOURS$ps"$'\n'; continue; fi
+  if [[ "$FORGE_SHAPE" -eq 1 && "$HAVE_REC" -eq 0 && "$kind" == tmpl && "$p" != .claude/sdd.json ]]; then LEFT_NOTOURS="$LEFT_NOTOURS$ps"$'\n'; continue; fi
   if [[ "$HAVE_REC" -eq 0 && "$kind" == tmpl ]]; then LEFT_NOREC="$LEFT_NOREC$ps"$'\n'; continue; fi
   cur="$(git hash-object --no-filters -- "$INST/$p")"
   if [[ -n "$rb" && "$cur" == "$rb" ]]; then
@@ -306,7 +351,7 @@ for __d in .githooks .claude; do
     done < <(cd "$INST" && find "./$__d" -name '*.setlist-backup' -print0 2>/dev/null | LC_ALL=C sort -z)
   fi
 done
-[[ -z "$UNSAFE" ]] || die "refusing, because a path this would touch is not safely inside $(shown "$INST"):"$'\n'"$(printf '%s' "$UNSAFE" | sed 's/^/  /')"$'\n'"Remove the link, or run this on the instance it points into."
+[[ -z "$UNSAFE" ]] || die_list "[ST-PATH-UNSAFE] refusing, because a path this would touch is not safely inside %t:" "remove the symlink each listed path names, then run /setlist:remove again."
 
 # The couplings: a partner stays while a kept file still names it, TO A FIXED POINT:
 # a kept partner keeps its own partners, so a forge check kept for
@@ -350,7 +395,7 @@ if [[ "$HAVE_REC" -eq 1 ]]; then
     if [[ "$left" -eq 0 ]]; then RMDIRS="$RMDIRS$d"$'\n'; RMDIRS_SHOWN="$RMDIRS_SHOWN$(shown_path "$d")"$'\n'; elif [[ "$d" != specs ]]; then LEFT_WORK="$LEFT_WORK$(shown_path "$d/")"$'\n'; fi
   done < <(jq -r '.dirs[]' "$INST/$REC" | awk -F/ '{ print NF "\t" $0 }' | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2 | cut -f2-)
 fi
-[[ -z "$UNSAFE" ]] || die "refusing, because a directory this would touch is not safely inside $(shown "$INST"):"$'\n'"$(printf '%s' "$UNSAFE" | sed 's/^/  /')"
+[[ -z "$UNSAFE" ]] || die_list "[ST-PATH-UNSAFE] refusing, because a directory this would touch is not safely inside %t:" "remove the symlink each listed directory names, then run /setlist:remove again."
 
 # --- the settings ----------------------------------------------------------------
 # One line per setting: <name> TAB <action> TAB <value> TAB <what the plan says>
@@ -388,9 +433,19 @@ plan_setting() { # plan_setting <git name> <stamped value> <record key>
   # Each value read whole through the reader family: $(...) drops a trailing newline,
   # so a recorded value ending in one would pass the control-character test below and be restored cut.
   if slh_git_z "$INST" config --local -z --get "$name"; then cur="${SLH_Z[0]-}"; has=1; fi
-  if [[ "$has" -eq 0 || "$cur" != "$stamped" ]]; then
+  # The forge check alone sets neither setting, whatever value is there now (a hooks path set after the add
+  # included), so the sentence says that and no more.
+  if [[ "$FORGE_SHAPE" -eq 1 ]]; then
     now="absent"; [[ "$has" -eq 0 ]] || now="$(shown "$cur")"
-    SETTINGS="$SETTINGS$name${ROW_SEP}leave${ROW_SEP}-${ROW_SEP}is $now, not the stamped $(shown "$stamped"), so something else wrote it after the stamp; left as it is"$'\n'
+    SETTINGS="$SETTINGS$name${ROW_SEP}leave${ROW_SEP}-${ROW_SEP}is $now; the forge check alone never sets it, so it is left as it is"$'\n'
+    return 0
+  fi
+  if [[ "$has" -eq 0 || "$cur" != "$stamped" ]]; then
+    if [[ "$has" -eq 0 ]]; then
+      SETTINGS="$SETTINGS$name${ROW_SEP}leave${ROW_SEP}-${ROW_SEP}is absent, not the stamped $(shown "$stamped"): it was unset after the stamp, or a stamp or a grow stopped before it set it; left as it is"$'\n'
+    else
+      SETTINGS="$SETTINGS$name${ROW_SEP}leave${ROW_SEP}-${ROW_SEP}is $(shown "$cur"), not the stamped $(shown "$stamped"), so something else wrote it after the stamp; left as it is"$'\n'
+    fi
     return 0
   fi
   if slh_git_z "$INST" config --local -z --get "setlist-stamp.${rk}Set" && was_on="${SLH_Z[0]-}"; then
@@ -446,6 +501,10 @@ print_lists() { # print_lists <plan|result>
   else
     printf '%s\n  %s\n' "$r:" "none touched: $(shown "$INST") is not the top of its own git repository (or is a linked worktree)"
   fi
+  # A required check that never reports holds its pull request: the removal of the workflow is one.
+  if printf '%s\n' "$REMOVE_WHY" | grep -qx '.github/workflows/setlist-forge-check.yml'; then
+    printf 'The forge:\n  where the trunk requires the status check "setlist forge check", the pull request that removes the workflow cannot merge until that requirement is taken out of the ruleset.\n'
+  fi
   if [[ -n "$AREC" ]]; then
     if [[ "$1" == plan ]]; then printf 'The trunk audit record (a cache, rebuilt by the next push):\n  %s will be removed.\n' "$AREC"
     elif [[ ! -e "$INST/$AREC" ]]; then printf 'The trunk audit record:\n  %s removed.\n' "$AREC"; fi
@@ -464,7 +523,7 @@ if [[ "$MODE" == dry ]]; then
   printf 'unstamp.sh: dry run; nothing has been changed.\n'
   exit 0
 fi
-[[ -z "$CC_HERE" ]] || die "refusing to apply: $CC_HERE. Run it from a terminal outside the session, or with --dry-run."
+[[ -z "$CC_HERE" ]] || die "[ST-IN-SESSION] refusing to apply: $CC_HERE." "run the command /setlist:remove gave you from a terminal outside the Claude Code session."
 if [[ "$MODE" == ask ]]; then
   printf 'Type yes to unstamp %s: ' "$(shown "$INST")"
   ANSWER=""; IFS= read -r ANSWER || true # fail-open-ok: EOF reads as no answer, which is not yes

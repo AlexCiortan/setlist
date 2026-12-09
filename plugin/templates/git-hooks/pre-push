@@ -164,7 +164,7 @@ for cand in \
   [[ -n "$cand" && -f "$cand" ]] && { AUDIT="$cand"; break; }
 done
 if [[ -z "$AUDIT" ]]; then
-  printf 'setlist pre-push: cannot find trunk-audit.sh.\n' >&2
+  printf 'setlist pre-push [SLH-AUDIT-MISSING]: cannot find trunk-audit.sh.\n' >&2
   printf '  Refusing rather than passing: a check that cannot run has not passed.\nNext: run /setlist:upgrade in this worktree to deliver .claude/hooks/trunk-audit.sh, then push again.\n' >&2
   exit 1
 fi
@@ -175,7 +175,7 @@ for cand in "$(dirname "$0")/setlist-hook-lib.sh" "$REPO/.githooks/setlist-hook-
   [[ -f "$cand" ]] && { LIB="$cand"; break; }
 done
 if [[ -z "$LIB" ]]; then
-  printf 'setlist pre-push: cannot find setlist-hook-lib.sh beside this hook.\n' >&2
+  printf 'setlist pre-push [SLH-LIBRARY-MISSING]: cannot find setlist-hook-lib.sh beside this hook.\n' >&2
   printf '  Refusing rather than reading the trunk a second way: two readers of one value\n' >&2
   printf '  is the defect this hook was repaired for.\nNext: run /setlist:upgrade in this worktree to deliver the hook library, then push again.\n' >&2
   exit 1
@@ -185,7 +185,7 @@ fi
 
 # THE CONFIGURATION REMOVED, decided above and said here, through the library.
 # THE ROW LINE: the rows of scripts/trunk-table.md this push resolved to, one line per push.
-pp_say() { slh_line "rows %t (the rows of the plugin's scripts/trunk-table.md)" "$1"; printf 'setlist pre-push: %s\n' "$SLH_LINE" >&2; }
+pp_say() { slh_say 2 "setlist pre-push" "rows %t (the rows of the plugin's scripts/trunk-table.md)" "$1"; }
 if [[ -z "$CFG_FROM" && ( -n "${CFG_REMOVED:-}" || -n "${CFG_UNHELD:-}" ) ]]; then
   if [[ -n "${CFG_REMOVED:-}" && -n "${CFG_UNHELD:-}" ]]; then pp_say A5; elif [[ -n "${CFG_REMOVED:-}" ]]; then pp_say A3; else pp_say A4; fi
   while read -r _r _ro _lo; do
@@ -210,14 +210,10 @@ fi
 if [[ -n "$CFG_FROM" ]]; then
   CFG_TMPD="$(mktemp -d 2>/dev/null)" || CFG_TMPD=""
   if [[ -z "$CFG_TMPD" ]] || ! git -C "$REPO" show "$CFG_FROM:.claude/sdd.json" > "$CFG_TMPD/sdd.json" 2>/dev/null; then
-    printf 'setlist pre-push: the checked-out branch carries no .claude/sdd.json and the pushed commit %s does,
-' "$CFG_FROM" >&2
-    printf 'but its copy could not be read into a private workspace. Refusing rather than pushing
-' >&2
     if [[ -z "$CFG_TMPD" ]]; then
-      printf 'governed history ungoverned.\nNext: point TMPDIR at a writable directory, then push again.\n' >&2
+      slh_say 2 "setlist pre-push [SLH-NO-WORKSPACE]" "the checked-out branch carries no .claude/sdd.json and the pushed commit %t does, but its copy could not be read into a private workspace. Refusing rather than pushing governed history ungoverned. Next: point TMPDIR at a writable directory, then push again." "$CFG_FROM"
     else
-      printf 'governed history ungoverned.\nNext: run git fsck to check that the .claude/sdd.json of the pushed commit can be read, then push again.\n' >&2
+      slh_say 2 "setlist pre-push [SLH-PUSHED-CONFIG-UNREAD]" "the checked-out branch carries no .claude/sdd.json and the pushed commit %t does, but its copy could not be read into a private workspace. Refusing rather than pushing governed history ungoverned. Next: run git fsck to check that the .claude/sdd.json of the pushed commit can be read, then push again." "$CFG_FROM"
     fi
     [[ -z "$CFG_TMPD" ]] || rm -rf "$CFG_TMPD"
     exit 1
@@ -238,10 +234,10 @@ slh_require_toolchain || {
 
 TRUNK_NAME="$(slh_trunk "$REPO")" || {
   printf '\nsetlist pre-push: the recorded trunk could not be reduced to a local branch (see above).\n' >&2
-  printf 'Refusing the push: a hook that cannot establish the trunk cannot audit it.\nNext: set "trunk" in .claude/sdd.json to the local branch this project merges onto, then push again.\n' >&2
+  printf 'Refusing the push: a hook that cannot establish the trunk cannot audit it.\nNext: do what the Next line of the refusal above names, then push again.\n' >&2
   exit 1
 }
-[[ -n "$TRUNK_NAME" ]] || { printf 'setlist pre-push: the reduced trunk is empty; refusing.\nNext: set "trunk" in .claude/sdd.json to the local branch this project merges onto, then push again.\n' >&2; exit 1; }
+[[ -n "$TRUNK_NAME" ]] || { slh_say 2 "setlist pre-push [SLH-TRUNK-INVALID]" "the reduced trunk is empty; refusing. Next: report this line, with the command that printed it, as a refusal issue in the Setlist repository."; exit 1; }
 
 # THE TRUNK OF THE REMOTE MAY NOT SHARE THE LOCAL NAME, so a push to a remote trunk of another name is audited too, not only a push to the local name.
 REMOTE_ARG="${1:-}"
@@ -254,6 +250,9 @@ REMOTE_ARG="${1:-}"
 REMOTE_TRUNK=""
 REMOTE_UNREACHABLE=0
 REMOTE_EMPTY=0
+# The symbolic refs of the remote onto a branch, empty when the remote cannot be read (no alias is then known).
+REMOTE_ALIASES=""
+PP_TAB="$(printf '\t')"
 
 PUSH_REFS=""
 REMOTE_EMPTY_UNAUDITED=0
@@ -281,9 +280,28 @@ SLH_CLAIM_DECLARED="$TRUNK_NAME"
 # push reaches answers both, and the claim arms read the same heads (slh_claim_heads finds them read).
 # a remote with no branch refs at all is an EMPTY remote, and a failed query reads as empty too, so it fails closed (every pushed ref audited), never open.
 if [[ -n "$REMOTE_ARG" ]]; then
-  if _remote_refs="$(git -C "$REPO" ls-remote --symref "$CLAIM_REMOTE" HEAD 'refs/heads/*' 2>/dev/null)"; then
-    REMOTE_TRUNK="$(printf '%s\n' "$_remote_refs" | awk -F'\t' '$2 == "HEAD" && $1 ~ /^ref: refs\/heads\// { sub(/^ref: refs\/heads\//, "", $1); print $1; exit }')"
-    SLH_CLAIM_HEADS="$(printf '%s\n' "$_remote_refs" | awk -F'\t' '$2 ~ /^refs\/heads\// && $1 !~ /^ref: /')"
+  # Protocol 2 on the command line, over every config scope: only that protocol lists the symbolic refs of branches,
+  # so under 0 or 1 a push through an alias of the trunk would read as an ordinary branch.
+  if _remote_refs="$(git -C "$REPO" -c protocol.version=2 ls-remote --symref "$CLAIM_REMOTE" HEAD 'refs/heads/*' 2>/dev/null)"; then
+    # READ IN THE SHELL, one line at a time on its tab: a text tool that died here left the heads empty, and an
+    # empty list reads as an empty remote, so the claim arms read nothing. Three things are kept:
+    # the branch HEAD names, every branch with its id, and each branch the remote holds as a symbolic ref
+    # (REMOTE_ALIASES, "<alias><tab><target>" a line), which a push through the alias moves.
+    REMOTE_TRUNK=""; SLH_CLAIM_HEADS=""; REMOTE_ALIASES=""
+    while IFS="$PP_TAB" read -r _rl1 _rl2; do
+      case "$_rl1" in
+        'ref: refs/heads/'?*)
+          if [[ "$_rl2" == HEAD ]]; then [[ -n "$REMOTE_TRUNK" ]] || REMOTE_TRUNK="${_rl1#ref: refs/heads/}"
+          elif [[ "$_rl2" == refs/heads/?* ]]; then REMOTE_ALIASES="$REMOTE_ALIASES${_rl2#refs/heads/}$PP_TAB${_rl1#ref: refs/heads/}
+"
+          fi ;;
+        'ref: '*) ;;
+        *) [[ "$_rl2" != refs/heads/* ]] || SLH_CLAIM_HEADS="$SLH_CLAIM_HEADS${SLH_CLAIM_HEADS:+
+}$_rl1$PP_TAB$_rl2" ;;
+      esac
+    done <<PPREMOTEREFS
+$_remote_refs
+PPREMOTEREFS
     # shellcheck disable=SC2034  # read by slh_claim_heads in the sourced library
     SLH_CLAIM_HEADS_READ=1
     [[ -n "$SLH_CLAIM_HEADS" ]] || REMOTE_EMPTY=1
@@ -309,14 +327,18 @@ done
 if [[ -z "$CFG_TMPD" ]]; then
   CFG_TMPD="$(mktemp -d 2>/dev/null)" || CFG_TMPD=""
   if [[ -z "$CFG_TMPD" ]]; then
-    printf "setlist pre-push: a private workspace for the pushed commits' own .claude/sdd.json could not be made.\n" >&2
-    printf 'Refusing rather than choosing the trunk from the working tree alone.\nNext: point TMPDIR at a writable directory, then push again.\n' >&2
+    slh_say 2 "setlist pre-push [SLH-NO-WORKSPACE]" "a private workspace for the pushed commits' own .claude/sdd.json could not be made. Refusing rather than choosing the trunk from the working tree alone. Next: point TMPDIR at a writable directory, then push again."
     exit 1
   fi
 fi
 # The claim trunk tip of the remote when held (C4, D4 read it); the fork point of a claim is taken against it, else
 # the tracking ref of that name, else the local trunk (the date of table C).
-PP_RTRUNK="$(printf '%s\n' "${SLH_CLAIM_HEADS:-}" | SLH_REF="refs/heads/$CLAIM_TRUNK" awk '$2 == ENVIRON["SLH_REF"] { print $1; exit }')"
+PP_RTRUNK=""
+while IFS="$PP_TAB" read -r _rl1 _rl2; do
+  [[ -z "$PP_RTRUNK" && "$_rl2" == "refs/heads/$CLAIM_TRUNK" ]] && PP_RTRUNK="$_rl1"
+done <<PPRTRUNK
+${SLH_CLAIM_HEADS:-}
+PPRTRUNK
 [[ -z "$PP_RTRUNK" ]] || git -C "$REPO" cat-file -e "$PP_RTRUNK^{commit}" 2>/dev/null || PP_RTRUNK=""
 PP_TRUNK_OID="$(git -C "$REPO" rev-parse -q --verify "refs/heads/$TRUNK_NAME^{commit}" 2>/dev/null || true)" # fail-open-ok: no local trunk tip, no alias (D4)
 PP_FORK="${CLAIM_PUSHED_TRUNK:-$PP_RTRUNK}"
@@ -324,21 +346,36 @@ PP_FORK="${CLAIM_PUSHED_TRUNK:-$PP_RTRUNK}"
 _decl_said="this checkout's .claude/sdd.json"
 [[ -z "$CFG_FROM" ]] || _decl_said="the configuration of the pushed commit $CFG_FROM"
 
-pp_audit() { # pp_audit <audit args...>: the audit with its report shown as it runs; its exit, or 2 when it ended 0 or 1 without its tally line
+pp_audit() { # pp_audit <audit args...>: the audit with its report shown as it runs; its exit 0 or 1, else 2 after a coded line
   local f rc
-  f="${CFG_TMPD:-}/audit.out"; [[ -n "${CFG_TMPD:-}" ]] || { printf 'setlist pre-push: no private workspace to read the trunk audit report in.\nNext: point TMPDIR at a writable directory, then push again.\n' >&2; return 2; }
+  f="${CFG_TMPD:-}/audit.out"; [[ -n "${CFG_TMPD:-}" ]] || { slh_say 2 "setlist pre-push [SLH-NO-WORKSPACE]" "no private workspace to read the trunk audit report in. Next: report this line, with the command that printed it, as a refusal issue in the Setlist repository."; return 2; }
   bash "$AUDIT" "$@" | tee "$f"; rc="${PIPESTATUS[0]}"
-  if [[ "$rc" -le 1 ]] && ! grep -qE '^audited [0-9]+ commits on ' "$f" 2>/dev/null; then
-    printf 'setlist pre-push: the trunk audit ended at exit %s without the line that counts what it audited, so it did not finish reading; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$rc" >&2
+  # A CRASH IS NEVER A VERDICT. Exit 1 is a violation and 2 a refusal the audit printed with its own Next line;
+  # any other exit (a signal, an interpreter that died) read nothing it could report, so it is named a crash.
+  if [[ "$rc" -ge 3 ]]; then
+    printf 'setlist pre-push [SLH-AUDIT-CRASHED]: the trunk audit ended at exit %s without a verdict (a signal or a crash), so it read nothing it could report; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$rc" >&2
+    rc=2
+  elif [[ "$rc" -le 1 ]] && ! grep -qE '^audited [0-9]+ commits on ' "$f" 2>/dev/null; then
+    printf 'setlist pre-push [SLH-AUDIT-CRASHED]: the trunk audit ended at exit %s without the line that counts what it audited, so it did not finish reading; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$rc" >&2
     rc=2
   fi
   return "$rc"
+}
+pp_alias_of_trunk() { # pp_alias_of_trunk <branch> <the own trunk of the tip>: 0 when the remote holds <branch> as a symbolic ref onto the trunk
+  local al tg
+  while IFS="$PP_TAB" read -r al tg; do
+    [[ -n "$al" && "$al" == "$1" ]] || continue
+    [[ "$tg" == "$TRUNK_NAME" || ( -n "$2" && "$tg" == "$2" ) || "$tg" == "$CLAIM_TRUNK" || ( -n "$REMOTE_TRUNK" && "$tg" == "$REMOTE_TRUNK" ) ]] && return 0
+  done <<PPALIASES
+$REMOTE_ALIASES
+PPALIASES
+  return 1
 }
 # THE RESOLVER: each pushed ref resolves to its rows of tables B, C and D in the plugin
 # scripts/trunk-table.md, which states every decision this hook takes; the arms below dispatch on the ids.
 # shellcheck disable=SC2034 # the library reads SLH_CLAIM_ST*, SLH_SCAN_*; the frame and floor belong to the audit (F)
 pp_rows() { # pp_rows <i>: PP_B, PP_C, PP_D and the facts they read (PP_OWN, PP_OWN_SAID, PP_TIP; PP_DA, PP_RT: how a D row is audited)
-  local lo="${PP_LO[$1]}" r="${PP_R[$1]}" n="${PP_R[$1]#refs/heads/}" t st
+  local lo="${PP_LO[$1]}" r="${PP_R[$1]}" n="${PP_R[$1]#refs/heads/}" t st _mb
   PP_B=""; PP_C=""; PP_D=""; PP_DA=""; PP_OWN=""; PP_TIP=""; PP_RT="${PP_RO[$1]}"; t=""; SLH_SCAN_EXCLUSIONS_STATE=""
   PP_SCFG="${SLH_SDD:-$REPO/.claude/sdd.json}"; SLH_SCAN_CFG_SAID="$_decl_said"
   PP_OWN_SAID="carries no .claude/sdd.json of its own"
@@ -357,7 +394,16 @@ pp_rows() { # pp_rows <i>: PP_B, PP_C, PP_D and the facts they read (PP_OWN, PP_
     t="$(SLH_SDD="$PP_OWN" slh_trunk "$REPO" 2>/dev/null)" || t="" # fail-open-ok: a tip whose trunk cannot be read adds no trunk; the other readings still decide
     if [[ -n "$t" ]]; then PP_OWN_SAID="declares $t in its own .claude/sdd.json"; else PP_OWN_SAID="carries a .claude/sdd.json whose trunk could not be read"; fi
   fi
-  if [[ -n "$PP_OWN" ]]; then PP_B=B6; PP_SCFG="$PP_OWN"; SLH_SCAN_CFG_SAID="the .claude/sdd.json of the pushed commit ${lo:0:12}"; else PP_B=B7; fi
+  if [[ -n "$PP_OWN" ]]; then PP_B=B6; PP_SCFG="$PP_OWN"; SLH_SCAN_CFG_SAID="the .claude/sdd.json of the pushed commit ${lo:0:12}"; else
+    PP_B=B7
+    # A BRANCH THAT DROPS ITS CONFIGURATION is read under the copy of the trunk commit it leaves from (the merge
+    # base with the trunk commit this push reads; the first git prints), so an exclusion added in the checkout
+    # and not committed scopes nothing there. The copy in the checkout only when that commit carries none.
+    if [[ -n "$PP_FORK" ]] && _mb="$(git -C "$REPO" merge-base "$lo" "$PP_FORK" 2>/dev/null)" && [[ -n "$_mb" ]] \
+       && git -C "$REPO" show "$_mb:.claude/sdd.json" > "$CFG_TMPD/fork.json" 2>/dev/null; then
+      PP_SCFG="$CFG_TMPD/fork.json"; SLH_SCAN_CFG_SAID="the .claude/sdd.json of the trunk commit ${_mb:0:12} this branch leaves from"
+    fi
+  fi
   SLH_CLAIM_ST_AT=""
   if st="$(slh_claim_stamp "$REPO" "$lo" "$PP_FORK")"; then
     SLH_CLAIM_ST_AT="$lo"; SLH_CLAIM_ST="${st%% *}" # the arms read this answer, not the stamp of the tip again
@@ -374,6 +420,11 @@ pp_rows() { # pp_rows <i>: PP_B, PP_C, PP_D and the facts they read (PP_OWN, PP_
     # under the copy of the tip itself; that of the working tree, said in the report; never that of a sibling
     if [[ -n "$PP_OWN" ]]; then PP_D=D1; elif [[ -z "$CFG_FROM" ]]; then PP_D=D2; else PP_D=D3; fi
     PP_DA="$PP_D"
+  elif pp_alias_of_trunk "$n" "$t"; then
+    # A BRANCH THE REMOTE HOLDS AS A SYMBOLIC REF ONTO ITS TRUNK: the remote moves the trunk itself, so the push is
+    # audited as one to the trunk, from the id the remote gives for the alias, which is the id of its trunk.
+    PP_D=D8
+    if [[ -n "$PP_OWN" ]]; then PP_DA=D1; elif [[ -z "$CFG_FROM" ]]; then PP_DA=D2; else PP_DA=D3; fi
   elif [[ -n "$PP_TRUNK_OID" && "$lo" == "$PP_TRUNK_OID" ]]; then
     # THE TRUNK UNDER ANOTHER NAME (main:staging): audited from the remote tip of the ref,
     # else the remote trunk tip; nothing to audit when the remote trunk holds the commit.
@@ -409,7 +460,7 @@ for ((i = 0; i < PP_N; i++)); do
     B1) continue ;; # a deletion: no history arrives, so nothing is scanned or audited
     B3) slh_refuse "SLH-TAG-UNSCANNABLE" "tag %t does not resolve to a commit here, so what it publishes cannot be read. Refusing rather than pushing unscanned history. Next: run git cat-file -t %t here to see what the tag names." "${rref#refs/tags/}" "${rref#refs/tags/}"
       continue ;;
-    B2) # HISTORY: ruling PP-08 (plugin v1.0.0): A TAG PUSH CARRIES HISTORY AND IS SCANNED, because a tag can name a commit no branch reaches (SC sub-hole 5).
+    B2) # A TAG PUSH CARRIES HISTORY AND IS SCANNED, because a tag can name a commit no branch reaches.
       tname="${rref#refs/tags/}"
       # THE RANGE IS WHAT THE REMOTE DOES NOT HOLD, by the rule of a new branch below: the tagged history
       # less what the remote-tracking refs of this remote carry, the whole history when there are none.
@@ -455,8 +506,8 @@ The two ways through: push the trunk directly so the audit reads it, or require 
   case "$PP_D" in
     # The current remote tip of this ref travels with the pushed tip: the audit walks
     # from where the two meet, so a frame at the pushed tip cannot skip the commits of the push.
-    D1|D2|D3|D4) PUSH_REFS="$PUSH_REFS $_loid:$PP_RT:$PP_DA" ;;
-    D5) # AN EMPTY REMOTE HAS NO TRUNK YET, AND THE INSTANCE DECLARES ONE (spec 0203): the declared trunk
+    D1|D2|D3|D4|D8) PUSH_REFS="$PUSH_REFS $_loid:$PP_RT:$PP_DA" ;;
+    D5) # AN EMPTY REMOTE HAS NO TRUNK YET, AND THE INSTANCE DECLARES ONE: the declared trunk
       # is audited; any other branch is named here, unaudited, and never stands in for the trunk.
       slh_report "SLH-REF-NOT-AUDITED" "no trunk audit ran for %t: the remote %t is empty, so it has no trunk yet, and this hook audits the declared trunk alone: %t declares %t, and this tip %t. If the host makes this branch its default because it arrived first, unaudited work becomes that default. \
 Push the trunk first, and require the stamped forge check on the trunk, which judges every merge into it." "$rref" "${REMOTE_ARG:-}" "$_decl_said" "$TRUNK_NAME" "$PP_OWN_SAID"
@@ -535,7 +586,12 @@ if [[ "$RC" -eq 0 ]]; then
   # fail-open-ok: the audit ran and reported a clean trunk. This is the allow.
   exit 0
 fi
-# The exit-2 lines of the audit and the two lines of pp_audit each end on their own Next line, so the refusal ends there.
+# Exit 2 (a refusal by the audit itself, or a crash pp_audit named) ends on its own Next line, so the refusal ends there.
+# Only exit 1 is a history violation; any other status is refused as a crash, never read as one.
 [[ "$RC" -ne 2 ]] || exit 1
+if [[ "$RC" -ne 1 ]]; then
+  printf 'setlist pre-push [SLH-AUDIT-CRASHED]: the trunk audit ended at exit %s without a verdict (a signal or a crash), so it read nothing it could report; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$RC" >&2
+  exit 1
+fi
 printf '\nsetlist pre-push: the trunk carries work that did not arrive through a closed spec.\nNext: do what the Next line of each violation the audit printed above names, then push again.\n' >&2
 exit 1

@@ -30,6 +30,9 @@ refresh below will say the same thing again rather than let it pass unnoticed.
 
 ## 1. Establish old and new
 
+A forge add (`"profile": "forge"`, Part 8b) runs section 3's refresh alone:
+skip sections 1, 2 and 4 and the `AGENTS.md` step, and say so.
+
 - The OLD edition is the framework markdown committed in this repo:
   `setlist.md` (a pre-cutover instance carries it under the edition's
   original filename instead, one framework markdown at the root; an instance
@@ -100,7 +103,24 @@ When the instance predates this plugin, also:
   would change, and `--apply` before the path performs it (on "cannot write ...
   here; nothing has been changed", stop and tell the human to run it from a
   terminal or approve the unsandboxed retry; never edit settings or the mode
-  to get past it). The script
+  to get past it). **`grow`** (`/setlist:upgrade grow`): run the refresh with
+  `--grow` to report, then `--apply --grow`, which takes a solo instance to the
+  full set: it removes `"profile"` from `.claude/sdd.json` and delivers what solo
+  left out, one step per run, said in the report; run again it says there is
+  nothing to grow. Commit both with the upgrade. The other way has no script: an
+  existing one-person instance adds `"profile": "solo"` to `.claude/sdd.json` and
+  deletes its unfilled `.github/CODEOWNERS` by hand, in one commit through a spec
+  or chore (both are protected paths). **A forge add** (`"profile": "forge"`,
+  the forge check alone, Part 8b): the refresh refreshes the check and its
+  library and records the version over them; it delivers a missing workflow and nothing else, writes
+  no git setting and arms nothing, and the files above (session hooks, git
+  hooks, settings, the ownership file) are not this instance's. Its grow to
+  solo is one step, Part 8b's: `/setlist:retrofit` with the solo answer on a
+  branch of the trunk merges the config, records `audit.baseline` where
+  Part 8b says, unless one is declared, writes one record and arms; `--grow` refuses a forge add and
+  names that step. Merge the grow pull request before any other: one merged on
+  the trunk first is named by the first push, and one commit setting
+  `audit.baseline` to that merge clears it. The script
   establishes DIRECTION from the version the instance records, and refuses to
   move an instance backwards. A byte comparison alone cannot tell newer from
   older, which is how a session once installed the older hooks over the newer
@@ -119,7 +139,9 @@ When the instance predates this plugin, also:
   merging that branch conflicts on `.claude/sdd.json`, and either value is
   sound), the two
   wiring files (`.github/workflows/setlist-forge-check.yml`,
-  `.github/CODEOWNERS`) are delivered when ABSENT and otherwise reported by
+  `.github/CODEOWNERS`) are delivered when ABSENT (the ownership file not on an
+  instance whose `.claude/sdd.json` records `"profile": "solo"`, where the
+  report's profile line says what it found) and otherwise reported by
   file and left as is (they are the team's; an ownership file that does not
   name `/.github/` is told so by path), the `gates` block is written on an
   instance that lacks it (see the v1.14 bullet below), and the plugin
@@ -195,7 +217,8 @@ When the instance predates this plugin, also:
   (`SLH-EDITION-DRIFT`), or that names a model-ladder tier beside a model alias
   the new edition's model table binds to a different tier (`SLH-BINDING-DRIFT`), each
   with its file, its line, the string found and the value the edition holds.
-  Quote the block to the human verbatim, the way section 0 quotes the skew check.
+  A run that finds none prints no heading. Quote what it prints to the human
+  verbatim, the way section 0 quotes the skew check.
   Then take the lines one at a time: a CURRENT-STATE sentence is rewritten to the
   value named beside it, in this chore's own commits; a PROVENANCE citation (the
   edition a field arrived in) is left as written and recorded as reconciled under
@@ -262,12 +285,12 @@ When the instance predates this plugin, also:
   `AGENTS.md` exists, it is the project's: surface the diff instead of
   overwriting, and tell the human that Claude Code reads `CLAUDE.md` where both
   exist.
-- **Every dated addition and every edition's delta, v1.7 to v1.27**: read
+- **Every dated addition and every edition's delta, v1.7 to v1.28**: read
   `${CLAUDE_PLUGIN_ROOT}/skills/upgrade/references/deltas.md` and walk each entry whose edition or plugin
   version lies after the instance's recorded one, in order. It holds the
   `release` block, the git hooks and their config, the per-push escape, the git
   identity, the `Spec-hash:` field, the attestation block, the diagram half, the
-  status record, and the v1.14 to v1.27 deltas, each with the edits it offers and
+  status record, and the v1.14 to v1.28 deltas, each with the edits it offers and
   what it migrates (most migrate nothing). An entry you skip is an edit the
   instance never receives.
 

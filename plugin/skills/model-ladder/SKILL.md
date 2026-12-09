@@ -64,7 +64,10 @@ held in one table the edition's Changelog updates per edition.
   (Part 2) the harness also retries once on the previous model of the same tier
   when the API refuses the model an alias resolves to; its changelog does not
   say whether that retry is announced, and a refusal provoked here on
-  2026-10-07 reached no retry (row H16). Do not read either kind of
+  2026-10-07 reached no retry (row H16). What a person sees differs by surface
+  (rows H28 and H29): a footer line in the terminal while a flagged message has
+  the session on another model, a note in the VS Code extension when a fallback
+  model answers, neither in a headless run. Do not read either kind of
   turn as evidence about the tier. Give each one a journal line, a single-turn
   change inside a tier included, so the record names the model that decided.
 
