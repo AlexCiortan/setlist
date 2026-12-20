@@ -120,7 +120,7 @@ BEGIN { audit = (ARGV[1] ~ /trunk-audit\.sh$/) }
   if (line ~ /\\$/) { cont = substr(line, 1, length(line) - 1); next }
   cont = ""
   if (line ~ /^[ \t]*#/) next
-  if (line ~ /^(slh_line|slh_line_next|slh_say|slh_say_items|slh_refuse|slh_report|slh_items|die|audit_violation_line|audit_violation|audit_subject|audit_what|audit_git_refuse|audit_git|audit_git_z)\(\) *\{/) { skip = (line !~ /\}[ \t]*(#.*)?$/); next }
+  if (line ~ /^(slh_line|slh_line_next|slh_say|slh_say_items|slh_refuse|slh_report|slh_items|die|audit_violation_line|audit_violation|audit_subject|audit_what|audit_git_refuse|audit_git|audit_git_z|audit_changed)\(\) *\{/) { skip = (line !~ /\}[ \t]*(#.*)?$/); next }
   if (skip) { if (line ~ /^\}/) skip = 0; next }
   s = line
   while (match(s, /(^|[^A-Za-z0-9_])(slh_refuse|slh_report|audit_violation_line|audit_violation) "SLH-[A-Z0-9-]+" /)) {
@@ -145,7 +145,7 @@ BEGIN { audit = (ARGV[1] ~ /trunk-audit\.sh$/) }
       emit("die", c, s, start, 1); s = substr(s, 2)
     }
     s = line
-    while (match(s, /(^|[^A-Za-z0-9_])audit_git(_z|_refuse)? /)) {
+    while (match(s, /(^|[^A-Za-z0-9_])audit_(changed|git(_z|_refuse)?) /)) {
       pr = substr(s, RSTART, RLENGTH); sub(/^[^a]/, "", pr); sub(/ $/, "", pr)
       s = substr(s, RSTART + RLENGTH)
       if (pr == "audit_git") { sub(/^[ \t]*("\$[A-Za-z_]+"|[A-Za-z_]+)[ \t]+/, "", s) }
@@ -263,7 +263,7 @@ jq -n --arg t "$P25_T" '{scaffolded: true, trunk: $t, gate_command: "true", scan
 printf 'x\n' > "$P25_I/src/a" && git -C "$P25_I" add -A && git -C "$P25_I" commit -qm stamp && printf 'y\n' >> "$P25_I/src/a" && git -C "$P25_I" commit -qam direct
 P25_OUT="$(audit_direct "$P25_I" 2>&1)"; P25_RC=$? # read by the 0213 differential's direct-call arm (spec 0228, E2)
 # S3.27 and S6.4 (the validator's E7): the header's instance path and each role by the plain-or-name kind.
-if [[ "$P25_RC" -eq 1 ]] && grep -qxF "trunk audit: \"$(cd "$P25_I" && pwd)\"" <<< "$P25_OUT" \
+if [[ "$P25_RC" -eq 1 ]] && grep -qxF "trunk audit: \"${P25_I##*/}\"" <<< "$P25_OUT" \
    && grep -qF 'roles: "src", "src   config: 02233cf"   config: working tree' <<< "$P25_OUT"; then
   ok "0225 sites a: the audit header quotes an instance path with a space and a role list holding a role with spaces and a config:, so no field is forged"
 else bad "0225 sites a: the audit header quotes an instance path with a space and a role list holding a role with spaces and a config:, so no field is forged" "rc=$P25_RC [$(head -3 <<< "$P25_OUT" | cat -v | tr '\n' '|' | cut -c1-300)]"; fi
@@ -367,8 +367,8 @@ else
   if [[ "$P34_RC" -eq 0 && "$P34_OUT" == "refusal index: clean ("*" lines, "*" codes)" ]]; then ok "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions ($P34_OUT)"
   else bad "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions" "rc=$P34_RC $(printf '%s' "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
   P34_OUT="$(bash "$P34_GEN" --prove 2>&1)"; P34_RC=$?
-  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == *"PROVE: all eleven readings as expected"* ]]; then ok "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); the control clean"
-  else bad "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); the control clean" "rc=$P34_RC $(grep -v '^PROVE ok' <<< "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
+  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == *"PROVE: all fifteen readings as expected"* ]]; then ok "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); the control clean"
+  else bad "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); the control clean" "rc=$P34_RC $(grep -v '^PROVE ok' <<< "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
 fi
 fi
 # <<< SHARD-END refusal-index-0234
@@ -378,7 +378,7 @@ if shard_region refusal-line-0234; then
 # THE LINE A REFUSAL ENDS WITH (spec 0234, row 40). A refused commit prints one fixed line naming the refusal
 # index, once and last, from the library's common exit; a chained hook refusing through the pass-through
 # (commit-msg) prints SLH-CHAIN-REFUSED and then the same line, once.
-P34_SENT="setlist: every code in brackets above is listed in the refusal index, Appendix D of setlist-operations.md, at this project root from edition v1.26 on and in the Setlist plugin."
+P34_SENT="setlist: look up a code in brackets above in the refusal index, Appendix D of setlist-operations.md, at this project root or in the Setlist plugin."
 P34_I="$WORK/p34-line"; mkdir -p "$P34_I" && git -C "$P34_I" init -q && git -C "$P34_I" symbolic-ref HEAD refs/heads/main
 git -C "$P34_I" config user.email u@x.test; git -C "$P34_I" config user.name u; git -C "$P34_I" config commit.gpgsign false
 printf 'project_name=U\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$P34_I.answers"
@@ -682,6 +682,16 @@ p25_d_attest() { # six ACTIVE specs, one approval state each, custody signer, at
   p25_git "$d" "$3" commit -q -m "p25 attest"
 }
 
+p25_d_attest_revised() { # a REVISED spec with a hostile file name, role-path work staged: SLH-ATTEST-REVISED
+  p25_cw "$1" "$2" attestrev || return 1
+  p25_sdd "$P25_D" '.attestation={"required":true,"custody":"signer","verify_with":".claude/ap.pub"}'
+  printf 'p25 no key\n' > "$P25_D/.claude/ap.pub"
+  printf '# Spec 0001\n\nStatus: REVISED\n\n## Goal\n\nx\n' > "$P25_D/specs/0001-$P25_FNAME.md"
+  p25_status "$P25_D" 0001:REVISED; p25_qc "$P25_D" "p25 revised fixture"
+  printf 'feature\n' > "$P25_D/src/feature.txt"; git -C "$P25_D" add -A >/dev/null 2>&1
+  p25_git "$P25_D" "$3" commit -q -m "p25 revised"
+}
+
 p25_d_attest_custody() { # a custody nobody can verify, hostile: SLH-ATTEST-UNVERIFIABLE
   local d
   p25_cw "$1" "$2" attestcustody || return 1; d="$P25_D"
@@ -761,6 +771,14 @@ p25_d_attest_push() { # forge custody at push, a hostile branch: SLH-ATTEST-DEFE
   git -C "$d" checkout -q -b "f-$P25_REF"
   printf 'feature\n' > "$d/src/feature.txt"; p25_qc "$d" "p25 feature"
   p25_git "$d" "$3" push -q origin "f-$P25_REF"
+}
+
+p25_d_alias() { # a hostile trunk, and a hostile branch the remote holds as a symbolic ref onto it,
+                # deleted by name: SLH-TRUNK-ALIAS-DELETE
+  local fx dst
+  fx="$(p25_fx tpush "$1" "$2")"; dst="$(p25_dest "$2" alias)"; p25_copy "$fx" "$dst" || return 1
+  git --git-dir="$dst/remote.git" symbolic-ref "refs/heads/a-$P25_REF" "refs/heads/$P25_TRUNK"
+  p25_git "$dst/i" "$3" push -q origin ":refs/heads/a-$P25_REF"
 }
 
 p25_d_claims() { # the claim arms at push, a hostile trunk and branch and spec file names
@@ -1124,6 +1142,21 @@ exit 0
   p25_git "$d" "$3" commit -q -m "p25 gitfail"
 }
 
+p25_d_awkstop() { # an awk that stops at the program named: over a staged spec whose name carries the hostile bytes, and
+                  # over a config that declares tiers with a jq that stops at them: SLH-NO-TOOLCHAIN, SLH-UNREADABLE-CONFIG
+  local d w="$2/awkstop.bin"
+  mkdir -p "$w/a" "$w/j" || return 1
+  printf '#!/bin/bash\ncase "$*" in *incmt*) exit 5 ;; esac\nexec %q "$@"\n' "$(command -v awk)" > "$w/a/awk"
+  printf '#!/bin/bash\ncase "$*" in *".gates // null"*) exit 5 ;; esac\nexec %q "$@"\n' "$(command -v jq)" > "$w/j/jq"
+  chmod +x "$w/a/awk" "$w/j/jq"
+  p25_cw "$1" "$2" awkstop || return 1; d="$P25_D"
+  printf '# Spec 0001\n\nStatus: CLOSED\n\n## Goal\n\np25 awkstop\n' > "$d/specs/0001-$P25_REF.md"
+  git -C "$d" add -A >/dev/null 2>&1
+  P25_PATH="$w/a:$PATH" p25_git "$d" "$3" commit -q -m "p25 awkstop"
+  p25_sdd "$d" '.gates={commit:$v,close:$v,push:$v}' --arg v "$P25_VAL"
+  P25_PATH="$w/j:$PATH" p25_git "$d" "$3" commit -q -m "p25 jqstop"
+}
+
 p25_d_refresh_drift() { # the refresh's drift report over a skill file named with the hostile bytes (C1 and
                         # bidi only where the platform refuses the rest in a name), carrying a stale edition
                         # line and a binding line: SLH-EDITION-DRIFT and SLH-BINDING-DRIFT (spec 0237, fix round 4)
@@ -1139,10 +1172,10 @@ p25_d_refresh_drift() { # the refresh's drift report over a skill file named wit
 # --- the runner ----------------------------------------------------------------------------
 
 P25_DRIVERS="p25_d_auditcrash p25_d_pathctl p25_d_trunk p25_d_roles p25_d_chain p25_d_exclusions p25_d_gate p25_d_attest
-p25_d_attest_custody p25_d_gitfail p25_d_scan p25_d_scan_tip p25_d_scan_render p25_d_scan_range
-p25_d_attest_push p25_d_claims p25_d_config p25_d_remote p25_d_close p25_d_diagrams p25_d_squash
+p25_d_attest_custody p25_d_attest_revised p25_d_gitfail p25_d_scan p25_d_scan_tip p25_d_scan_render p25_d_scan_range
+p25_d_attest_push p25_d_alias p25_d_claims p25_d_config p25_d_remote p25_d_close p25_d_diagrams p25_d_squash
 p25_d_audit_page p25_d_audit_record p25_d_parentless p25_d_baseline p25_d_shallow p25_d_caseprobe
-p25_d_auditlib p25_d_refresh_drift"
+p25_d_auditlib p25_d_awkstop p25_d_refresh_drift"
 
 p25_codes() { LC_ALL=C grep -aoE 'SLH-[A-Z0-9]+(-[A-Z0-9]+)*' "$1" 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 
@@ -1178,6 +1211,7 @@ P25_TABLE="SLH-ATTEST-DEFERRED|drive|p25_d_attest_push|branch name (C1, bidi) in
 SLH-ATTEST-MALFORMED|drive|p25_d_attest|spec file name
 SLH-ATTEST-MISSING|drive|p25_d_attest|spec file name
 SLH-ATTEST-OK|drive|p25_d_attest|spec file name (the signed case needs ssh-keygen; without it the spec reads UNSIGNED and the row FAILs as unreached)
+SLH-ATTEST-REVISED|drive|p25_d_attest_revised|spec file name
 SLH-ATTEST-STALE|drive|p25_d_attest|spec file name
 SLH-ATTEST-SUBJECT|drive|p25_d_attest|spec file name
 SLH-ATTEST-UNSIGNED|drive|p25_d_attest|spec file name, attestation custody (verify_with, a file name)
@@ -1235,7 +1269,7 @@ SLH-NO-DIAGRAM-FIELD|drive|p25_d_close|trunk (C1, bidi) in the merge's lines; it
 SLH-NO-GATE-COMMAND|fixed|-|$P25_FIXED
 SLH-NO-JQ|fixed|-|$P25_FIXED
 SLH-NO-QA-VERDICT|drive|p25_d_close|trunk (C1, bidi) in the merge's lines; its value is a spec number
-SLH-NO-TOOLCHAIN|fixed|-|$P25_FIXED
+SLH-NO-TOOLCHAIN|drive|p25_d_awkstop|spec file name (C1, bidi: a staged name), in what was being read when awk stopped
 SLH-OCTOPUS-MERGE|drive|p25_d_audit_page|commit subject, trunk (C1, bidi)
 SLH-OWNS-CODEOWNERS|drive|p25_d_squash|declared file name (C1, bidi: staged), identity (user.email, one line)
 SLH-OWNS-CODEOWNERS-UNRESOLVED|drive|p25_d_squash|declared file name (C1, bidi: staged), identity (user.email, one line)
@@ -1266,8 +1300,9 @@ SLH-SPEC-DUPLICATE|drive|p25_d_audit_page|spec file name, commit subject
 SLH-STATUS-MISSING|fixed|-|$P25_FIXED
 SLH-TAG-UNSCANNABLE|drive|p25_d_scan|tag name (C1, bidi)
 SLH-TRUNK-INVALID|fixed|-|$P25_FIXED
+SLH-TRUNK-ALIAS-DELETE|drive|p25_d_alias|branch name and trunk (C1, bidi)
 SLH-TRUNK-NOT-A-BRANCH|drive|p25_d_trunk|trunk (a config value, all five bytes)
-SLH-UNREADABLE-CONFIG|fixed|-|$P25_FIXED
+SLH-UNREADABLE-CONFIG|drive|p25_d_awkstop|the gate commands, beside a jq that stops: the value printed is the name of the tier
 SLH-UNSPECCED-MERGE|drive|p25_d_audit_page|commit subject
 SLH-VERSION-COMPARE-FAILED|drive|p25_d_close|trunk (C1, bidi) in the merge's lines; its value is awk's exit status (the comparison awk failed by a wrapper, the suite's own 0220 r6 builder)
 SLH-VERSION-DOWN|drive|p25_d_audit_page|plugin.version (C1, bidi: a value with a control byte reads as no stamp), commit subject
@@ -1466,10 +1501,10 @@ if ps_m "$PS_M"; then
   jq --arg v "99.0.0+$(ps_v ro)" '.plugin.version = $v' "$PS_W/sdd.keep" > "$PS_M/.claude/sdd.json"
   ps_run "$PS_W/o.out" refresh-instance.sh "$PS_M"
   cp "$PS_W/sdd.keep" "$PS_M/.claude/sdd.json"
-  PS_T="Zro"; [ "$PS_NOCTL" = 1 ] || PS_T="$PS_T Zip"
+  PS_T="Zro"
   ps_assert "refresh refusing a newer recorded version" "$PS_W/o.out" $PS_T
   SETLIST_ADOPT_HOOKSPATH=0 ps_run "$PS_W/a.out" refresh-instance.sh --apply "$PS_M"
-  PS_T="Zgc Zrv"; [ "$PS_NOCTL" = 1 ] || PS_T="$PS_T Zfh Zip"
+  PS_T="Zgc Zrv"; [ "$PS_NOCTL" = 1 ] || PS_T="$PS_T Zfh"
   ps_assert "refresh --apply M" "$PS_W/a.out" $PS_T
   if [ "$PS_NOCTL" = 1 ]; then skip "0237 printer sweep symlink target: a link target carrying control bytes (not created on Git for Windows)"
   else
@@ -1591,35 +1626,18 @@ SLH-ATTEST-DEFERRED|{text}: spec {text}'s approval is declared under
 SLH-ATTEST-OK|{text}: {name} is covered by a valid approval at
 SLH-BASELINE-UNWALKED|{text} commit(s) on the first-parent line below 
 SLH-BINDING-DRIFT|names the {value} tier beside "{value}"; Part 2 
-SLH-CHAIN-UNREACHABLE|"hooks_chain" in .claude/sdd.json names Setlist'
-SLH-CHAIN-UNREACHABLE|.claude/sdd.json does not parse, so its "hooks_c
-SLH-CHAIN-UNREACHABLE|.claude/sdd.json has a "hooks_chain" that is not
-SLH-CHAIN-UNREACHABLE|jq is not installed, so the "hooks_chain" record
-SLH-CHAIN-UNREACHABLE|the hook manager this repository chains, {name} 
 SLH-CHAIN-UNREACHABLE|this {text} hook is running inside a chained hoo
-SLH-DIAGRAM-NODE-SKIPPED|{text} drawn name{text} {text} not path-shaped, 
-SLH-DIAGRAM-NODE-SKIPPED|{text} drawn name{text} {text} outside the repos
 SLH-DIAGRAM-NODE-SKIPPED|{value} drawn name(s) at this commit (nodes, sub
-SLH-DIAGRAM-NODE-SKIPPED|{value} drawn name(s) at this commit name a path
 SLH-DIAGRAM-STALE-NODE|{name} draws a {text} {name} whose path does not
-SLH-DIAGRAM-STALE-NODE|{name} draws a {text} {name}{text}, and that pat
 SLH-EDITION-DRIFT|names "{value}"; the edition this instance is mo
-SLH-MERGE-EDIT-OUTSIDE-CONFLICT|git could not compute the clean merge of this me
-SLH-MERGE-EDIT-OUTSIDE-CONFLICT|git could not list the files this merge changed 
-SLH-MERGE-EDIT-OUTSIDE-CONFLICT|skipped: no private object directory for the cle
 SLH-MERGE-EDIT-OUTSIDE-CONFLICT|skipped: {text} is older than 2.38, which has no
-SLH-MERGE-EDIT-OUTSIDE-CONFLICT|this merge differs from the clean merge of its p
 SLH-OWNS-CODEOWNERS|{text} (advisory): {name} is declared by this cl
 SLH-OWNS-CODEOWNERS-UNRESOLVED|{name} is declared by this close and {text} assi
-SLH-OWNS-CODEOWNERS-UNRESOLVED|{text}: {name} is declared by this close and {te
 SLH-REF-NOT-AUDITED|no trunk audit and no content scan ran for {text
-SLH-REF-NOT-AUDITED|no trunk audit ran for the pushed trunk tip {tex
-SLH-REF-NOT-AUDITED|no trunk audit ran for {text}: the remote {text}
 SLH-SCAN-EXCLUDED|{text}: {name} was NOT scanned (matched "{text}"
 SLH-SCAN-PATH-UNREADABLE|{text}: at least one file path could not be read
 SLH-VERSION-COMPARE-FAILED|the comparison of this merge's plugin.version wi
 SLH-VERSION-DOWN|this merge writes no readable plugin.version in 
-SLH-VERSION-DOWN|this merge writes plugin.version {name} in .clau
 FC-CHECK-NOT-REQUIRED|{value} is protected but does not require the ch
 FC-CUSTODY-VERIFIED|spec {value} is covered by an approval under "fo
 FC-DIAGRAM-NO-RENDERER|no Mermaid renderer is on PATH (neither setlist-
@@ -1648,6 +1666,7 @@ SH-TRUNK-WRITE|feature code never lands directly on {value}; op
 SP-JQ-BROKEN|jq is broken here; run jq --version.
 SR-CONFIG-UNREADABLE|this clone's git configuration could not be read
 SR-HOOKS-NOT-ARMED|the git hooks are not armed: {value}, {value}
+ST-TOOL-MISSING|awk could not read {value}, so which of the four
 NLREPORTSEOF
 NL_BAD=""; NL_N=0; NL_R=0
 while IFS= read -r l; do
@@ -1657,7 +1676,7 @@ while IFS= read -r l; do
     *) NL_R=$((NL_R + 1)); grep -qxF -- "$k" <<< "$NL_REPORTS" || NL_BAD="$NL_BAD no-next:$k" ;;
   esac
 done < <(awk '$0 == "## Appendix D - The refusal index" { on = 1 } on && /^- `/' "$ROOT/setlist-operations.md")
-if [[ -z "$NL_BAD" && "$NL_R" -eq 62 && "$NL_N" -gt 0 ]]; then ok "Next line: every refusal of the refusal index carries its Next line in lower case, and the 62 reports carry none ($NL_N with)"
-else bad "Next line: every refusal of the refusal index carries its Next line in lower case, and the 62 reports carry none" "with $NL_N, without $NL_R:$(printf '%s' "$NL_BAD" | cut -c1-400)"; fi
+if [[ -z "$NL_BAD" && "$NL_R" -eq 45 && "$NL_N" -gt 0 ]]; then ok "Next line: every refusal of the refusal index carries its Next line in lower case, and the 45 reports carry none ($NL_N with)"
+else bad "Next line: every refusal of the refusal index carries its Next line in lower case, and the 45 reports carry none" "with $NL_N, without $NL_R:$(printf '%s' "$NL_BAD" | cut -c1-400)"; fi
 fi; shard_region_end # the last region of the last shard file closes itself, as shard 24 does
 # <<< SHARD-END next-line-0245

@@ -904,6 +904,29 @@ else
       "$(printf '%s' "$ACK_CTX" | head -n1 | cut -c1-200)"
 fi
 
+# 16. A HOOKS PATH MOVED BY AN INCLUDE FILE OR A WORKTREE CONFIG (intake row 195). git runs the hooks of the value it
+#     resolves, and the check read the repository file alone, so both routes ran no hook and the session start was
+#     silent. Red first on the bytes before it: both silent. The armed control stays silent.
+# The value is a short relative path, which git resolves from the top of the checkout, so the printed value is not cut.
+ACI="$WORK/ack-include"; ac_fixture "$ACI"
+printf '[core]\n\thooksPath = ackhk\n' > "$WORK/ack-include.inc"; git -C "$ACI" config include.path "$WORK/ack-include.inc"
+ac_run "$ACI"; ac_report "16a, a hooks path set by an included file" "core.hooksPath is" '"ackhk"' "(set in file:"
+ACW="$WORK/ack-wtconf"; ac_fixture "$ACW"; git -C "$ACW" config extensions.worktreeConfig true; git -C "$ACW" config --worktree core.hooksPath ackhk
+ac_run "$ACW"; ac_report "16b, a hooks path set by the worktree config" "core.hooksPath is" '"ackhk"' "config.worktree"
+ACN="$WORK/ack-include-armed"; ac_fixture "$ACN"; printf '[merge]\n\tff = false\n' > "$WORK/ack-include-armed.inc"; git -C "$ACN" config include.path "$WORK/ack-include-armed.inc"
+ac_run "$ACN"; ac_silent "16c, an armed clone with an include file that sets nothing of the hooks"
+
+# 10c (spec 0261, Q4). THE DIRECTORY, NOT THE SPELLING: git runs the same hooks under each of these, so the line
+#     called an armed clone not armed. A value that names another directory, or none, is reported as before.
+ACD="$WORK/ack-dir"; ac_fixture "$ACD"; mkdir -p "$ACD/.githooks"; cp "$ROOT"/templates/git-hooks/pre-* "$ACD/.githooks/"; chmod +x "$ACD"/.githooks/pre-*; ln -s .githooks "$ACD/hooks-link" 2>/dev/null
+for ack_v in ./.githooks .githooks/ "$ACD/.githooks" hooks-link; do
+  [[ -d "$ACD/$ack_v" || -d "$ack_v" ]] || continue
+  git -C "$ACD" config core.hooksPath "$ack_v"; ac_run "$ACD"; ac_silent "10c, core.hooksPath ${ack_v/#$ACD/<the clone>}"
+done
+git -C "$ACD" config merge.ff true; ac_run "$ACD"; ac_report "10c, another spelling beside a wrong merge.ff" 'merge.ff is "true"' 'skips pre-merge-commit'; git -C "$ACD" config merge.ff false
+mkdir -p "$ACD/other"; for ack_v in other .githooks/pre-push no-such-directory; do git -C "$ACD" config core.hooksPath "$ack_v"; ac_run "$ACD"; ac_report "10c, core.hooksPath $ack_v" "core.hooksPath is \"$ack_v\""; done
+
+
 # 11. The code is bracketed where the leg trigger's identifier reader finds it, once.
 # Spec 0164, fix round 2 (F23): a second code, because "git could not be asked"
 # is a different fact from "the hooks are not armed" and saying the first with

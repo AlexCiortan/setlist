@@ -507,17 +507,17 @@ for fl9_a in $FL9_AWKS; do
     fi
   done
 done
-FL9_WANT_N=$(( 11 * $(wc -w <<< "$FL9_AWKS") ))
+FL9_WANT_N=$(( 12 * $(wc -w <<< "$FL9_AWKS") ))
 if [[ "$FL9_N" -eq "$FL9_WANT_N" && -z "$FL9_BAD" ]]; then
-  ok "fence lock 09 a: the writer and the library verifier give the expected digest on all 11 fenced members under each awk ($FL9_AWKS)"
+  ok "fence lock 09 a: the writer and the library verifier give the expected digest on all 12 fenced members under each awk ($FL9_AWKS)"
 else
-  bad "fence lock 09 a: the writer and the library verifier give the expected digest on all 11 fenced members under each awk ($FL9_AWKS)" \
+  bad "fence lock 09 a: the writer and the library verifier give the expected digest on all 12 fenced members under each awk ($FL9_AWKS)" \
       "$FL9_N of $FL9_WANT_N read; disagreement on:$FL9_BAD"
 fi
 if [[ "$FL9_N" -eq "$FL9_WANT_N" && -z "$FL9_OWN_BAD" ]]; then
-  ok "fence lock 09 b: the ownership reader ends the range where the hash does, on all 11 fenced members under each awk"
+  ok "fence lock 09 b: the ownership reader ends the range where the hash does, on all 12 fenced members under each awk"
 else
-  bad "fence lock 09 b: the ownership reader ends the range where the hash does, on all 11 fenced members under each awk" \
+  bad "fence lock 09 b: the ownership reader ends the range where the hash does, on all 12 fenced members under each awk" \
       "disagreement on:$FL9_OWN_BAD"
 fi
 fi; shard_region_end
@@ -1153,6 +1153,72 @@ fi
 
 fi; shard_region_end
 # <<< SHARD-END attest-push-arm
+
+# >>> SHARD-BEGIN attest-revised-0259 cost=2
+# WORK COMMITTED WHILE ITS SPEC IS REVISED (intake row 41). A REVISED spec is being planned again, so no approval
+# covers role-path work until it returns to ACTIVE. The arm is as wide as the ACTIVE arm: every REVISED spec is
+# asked, as every ACTIVE one is, whichever spec the work is for. Red first on the bytes before it: the commit passed.
+if shard_region attest-revised-0259; then
+if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
+att_revise() { # att_revise <dir> <num>: the spec and its row flipped to REVISED, the spec edited, all staged
+  local f; f="$(ls "$1"/specs/"$2"-*.md)"
+  sed 's/^Status: ACTIVE/Status: REVISED/' "$f" > "$f.new" && mv "$f.new" "$f"; printf 'A revised section.\n' >> "$f"
+  sed "s/| $2 | \([^|]*\)| ACTIVE |/| $2 | \1| REVISED |/" "$1/specs/STATUS.md" > "$1/specs/STATUS.new" && mv "$1/specs/STATUS.new" "$1/specs/STATUS.md"
+  git -C "$1" add -A >/dev/null 2>&1
+}
+ATT="$WORK/att-rev"; att_fixture "$ATT" signer; att_sign "$ATT"; att_revise "$ATT" 0001
+if ! att_commit "$ATT" && att_out | grep -q '\[SLH-ATTEST-REVISED\]' && att_out | grep -q '^Next: leave the files under the role paths out of the commit until that spec returns to ACTIVE'; then
+  ok "attest REVISED: role-path work staged while its spec is REVISED is refused, the Next line naming the way back"
+else bad "attest REVISED: role-path work staged while its spec is REVISED is refused" "$(att_out | tr '\n' ' ' | cut -c1-400)"; fi
+git -C "$ATT" reset -q -- src >/dev/null 2>&1
+# The commit is made without att_commit, whose add would stage the work again.
+if git -C "$ATT" commit -qm "the revision alone" > "$WORK/att-out" 2>&1 && ! att_out | grep -q 'SLH-ATTEST-REVISED'; then ok "attest REVISED control: the revision committed without the role-path work passes"
+else bad "attest REVISED control: the revision committed alone passes" "$(att_out | tr '\n' ' ' | cut -c1-400)"; fi
+ATT="$WORK/att-rev-off"; att_fixture "$ATT" off; att_revise "$ATT" 0001
+if att_commit "$ATT" && ! att_out | grep -q 'SLH-ATTEST'; then ok "attest REVISED off: with no attestation declared, work under a REVISED spec commits in silence"
+else bad "attest REVISED off: with no attestation declared, work under a REVISED spec commits in silence" "$(att_out | tr '\n' ' ' | cut -c1-400)"; fi
+# Two specs: as the ACTIVE arm refuses any role-path work while one of two ACTIVE specs has no approval, the REVISED
+# arm refuses it while one of two specs is REVISED, the other ACTIVE and approved.
+att_two() { # att_two <dir>: a second spec 0002, ACTIVE, approved
+  printf '# Spec 0002 - other\n\nStatus: ACTIVE\n\n## Goal\nThe other thing.\n\n## Closing report\n- pending\n' > "$1/specs/0002-other.md"
+  printf '| 0002 | Other | ACTIVE | wip |\n' >> "$1/specs/STATUS.md"
+  att_sign "$1" specs/0002-other.md 0002 "$(bash "$ROOT/scripts/spec-hash.sh" "$1/specs/0002-other.md")"
+}
+ATT="$WORK/att-two-active"; att_fixture "$ATT" signer; att_two "$ATT"
+att_commit "$ATT"; ATT_TWO_A="$(att_out)"
+ATT="$WORK/att-two-rev"; att_fixture "$ATT" signer; att_sign "$ATT"; att_two "$ATT"; att_revise "$ATT" 0001
+if ! att_commit "$ATT" && att_out | grep -q '\[SLH-ATTEST-REVISED\]' && grep -q '\[SLH-ATTEST-MISSING\]' <<< "$ATT_TWO_A"; then
+  ok "attest REVISED two specs: one REVISED beside one ACTIVE and approved refuses the work, as one ACTIVE unapproved beside one approved does"
+else bad "attest REVISED two specs: as wide as the ACTIVE arm" "revised: $(att_out | tr '\n' ' ' | cut -c1-300) | active: $(tr '\n' ' ' <<< "$ATT_TWO_A" | cut -c1-200)"; fi
+# The push walk reads the same set: a commit that skipped pre-commit while its spec was REVISED is refused at push.
+ATT="$WORK/att-rev-push"; att_fixture "$ATT" signer; att_sign "$ATT"
+mkdir -p "$ATT/.claude/hooks"; cp "$ROOT/templates/git-hooks/pre-push" "$ATT/.githooks/pre-push"; cp "$ROOT/scripts/trunk-audit.sh" "$ATT/.claude/hooks/trunk-audit.sh"; chmod +x "$ATT/.githooks/pre-push"
+git -C "$ATT" reset -q -- src >/dev/null 2>&1
+git init -q --bare "$ATT-rem.git"; git -C "$ATT" remote add origin "$ATT-rem.git"
+git -C "$ATT" -c core.hooksPath=/dev/null push -q origin main:refs/heads/main >/dev/null 2>&1; git -C "$ATT-rem.git" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+git -C "$ATT" fetch -q origin >/dev/null 2>&1; git -C "$ATT" checkout -q -b spec/0001-thing
+att_revise "$ATT" 0001; git -C "$ATT" -c core.hooksPath=/dev/null commit -qm "work while REVISED, hooks bypassed" >/dev/null 2>&1
+if ! git -C "$ATT" push -q origin spec/0001-thing >"$WORK/att-push-out" 2>&1 && grep -q '\[SLH-ATTEST-REVISED\]' "$WORK/att-push-out"; then
+  ok "attest REVISED push: a commit that skipped pre-commit while its spec was REVISED is refused at push"
+else bad "attest REVISED push: refused at push" "$(tr '\n' ' ' < "$WORK/att-push-out" | cut -c1-400)"; fi
+# The order at push: work committed while the spec was ACTIVE and approved, then the flip, pushed together, is
+# refused, and the Next line names the order that passes, which the two pushes after it follow.
+ATT="$WORK/att-rev-order"; att_fixture "$ATT" signer; att_sign "$ATT"
+mkdir -p "$ATT/.claude/hooks"; cp "$ROOT/templates/git-hooks/pre-push" "$ATT/.githooks/pre-push"; cp "$ROOT/scripts/trunk-audit.sh" "$ATT/.claude/hooks/trunk-audit.sh"; chmod +x "$ATT/.githooks/pre-push"
+git -C "$ATT" reset -q -- src >/dev/null 2>&1
+git init -q --bare "$ATT-rem.git"; git -C "$ATT" remote add origin "$ATT-rem.git"
+git -C "$ATT" -c core.hooksPath=/dev/null push -q origin main:refs/heads/main >/dev/null 2>&1; git -C "$ATT-rem.git" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+git -C "$ATT" fetch -q origin >/dev/null 2>&1; git -C "$ATT" checkout -q -b spec/0001-thing
+git -C "$ATT" add -A >/dev/null 2>&1; git -C "$ATT" -c core.hooksPath=/dev/null commit -qm "work while ACTIVE and approved" >/dev/null 2>&1
+att_revise "$ATT" 0001; git -C "$ATT" -c core.hooksPath=/dev/null commit -qm "the revision" >/dev/null 2>&1
+ATT_RC=0; git -C "$ATT" push -q origin spec/0001-thing >"$WORK/att-push-out" 2>&1 || ATT_RC=$?
+if [[ "$ATT_RC" -ne 0 ]] && grep -q '\[SLH-ATTEST-REVISED\]' "$WORK/att-push-out" && grep -q '^Next: push the commits that carry that work without the revision' "$WORK/att-push-out" \
+   && git -C "$ATT" push -q origin "spec/0001-thing~1:refs/heads/spec/0001-thing" >"$WORK/att-push-out2" 2>&1 && git -C "$ATT" push -q origin spec/0001-thing >"$WORK/att-push-out3" 2>&1; then
+  ok "attest REVISED push order: the work and the revision pushed together are refused, and the Next line's order (the work, then the revision) passes"
+else bad "attest REVISED push order: the Next line at push names an order that passes" "rc $ATT_RC: $(cat "$WORK/att-push-out" "$WORK/att-push-out2" "$WORK/att-push-out3" 2>/dev/null | grep -E '^Next|SLH-' | tr '\n' ' ' | cut -c1-900)"; fi
+fi
+fi; shard_region_end
+# <<< SHARD-END attest-revised-0259
 
 # --- THE ATTESTATION'S READERS READ BYTES (spec 0169; L2 F2 and F11) --------
 # The page reader that says which spec is ACTIVE, the spec hash on both sides

@@ -125,8 +125,9 @@ sh_context() { printf '%s' "$HOOK_OUT" | jq -r '.hookSpecificOutput.additionalCo
 # head, never with a copy of the cut. The members: a control, a backtick fence, a tilde fence of four
 # closed by four, an unclosed fence, a list fence at three spaces, four spaces (not a fence), a
 # backtick in the info string (not a fence), a CRLF fence, a heading inside an HTML comment, and the
-# unclosed fence of three that a four-backtick fence below the heading closes (open and closed states).
-FENCE_MEMBERS="plain backtick tilde4 unclosed list3 list4 infotick crlf htmlcomment open3 open3closed4"
+# unclosed fence of three that a four-backtick fence below the heading closes (open and closed states),
+# and a fence of 250 backticks never closed.
+FENCE_MEMBERS="plain backtick tilde4 unclosed list3 list4 infotick crlf htmlcomment open3 open3closed4 open250"
 fence_member() { # fence_member <label> <file>: writes the member; prints the line number of END-OF-RANGE
   local lbl="$1" f="$2" h='## Closing report'
   {
@@ -143,6 +144,7 @@ fence_member() { # fence_member <label> <file>: writes the member; prints the li
       htmlcomment)  printf '<!--\nEND-OF-RANGE\n%s\n-->\n%s\n- after\n' "$h" "$h" ;;
       open3)        printf '```\nEND-OF-RANGE\n%s\n- What was built: x\n' "$h" ;;
       open3closed4) printf '```\n%s\n- What was built: x\n\n````text\nthe pasted report\n````\nEND-OF-RANGE\n' "$h" ;;
+      open250)      printf '%s\nEND-OF-RANGE\n%s\n- What was built: x\n' "$(printf '%250s' '' | tr ' ' '`')" "$h" ;;
       *) return 1 ;;
     esac
   } > "$f"
@@ -547,6 +549,17 @@ if [[ "$SHO_RC" -eq 1 && "$(cksum < "$SHO/specs/0001-thing.md")" == "$SHO_SUM" ]
 else
   bad "0203 M-4 b: an Owns: append beside an edit to the spec's body is refused, the REVISED route named, the file unchanged" "rc=$SHO_RC: $(tr '\n' ' ' <<< "$SHO_OUT" | cut -c1-220)"
 fi
+# An appended Owns: line outside the ownership grammar (intake row 68): the refresh re-signed a glob that the append
+# refuses. Red first on the bytes before it: REFRESHED. It reads the refreshed spec through the one grammar.
+git -C "$SHO" checkout -q -- specs/0001-thing.md
+awk '{ print } /^Status: ACTIVE$/ { print "Owns: src/*" }' "$SHO/specs/0001-thing.md" > "$SHO/t" && mv "$SHO/t" "$SHO/specs/0001-thing.md"
+SHO_SUM="$(cksum < "$SHO/specs/0001-thing.md")"
+SHO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$SHO/specs/0001-thing.md" 2>&1)"; SHO_RC=$?
+if [[ "$SHO_RC" -eq 1 && "$(cksum < "$SHO/specs/0001-thing.md")" == "$SHO_SUM" ]] && grep -q '\[ST-OWNS-SHAPE\]' <<< "$SHO_OUT" && grep -q 'NOT REFRESHED' <<< "$SHO_OUT"; then
+  ok "0259 row 68: an appended Owns: glob is refused by the refresh as by the append, ST-OWNS-SHAPE, the file unchanged"
+else
+  bad "0259 row 68: an appended Owns: glob is refused by the refresh as by the append" "rc=$SHO_RC: $(tr '\n' ' ' <<< "$SHO_OUT" | cut -c1-220)"
+fi
 fi; shard_region_end
 # <<< SHARD-END session-gates-01
 
@@ -568,16 +581,16 @@ for fl1_m in $FENCE_MEMBERS; do
   run_hook "$HOOKS/regrounding-hook.sh" "$FL1" "$(hook_payload startup)"
   if [[ "$HOOK_RC" -ne 0 ]] || sh_context | grep -q 'SPEC DRIFT'; then FL1_HOOK_BAD="$FL1_HOOK_BAD $fl1_m"; fi
 done
-if [[ "$FL1_N" -eq 11 && -z "$FL1_BAD" ]]; then
-  ok "fence lock 01 a: spec-hash.sh cuts the range at the first Closing report heading outside a closed fence, on all 11 fenced members"
+if [[ "$FL1_N" -eq 12 && -z "$FL1_BAD" ]]; then
+  ok "fence lock 01 a: spec-hash.sh cuts the range at the first Closing report heading outside a closed fence, on all 12 fenced members"
 else
-  bad "fence lock 01 a: spec-hash.sh cuts the range at the first Closing report heading outside a closed fence, on all 11 fenced members" \
+  bad "fence lock 01 a: spec-hash.sh cuts the range at the first Closing report heading outside a closed fence, on all 12 fenced members" \
       "$FL1_N members read; the writer disagrees with the expected range on:$FL1_BAD"
 fi
-if [[ "$FL1_N" -eq 11 && -z "$FL1_HOOK_BAD" ]]; then
-  ok "fence lock 01 b: the regrounding hook draws no SPEC DRIFT on any of the 11 fenced members the writer signed"
+if [[ "$FL1_N" -eq 12 && -z "$FL1_HOOK_BAD" ]]; then
+  ok "fence lock 01 b: the regrounding hook draws no SPEC DRIFT on any of the 12 fenced members the writer signed"
 else
-  bad "fence lock 01 b: the regrounding hook draws no SPEC DRIFT on any of the 11 fenced members the writer signed" \
+  bad "fence lock 01 b: the regrounding hook draws no SPEC DRIFT on any of the 12 fenced members the writer signed" \
       "$FL1_N members read; the session warning disagrees with the writer on:$FL1_HOOK_BAD"
 fi
 fi; shard_region_end
@@ -729,6 +742,9 @@ LC_ALL=C sed -e "s/^Spec-hash: PLACEHOLDER/Spec-hash: $HW_OUT/" "$HWA/specs/0001
 git_init "$HWA"; git -C "$HWA" add -A >/dev/null 2>&1; git -C "$HWA" -c core.hooksPath=/dev/null commit -qm "flip" >/dev/null 2>&1
 HW_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --append-owns "$HWA/specs/0001-thing.md" src/a.js 2>"$HWA.err")"; HW_RC=$?
 [[ "$HW_RC" -eq 0 ]] && grep -q '\[ST-SPEC-FENCE-OPEN\]' "$HWA.err" && grep -qF 'appended: src/a.js' <<< "$HW_OUT" || HW_BAD="$HW_BAD append:[$HW_RC $(tr '\n' ' ' < "$HWA.err" | cut -c1-200)]"
+# A fence of 250 backticks never closed (0257-L1-F5): a closing run of 200 did not close it, so nothing warned.
+hw_case "$WORK/hw-open250" open250 "$HW_THIS"
+[[ "$HW_RC" -eq 0 && "$HW_OUT" =~ ^[0-9a-f]{64}$ ]] && grep -q '\[ST-SPEC-FENCE-OPEN\]' <<< "$HW_ERR" || HW_BAD="$HW_BAD open250:[$HW_RC $(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-200)]"
 hw_case "$WORK/hw-closed4" open3closed4 "$HW_THIS"
 [[ "$HW_RC" -eq 0 && -z "$HW_ERR" ]] || HW_BAD="$HW_BAD closed:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
 if [[ -z "$HW_BAD" ]]; then

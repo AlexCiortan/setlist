@@ -441,9 +441,9 @@ git_init "$INST"
 : > "$INST/.git/config.lock"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
 expect_script "refresh cfgfail: a failed config write refuses instead of claiming delivery" 1 "cannot write this clone's git config"
-if printf '%s' "$SCRIPT_OUT" | grep -q "delivered the git-hook boundary"; then
+if printf '%s' "$SCRIPT_OUT" | grep -q "files this plugin delivers here"; then
   bad "refresh cfgfail2: a failed delivery does NOT claim it delivered the boundary" \
-      "the summary announced the git-hook boundary delivered while core.hooksPath was never configured"
+      "the summary announced the delivery while core.hooksPath was never configured"
 else
   ok "refresh cfgfail2: a failed delivery does NOT claim it delivered the boundary"
 fi
@@ -710,7 +710,7 @@ expect_script "wiring f: a missing settings.json exits INCOMPLETE" 3 "missing en
 INST="$WORK/inst-wiring-ok"
 instance_fixture "$INST" 1.0.0 current
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "wiring g: current wiring refreshes completely and exits 0" 0 "refreshed the four stamped hooks"
+expect_script "wiring g: current wiring refreshes completely and exits 0" 0 "files this plugin delivers here"
 
 # The same current wiring read through a jq that receives its arguments as Git for Windows hands
 # them to a native program (spec 0237, part W): an argument that begins with one slash and names
@@ -735,7 +735,7 @@ chmod +x "$MSYS_JQ_DIR/jq"
 INST="$WORK/inst-wiring-msys"
 instance_fixture "$INST" 1.0.0 current
 run_script env PATH="$MSYS_JQ_DIR:$PATH" bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "wiring g2 (0237 W): current wiring read through a jq that gets slash-led values as Git for Windows passes them still refreshes completely and exits 0" 0 "refreshed the four stamped hooks"
+expect_script "wiring g2 (0237 W): current wiring read through a jq that gets slash-led values as Git for Windows passes them still refreshes completely and exits 0" 0 "files this plugin delivers here"
 fi; shard_region_end
 # <<< SHARD-END plugin-version-02
 
@@ -755,7 +755,7 @@ instance_fixture "$INST" 1.0.0 current
 jq '.hooks.PostToolUse=[{matcher:"Write",hooks:[{type:"command",command:"npx prettier --write"}]}]' \
   "$INST/.claude/settings.json" > "$INST/t" && mv "$INST/t" "$INST/.claude/settings.json"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "wiring h: a foreign hook with no timeout does NOT make the refresh incomplete" 0 "refreshed the four stamped hooks"
+expect_script "wiring h: a foreign hook with no timeout does NOT make the refresh incomplete" 0 "files this plugin delivers here"
 
 # THE SAME CASE IN ITS REAL SHAPE (1.0.7, F23). The fixture above puts the
 # foreign hook's command at `npx prettier --write`, which is not a path into
@@ -775,7 +775,7 @@ chmod +x "$INST/.claude/hooks/prettier.sh"
 jq '.hooks.PostToolUse=[{matcher:"Write",hooks:[{type:"command",command:"\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prettier.sh"}]}]' \
   "$INST/.claude/settings.json" > "$INST/t" && mv "$INST/t" "$INST/.claude/settings.json"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "wiring h2: a foreign hook INSIDE .claude/hooks/ is still not Setlist's" 0 "refreshed the four stamped hooks"
+expect_script "wiring h2: a foreign hook INSIDE .claude/hooks/ is still not Setlist's" 0 "files this plugin delivers here"
 if printf '%s' "$SCRIPT_OUT" | grep -q prettier; then
   bad "wiring h2: the report must not name a hook the project owns" \
       "prettier.sh was named as a Setlist entry: $SCRIPT_OUT"
@@ -801,7 +801,7 @@ for DAH in true false; do
       bad "wiring d1: a settings file with disableAllHooks true reports every stamped hook NOT WIRED, names the key, and --apply exits 3" "rc=$SCRIPT_RC list=[$DAH_LIST]: $(printf '%s' "$SCRIPT_OUT" | grep -iE 'NOT WIRED|disableAll|refreshed' | head -3 | tr '\n' ' ' | cut -c1-260)"
     fi
   else
-    expect_script "wiring d2: the same file with disableAllHooks false certifies as before" 0 "refreshed the four stamped hooks"
+    expect_script "wiring d2: the same file with disableAllHooks false certifies as before" 0 "files this plugin delivers here"
   fi
 done
 
@@ -884,7 +884,7 @@ do
     rewire "$INST/.claude/settings.json" "$h" "${tmpl//HOOK/$h}"
   done
   run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-  expect_script "armed $label: a spelling this script stamps stays WIRED" 0 "refreshed the four stamped hooks"
+  expect_script "armed $label: a spelling this script stamps stays WIRED" 0 "files this plugin delivers here"
 done
 
 # THE ENUMERATED-SET RESTRICTION IS GONE (spec 0173, item 3; KL10 taken; the Known-limitations
@@ -898,13 +898,13 @@ INST="$WORK/inst-bash-prefix"
 instance_fixture "$INST" 1.0.0 current
 rewire "$INST/.claude/settings.json" "bypass-deny" 'bash "$CLAUDE_PROJECT_DIR"/.claude/hooks/bypass-deny.sh'
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "0173 wiring a: an interpreter-prefixed spelling that runs the stamped file is WIRED (identity, not spelling)" 0 "refreshed the four stamped hooks"
+expect_script "0173 wiring a: an interpreter-prefixed spelling that runs the stamped file is WIRED (identity, not spelling)" 0 "files this plugin delivers here"
 INST="$WORK/inst-sh-prefix"
 instance_fixture "$INST" 1.0.0 current
 INST_ABS="$(cd "$INST" && pwd)"
 rewire "$INST/.claude/settings.json" "bypass-deny" "sh '$INST_ABS/.claude/hooks/bypass-deny.sh'"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "0173 wiring a2: sh with the single-quoted absolute path runs the stamped file and is WIRED" 0 "refreshed the four stamped hooks"
+expect_script "0173 wiring a2: sh with the single-quoted absolute path runs the stamped file and is WIRED" 0 "files this plugin delivers here"
 INST="$WORK/inst-redirect"
 instance_fixture "$INST" 1.0.0 current
 rewire "$INST/.claude/settings.json" "bypass-deny" '"$CLAUDE_PROJECT_DIR"/.claude/hooks/bypass-deny.sh >/dev/null'
@@ -924,7 +924,7 @@ jq 'walk(if type == "object" and has("matcher") and (.matcher == "Write|Edit|Mul
          then .matcher = "Write,Edit,MultiEdit,NotebookEdit" else . end)' \
   "$INST/.claude/settings.json" > "$INST/t" && mv "$INST/t" "$INST/.claude/settings.json"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "0173 wiring e: a comma-joined matcher covering the tools is WIRED, as the coverage predicate reads it" 0 "refreshed the four stamped hooks"
+expect_script "0173 wiring e: a comma-joined matcher covering the tools is WIRED, as the coverage predicate reads it" 0 "files this plugin delivers here"
 # spec 0173: these cases remove their own fixtures (the mutation pool's tmpfs, see shard 10 region chain-0173)
 rm -rf "$WORK/inst-sh-prefix" "$WORK/inst-redirect" "$WORK/inst-trailing-arg" "$WORK/inst-comma-matcher"
 
@@ -937,7 +937,7 @@ for h in scope-hook regrounding-hook stop-hook bypass-deny; do
   rewire "$INST/.claude/settings.json" "$h" "$INST_ABS/.claude/hooks/$h.sh"
 done
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
-expect_script "armed absolute: this instance's own absolute path stays WIRED" 0 "refreshed the four stamped hooks"
+expect_script "armed absolute: this instance's own absolute path stays WIRED" 0 "files this plugin delivers here"
 # The same entries in the drive spelling settings.json carries on Windows (C:/...), where the
 # refresh must certify them too (spec 0179). Driven under MSYS or Cygwin, where the spelling exists.
 case "${OSTYPE:-}" in
@@ -961,7 +961,7 @@ case "${OSTYPE:-}" in
     diag: -e drive=$([[ -e "$ad_f" ]] && echo yes || echo no) -e posix=$([[ -e "$ad_t" ]] && echo yes || echo no) -ef=$([[ "$ad_f" -ef "$ad_t" ]] && echo yes || echo no) ls drive: $(ls -la "$ad_f" 2>&1 | head -n1)
     diag: the wired command: $(jq -r '.hooks.PreToolUse[]?.hooks[]?.command' "$INST/.claude/settings.json" 2>&1 | head -n2 | tr '\n' '|')"
     fi
-    expect_script "armed drive: this instance's own absolute path in the C:/ spelling stays WIRED" 0 "refreshed the four stamped hooks"
+    expect_script "armed drive: this instance's own absolute path in the C:/ spelling stays WIRED" 0 "files this plugin delivers here"
     rm -rf "$INST" ;;
   *) skip "armed drive: SKIPPED BY NAME, the C:/ spelling exists only under MSYS or Cygwin (OSTYPE=${OSTYPE:-unset})" ;;
 esac
@@ -1764,6 +1764,7 @@ cat > "$MP_W/bin/claude" <<'STUB'
 # a stub claude: the plan phase when --permission-mode plan is present, else execution
 d="$(dirname "$0")/.."
 phase=exec
+printf '%s\n' "$*" > "$d/args"
 for a in "$@"; do [[ "$a" == plan ]] && phase=plan; done
 rc=0; [[ -f "$d/$phase.rc" ]] && rc="$(cat "$d/$phase.rc")"
 cat "$d/$phase.json"
@@ -1819,6 +1820,35 @@ expect_script "model probe g: a served id naming no family is unreadable, never 
 mp_run --claude "$MP_W/no-such-claude"
 expect_script "model probe h: a claude binary that is not there is unavailable and named" 2 \
   "[MP-PROBE-UNAVAILABLE]" "no-such-claude"
+
+# --best: one session on the alias best, its served model and family named, exit 0 on any served model,
+# 2 with the probe's own unavailable line when the result names none. Red on the bytes before: MP-USAGE.
+mp_result "$MP_W/exec.json" claude-opus-test
+mp_run --best
+expect_script "model probe i: --best names the model best served and the opus family, rc 0" 0 \
+  "best: claude-opus-test" "served best claude-opus-test" "the opus family." "one short headless session on the alias best"
+if grep -q -- '--model best' "$MP_W/args" && ! grep -q -- '--permission-mode' "$MP_W/args"; then
+  ok "model probe i: --best runs one session with --model best and no plan mode"
+else
+  bad "model probe i: --best runs one session with --model best and no plan mode" "args: $(cat "$MP_W/args" 2>/dev/null)"
+fi
+mp_result "$MP_W/exec.json" claude-fable-test
+mp_run --best
+expect_script "model probe j: --best served a Fable model is a reading, named as outside the opus family, rc 0" 0 \
+  "best: claude-fable-test" "best served a model outside the opus family."
+printf '{"type":"result","is_error":false,"result":"ok","usage":{"output_tokens":5}}\n' > "$MP_W/exec.json"
+mp_run --best
+expect_script "model probe k: --best with no served model in the result is unavailable, never a pass" 2 \
+  "[MP-PROBE-UNAVAILABLE]" "best:"
+mp_result "$MP_W/exec.json" claude-opus-test; rm -f "$MP_W/args"
+mp_run --best --which
+expect_script "model probe l: --best with --which is refused, never an exit 0 with no session" 2 \
+  "[MP-USAGE]" "--best and --which do not go together"
+if [[ -f "$MP_W/args" ]] && grep -q -- '-p' "$MP_W/args"; then
+  bad "model probe l: the refused pair starts no session" "args: $(cat "$MP_W/args")"
+else
+  ok "model probe l: the refused pair starts no session"
+fi
 
 fi; shard_region_end
 # <<< SHARD-END model-probe-0177

@@ -15,10 +15,10 @@ documentation, never copied into instances.
   escape sequence that must survive untouched).
 - **Placeholders**, filled from the answers file the command writes:
   `{{PROJECT_NAME}}`, `{{STACK}}`, `{{WORKING_MODE}}`, `{{SRC_ROLE}}`,
-  `{{TESTS_ROLE}}`, `{{STAMP_DATE}}`, `{{EDITION_FILE}}`. Two exceptions are
-  never asked and always detected: `{{TRUNK}}`, the trunk branch name resolved
-  from the target repo at stamp time (origin/HEAD, else the current branch,
-  else main), which the scope and close hooks read from `.claude/sdd.json`;
+  `{{TESTS_ROLE}}`, `{{STAMP_DATE}}`, `{{EDITION_FILE}}`. Two exceptions
+  need no answer: `{{TRUNK}}`, the trunk branch name (the `trunk=` answer, else
+  origin/HEAD, else the branch checked out, refused where it may be a feature
+  branch, else main), which the scope and close hooks read from `.claude/sdd.json`;
   and `{{PLUGIN_VERSION}}`, the stamping plugin's version read live from this
   tree's own manifest by `scripts/plugin-version.sh`. An undeterminable plugin
   version aborts the stamp rather than producing an instance that records
@@ -146,14 +146,16 @@ stops nothing and reports nothing.
 - The empty role directories: `steering/`, `journal/`, plus the src and tests
   role paths from the answers file, each holding a `.gitkeep`.
 - `.claude/stamp-record.json`, the stamp's last write: every path it wrote with its
-  git blob id, the directories it created, and the `.setlist-backup` files it kept
+  git blob id, the directories it created, and the `.setlist-backup` files it kept, numbered ones included
   (`plugin_version`, `mode` and `arm` beside them), built by jq and read back.
   `scripts/unstamp.sh` reads it to remove what is unchanged since the stamp and to name
-  what is not. It is generated, so no template carries it and `scripts/refresh-instance.sh`
-  neither reports nor replaces it; a retrofit onto an instance that already carries
+  what is not. It is generated, so no template carries it; `scripts/refresh-instance.sh`
+  names in it the bytes it writes over a file the record names unchanged, and the files
+  and directories a grow delivers where none stood; a retrofit onto an instance that already carries
   one keeps it, and a mode=new stamp refuses on it like any other existing file. An
-  instance stamped before 2.16.0 has none, and unstamp then removes only the files
-  equal to the bytes the plugin ships.
+  instance stamped before 2.16.0 has none, and unstamp then removes a file only
+  where its bytes are those a released stamp delivered at that path
+  (`scripts/setlist-released-blobs.txt`).
 
 ## Not stamped (phase 2, the model with the human)
 

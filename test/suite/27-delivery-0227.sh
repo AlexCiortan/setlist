@@ -114,7 +114,9 @@ else bad "0227 R2: fixture" "the instance did not build"; fi
 D27_O="$D27/r3-outer"; d27_git "$D27_O" && git -C "$D27_O" commit -q --allow-empty -m o
 git -C "$D27_O" worktree add -q "$D27/r3-wt" -b wt > /dev/null 2>&1
 for D27_T in "$D27_O/sub" "$D27/r3-wt"; do
-  bash "$ROOT/scripts/stamp.sh" "$D27/ans" "$D27_T" > "$D27/r3.log" 2>&1; D27_RC=$?
+  # spec 0261: the trunk is answered from the feature branch a linked worktree is on
+  cp "$D27/ans" "$D27/r3.ans"; [[ "$D27_T" != "$D27/r3-wt" ]] || printf 'trunk=main\n' >> "$D27/r3.ans"
+  bash "$ROOT/scripts/stamp.sh" "$D27/r3.ans" "$D27_T" > "$D27/r3.log" 2>&1; D27_RC=$?
   D27_AOUT="$(env -u CLAUDE_PLUGIN_ROOT bash "$D27_T/.claude/hooks/trunk-audit.sh" "$D27_T" 2>&1)"
   if [[ "$D27_RC" -eq 4 && "$(d27_six "$D27_T")" == "this this this this this this" && "$D27_AOUT" != *SLH-AUDIT-LIBRARY* ]] \
      && [[ -z "$(git -C "$D27_O" config --get core.hooksPath)" ]]; then

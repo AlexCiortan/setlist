@@ -788,7 +788,8 @@ STL="$WORK/stamp-r6-lw"; rm -rf "$STL"; mkdir -p "$STL/main"
 git_init "$STL/main"
 git -C "$STL/main" -c core.hooksPath=/dev/null commit -q --allow-empty -m i >/dev/null 2>&1
 git -C "$STL/main" worktree add -q "$STL/lw" -b lw6b >/dev/null 2>&1
-bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" "$STL/lw" >"$WORK/stamp-r6.out" 2>"$WORK/stamp-r6.err"
+{ cat "$WORK/answers.txt"; printf 'trunk=main\n'; } > "$STL/ans" # spec 0261: a linked worktree is on a branch of its own, so the trunk is answered
+bash "$ROOT/scripts/stamp.sh" "$STL/ans" "$STL/lw" >"$WORK/stamp-r6.out" 2>"$WORK/stamp-r6.err"
 STL_RC=$?
 cat "$WORK/stamp-r6.err" >> "$WORK/stamp-r6.out"
 if [[ "$STL_RC" -eq 4 ]] && grep -q 'LINKED worktree' "$WORK/stamp-r6.out" && ! grep -q 'sits BELOW the top' "$WORK/stamp-r6.out"; then
@@ -885,7 +886,8 @@ mkdir -p "$R8A/link/.githooks"
 printf '#!/bin/sh\necho "LINK SCANNER refuses" >&2\nexit 1\n' > "$R8A/link/.githooks/pre-commit"
 chmod +x "$R8A/link/.githooks/pre-commit"
 mkdir -p "$R8A/link"/src "$R8A/link"/tests && : > "$R8A/link"/src/.gitkeep && : > "$R8A/link"/tests/.gitkeep # spec 0179: a retrofit's role paths exist before its stamp
-bash "$ROOT/scripts/stamp.sh" "$R7_ANS" "$R8A/link" >"$WORK/r8a.out" 2>&1
+{ cat "$R7_ANS"; printf 'trunk=main\n'; } > "$R8A/ans" # spec 0261: the trunk is answered from a feature branch
+bash "$ROOT/scripts/stamp.sh" "$R8A/ans" "$R8A/link" >"$WORK/r8a.out" 2>&1
 R8A_RC=$?
 R8A_AFTER=0; git -C "$R8A/link" commit --allow-empty -qm p >/dev/null 2>&1 || R8A_AFTER=1
 if [[ "$R8A_RC" -eq 4 && "$R8A_AFTER" -eq 1 ]] && grep -q 'LINK SCANNER' "$R8A/link/.githooks/pre-commit"; then
@@ -1043,7 +1045,8 @@ git_init "$R11C/main"
 git -C "$R11C/main" -c core.hooksPath=/dev/null commit -q --allow-empty -m i >/dev/null 2>&1
 git -C "$R11C/main" worktree add -q "$R11C/wt" -b r11feat >/dev/null 2>&1
 mkdir -p "$R11C/wt"/src "$R11C/wt"/tests && : > "$R11C/wt"/src/.gitkeep && : > "$R11C/wt"/tests/.gitkeep # spec 0179: a retrofit's role paths exist before its stamp
-bash "$ROOT/scripts/stamp.sh" "$R7_ANS" "$R11C/wt" >/dev/null 2>&1
+{ cat "$R7_ANS"; printf 'trunk=main\n'; } > "$R11C/ans" # spec 0261: the trunk is answered from a feature branch
+bash "$ROOT/scripts/stamp.sh" "$R11C/ans" "$R11C/wt" >/dev/null 2>&1
 if [[ -f "$R11C/wt/.claude/hooks/trunk-audit.sh" ]]; then
   ok "stamp R11c: a linked worktree still receives trunk-audit.sh, so its live pre-push can run"
 else
@@ -2402,7 +2405,7 @@ if git -C "$CR" init -q -b main 2>/dev/null && bash "$ROOT/scripts/stamp.sh" "$C
   CR_OUT="$(git -C "$CR" push origin main 2>&1)"; CR_RC=$?
   CR_AFTER="$(git --git-dir="$CR.git" rev-parse main)"
   if [[ "$CR_RC" -ne 0 && "$CR_BEFORE" == "$CR_AFTER" ]] && grep -qF '[SLH-CONFIG-REMOVED]' <<< "$CR_OUT" \
-     && grep -qF 'this push would take refs/heads/main out of governance' <<< "$CR_OUT" && grep -qF 'run /setlist:remove, which hands over the removal command' <<< "$CR_OUT"; then
+     && grep -qF 'this push would take refs/heads/main out of governance' <<< "$CR_OUT" && grep -qF 'run /setlist:remove and follow the plan it prints.' <<< "$CR_OUT"; then
     ok "0220 config-removed r14 g: a push that deletes .claude/sdd.json from a branch the remote governs is refused by name, the remote unmoved"
   else
     bad "0220 config-removed r14 g: a push that deletes .claude/sdd.json from a branch the remote governs is refused by name, the remote unmoved" "rc=$CR_RC remote ${CR_BEFORE:0:7}->${CR_AFTER:0:7}: $(grep -E 'SLH-|->' <<< "$CR_OUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
@@ -3024,7 +3027,7 @@ cp "$CHX/.claude/sdd.json" "$WORK/ch-x-sdd.saved"
 printf '{ "hooks_chain": ".husky/_", this is not json\n' > "$CHX/.claude/sdd.json"
 ( cd "$CHX" && bash .githooks/commit-msg "$WORK/ch-x-msg" ) >"$WORK/ch-x-f5b.out" 2>&1
 cp "$WORK/ch-x-sdd.saved" "$CHX/.claude/sdd.json"
-if grep -q 'SLH-CHAIN-UNREACHABLE.*jq is not installed' "$WORK/ch-x-f5a.out" && grep -q 'SLH-CHAIN-UNREACHABLE.*does not parse' "$WORK/ch-x-f5b.out"; then
+if grep -q 'SLH-CHAIN-UNREACHABLE.*jq is not installed' "$WORK/ch-x-f5a.out" && grep -q 'SLH-CHAIN-UNREACHABLE.*jq could not read .claude/sdd.json' "$WORK/ch-x-f5b.out"; then
   ok "0180 chain x5: a hooks_chain record that cannot be read (jq absent, the file not parsing) is reported by name, never a silent pass-through"
 else
   bad "0180 chain x5: a hooks_chain record that cannot be read (jq absent, the file not parsing) is reported by name, never a silent pass-through" "nojq=[$(tr '\n' ' ' < "$WORK/ch-x-f5a.out" | cut -c1-120)] unparseable=[$(tr '\n' ' ' < "$WORK/ch-x-f5b.out" | cut -c1-120)]"

@@ -2595,7 +2595,7 @@ else
 fi
 SHW="$WORK/stop-wired"; instance_fixture "$SHW" 2.5.0 current; git_init "$SHW" >/dev/null 2>&1
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$SHW"
-if [[ "$SCRIPT_RC" -eq 0 ]] && printf '%s' "$SCRIPT_OUT" | grep -q 'refreshed the four stamped hooks'; then
+if [[ "$SCRIPT_RC" -eq 0 ]] && printf '%s' "$SCRIPT_OUT" | grep -q 'files this plugin delivers here'; then
   ok "stop hook wiring: the template's Stop entry certifies WIRED and the refresh completes (four hooks)"
 else
   bad "stop hook wiring: the template's Stop entry certifies WIRED and the refresh completes (four hooks)" "rc=$SCRIPT_RC: $(printf '%s' "$SCRIPT_OUT" | tail -3 | tr '\n' ' ' | cut -c1-200)"

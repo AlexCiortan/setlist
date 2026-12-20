@@ -132,7 +132,7 @@ slh_bound_text() { # slh_bound_text <value>: its control bytes, escapes, C1 cont
   # byte patterns, under the C locale: the second control range (c2 80 to c2 9f), U+200E and U+200F, U+202A to U+202E,
   # U+2028 and U+2029 (e2 80 ..), U+2066 to U+2069 (e2 81 a6 to a9) and U+061C (d8 9c). The loop ends: a
   # pass that changes the value removes at least two bytes, and a pass that changes nothing stops it.
-  v="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177'; printf '|')"; v="${v%|}"
+  if w="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177' 2>/dev/null && printf '|')"; then v="${w%|}"; else v="$(LC_ALL=C; printf '%s|' "${v//[[:cntrl:]]/}")"; v="${v%|}"; fi
   v="$(LC_ALL=C; while :; do w="$v"; v="${v//$'\302'[$'\200'-$'\237']/}"; v="${v//$'\342\200'[$'\216'$'\217'$'\250'$'\251'$'\252'-$'\256']/}"; v="${v//$'\342\201'[$'\246'-$'\251']/}"; v="${v//$'\330\234'/}"; [ "$v" = "$w" ] && break; done; printf '%s|' "$v")"
   printf '%s' "${v%|}"
 }

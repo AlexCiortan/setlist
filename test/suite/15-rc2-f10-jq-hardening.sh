@@ -870,3 +870,36 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END refresh-silent-jq-0130
+
+# >>> SHARD-BEGIN wrap-bin-wrapper-target cost=1
+if shard_region wrap-bin-wrapper-target; then
+# =============================================================================
+# A FIXTURE ENTRY BUILT FROM A WRAPPER ENDS. A tool the name resolves to may be
+# a wrapper that runs the next tool of its name found on PATH. Inside a closed
+# fixture PATH the only such tool is the entry setlist_wrap_bin wrote, so a plain
+# exec of the wrapper loops. The case writes its own wrapper (never a file of the
+# host), builds the entry from it, and runs the entry under the closed PATH. The
+# wrapper counts its runs with builtins and refuses a sixth, so an entry that
+# loops reads red here, never waits.
+# =============================================================================
+WBW="$WORK/wrap-bin-wrapper"; mkdir -p "$WBW/front" "$WBW/closed"
+printf 'one line\n' > "$WBW/in.txt"
+{
+  printf '#!/bin/sh\n'
+  printf 'C=%s\n' "$WBW/runs"
+  printf 'for n in 1 2 3 4 5 6; do if [ ! -e "$C.$n" ]; then : > "$C.$n"; break; fi; [ "$n" = 6 ] && exit 9; done\n'
+  printf 'own=%s\n' "$WBW/front"
+  printf 'IFS=:\nfor d in $PATH; do [ "$d" = "$own" ] && continue; [ -x "$d/cat" ] && exec "$d/cat" "$@"; done\nexit 127\n'
+} > "$WBW/front/cat"
+chmod +x "$WBW/front/cat"
+( PATH="$WBW/front:$PATH"; setlist_wrap_bin "$(command -v cat)" "$WBW/closed/cat" )
+WBW_OUT="$(PATH="$WBW/closed" "$WBW/closed/cat" "$WBW/in.txt" 2>&1)"; WBW_RC=$?
+WBW_RUNS=0; for n in 1 2 3 4 5 6; do [ -e "$WBW/runs.$n" ] && WBW_RUNS=$n; done
+if [[ "$WBW_RC" -eq 0 && "$WBW_OUT" == "one line" && "$WBW_RUNS" -eq 1 ]]; then
+  ok "fixture PATH: an entry built from a wrapper that finds the next tool by PATH ends, and the tool runs once"
+else
+  bad "fixture PATH: an entry built from a wrapper that finds the next tool by PATH ends, and the tool runs once" \
+      "rc=$WBW_RC, the wrapper ran $WBW_RUNS time(s), output: $(printf '%s' "$WBW_OUT" | tr '\n' ' ' | cut -c1-160)"
+fi
+fi; shard_region_end
+# <<< SHARD-END wrap-bin-wrapper-target

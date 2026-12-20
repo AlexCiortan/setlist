@@ -5,6 +5,7 @@
 #
 # Usage: model-probe.sh [--claude <bin>] [--plugin-dir <dir>]... [--setting-sources <list>]
 #        model-probe.sh --which [--claude <bin>]
+#        model-probe.sh --best [the options of the first form]
 #
 # THE BINARY, in order: --claude when given; else the executable of the Claude
 # Code session that runs this probe (CLAUDE_PID, which the session sets in the
@@ -18,6 +19,9 @@
 # printed by the same statements, asking the binary for --version alone, so no session starts,
 # no scratch directory is made and no network is called. Where no binary is found it answers as
 # the probe answers there, with the same code and Next line and the same exit status.
+#
+# --best: one session on the alias best in place of the two phases; it names the model served and
+# whether it is the opus family; exit 0 on any served model, 2 on none.
 #
 # THE PLUGIN TREE AND THE SETTING SOURCES: --plugin-dir and --setting-sources
 # are handed to both sessions, so a session started from a plugin directory or
@@ -61,7 +65,7 @@
 #
 # THE MACHINE LINES, so the served ids can be recorded and
 # compared later: beside the human line of each phase the probe
-# prints `served planning <id>` or `served execution <id>`, which /setlist:new and
+# prints `served planning <id>` or `served execution <id>` (`served best <id>` under --best), which /setlist:new and
 # /setlist:retrofit write into the answers and the stamp records in
 # .claude/sdd.json as "models"; /setlist:validate compares them with the live run.
 #
@@ -91,6 +95,7 @@ die() { # die <message> [<next>]: the message, then the Next text, when given, o
 CLAUDE_BIN=""
 MP_ROUTE=""
 MP_WHICH=0
+MP_BEST=0
 MP_SOURCES=""
 MP_FWD=()
 mp_sources_ok() { # mp_sources_ok <list>: 0 when it is user, project and local alone, comma-joined
@@ -99,19 +104,21 @@ mp_sources_ok() { # mp_sources_ok <list>: 0 when it is user, project and local a
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --which) MP_WHICH=1; shift ;;
+    --best) MP_BEST=1; shift ;;
     --claude)
-      [[ $# -ge 2 ]] || die "[MP-USAGE] --claude needs the path of the claude binary after it." "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
+      [[ $# -ge 2 ]] || die "[MP-USAGE] --claude needs the path of the claude binary after it." "run the probe again with no argument, or with --which, --best, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
       CLAUDE_BIN="$2"; MP_ROUTE="--claude"; shift 2 ;;
     --plugin-dir)
-      [[ $# -ge 2 ]] || die "[MP-USAGE] --plugin-dir needs a plugin directory after it." "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
+      [[ $# -ge 2 ]] || die "[MP-USAGE] --plugin-dir needs a plugin directory after it." "run the probe again with no argument, or with --which, --best, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
       [[ -d "$2" ]] || die "[MP-USAGE] --plugin-dir names no directory: $2" "pass the directory of the plugin tree, for a skill \${CLAUDE_PLUGIN_ROOT}, then run the probe again."
       MP_FWD+=(--plugin-dir "$2"); shift 2 ;;
     --setting-sources)
-      [[ $# -ge 2 ]] && mp_sources_ok "$2" || die "[MP-USAGE] --setting-sources needs user, project or local, comma-joined, after it." "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
+      [[ $# -ge 2 ]] && mp_sources_ok "$2" || die "[MP-USAGE] --setting-sources needs user, project or local, comma-joined, after it." "run the probe again with no argument, or with --which, --best, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes."
       MP_SOURCES="$2"; shift 2 ;;
-    *) die "[MP-USAGE] unknown argument: $1" "run the probe again with no argument, or with --which, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes." ;;
+    *) die "[MP-USAGE] unknown argument: $1" "run the probe again with no argument, or with --which, --best, --claude <path-to-claude>, --plugin-dir <dir> or --setting-sources <user,project,local>, the options it takes." ;;
   esac
 done
+[[ "$MP_BEST$MP_WHICH" != 11 ]] || die "[MP-USAGE] --best and --which do not go together: --which starts no session." "run the probe again with --which alone to name the binary, or with --best alone to read the model best serves."
 
 # A ROUTE NEVER WAITS: a reading that does not answer within its limit reads as nothing.
 mp_limited() { # mp_limited <seconds> <command...>: its output, or nothing when it does not finish in time
@@ -204,7 +211,8 @@ else
 fi
 # --which ends here: the first line is its whole answer, and no session has started.
 [[ "$MP_WHICH" -eq 0 ]] || exit 0
-printf 'model-probe: running two short headless sessions (the plan and execution phases of opusplan); they spend a little of your quota.\n'
+if [[ "$MP_BEST" -eq 1 ]]; then printf 'model-probe: running one short headless session on the alias best; it spends a little of your quota.\n'
+else printf 'model-probe: running two short headless sessions (the plan and execution phases of opusplan); they spend a little of your quota.\n'; fi
 
 served_model() { # <result file> -> model id, or nothing when no unique entry matches
   jq -r '
@@ -232,21 +240,25 @@ family_of() { # <model id> -> opus | sonnet | haiku | fable, or nothing
 
 UNAVAILABLE=0
 OFF=0
-probe_phase() { # <label> <expected family> <code> [claude args...]
+mp_shown() { # mp_shown <text>: the text as the printer bounds it on one line, or without its control bytes where the library did not load
+  if [ "$(type -t slh_line)" = function ]; then slh_line "%t" "$1"; printf '%s' "$SLH_LINE"; else printf '%s' "${1//[[:cntrl:]]/ }"; fi
+}
+MP_MODEL=opusplan
+probe_phase() { # <label> <expected family> <code> [claude args...]; no code: judge nothing
   local label="$1" want="$2" code="$3" out rc id fam cost
   shift 3
   out="$WORKDIR/$label.json"
-  ( cd "$WORKDIR" && "$CLAUDE_BIN" -p "$@" ${MP_FWD[@]+"${MP_FWD[@]}"} --model opusplan --output-format json \
+  ( cd "$WORKDIR" && "$CLAUDE_BIN" -p "$@" ${MP_FWD[@]+"${MP_FWD[@]}"} --model "$MP_MODEL" --output-format json \
       'Reply with the single word ok.' ) > "$out" 2> "$WORKDIR/$label.err"
   rc=$?
   if [[ "$rc" -ne 0 ]]; then
     printf '[MP-PROBE-UNAVAILABLE] %s: the probe exited %s: %s\nNext: fix what the error names, then re-run this probe.\n' "$label" "$rc" \
-      "$(head -c 300 "$WORKDIR/$label.err" | tr '\n' ' ')"
+      "$(mp_shown "$(head -c 300 "$WORKDIR/$label.err")")"
     UNAVAILABLE=1; return
   fi
   if [[ "$(jq -r 'if type == "object" then (.is_error // false) else "unreadable" end' "$out" 2>/dev/null)" != "false" ]]; then
     printf '[MP-PROBE-UNAVAILABLE] %s: the result is an error or unreadable: %s\nNext: fix what the result names, then re-run this probe.\n' "$label" \
-      "$(jq -r '.result // empty' "$out" 2>/dev/null | head -c 300 | tr '\n' ' ')"
+      "$(mp_shown "$(jq -r '.result // empty' "$out" 2>/dev/null | head -c 300)")"
     UNAVAILABLE=1; return
   fi
   id="$(served_model "$out")"
@@ -255,25 +267,35 @@ probe_phase() { # <label> <expected family> <code> [claude args...]
     UNAVAILABLE=1; return
   fi
   cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null)"
-  printf '%s: %s%s\n' "$label" "$id" "${cost:+ (cost $cost USD)}"
+  printf '%s: %s%s\n' "$label" "$(mp_shown "$id")" "$(mp_shown "${cost:+ (cost $cost USD)}")"
   # The machine line: one per phase read, so a caller records the
   # served id without parsing the line above; the bootstrap writes it into the
   # answers as planning_model or execution_model.
-  printf 'served %s %s\n' "$([[ "$label" == plan ]] && printf planning || printf '%s' "$label")" "$id"
+  printf 'served %s %s\n' "$([[ "$label" == plan ]] && printf planning || printf '%s' "$label")" "$(mp_shown "$id")"
   fam="$(family_of "$id")"
+  if [[ -z "$code" ]]; then
+    [[ "$fam" == "$want" ]] && printf 'model-probe: best served the opus family.\n' && return
+    printf 'model-probe: best served a model outside the opus family.\n'; return
+  fi
   if [[ -z "$fam" ]]; then
     printf '[MP-FAMILY-UNREADABLE] %s: %s names no model family, so this probe cannot say whether the %s tier holds.\nNext: look up %s in your provider'"'"'s model list to see which family serves it.\n' \
-      "$label" "${id//$'\n'/ }" "$want" "${id//$'\n'/ }"
+      "$label" "$(mp_shown "$id")" "$want" "$(mp_shown "$id")"
     UNAVAILABLE=1; return
   fi
   if [[ "$fam" != "$want" ]]; then
     printf '[%s] the %s phase of opusplan was served %s, not a %s model. The harness substitutes a blocked model rather than refusing it: a managed availableModels list with availableModelsMatch "exact", a deniedModels entry, or a provider that does not serve the family. '\
 'Binding the tier to a model you can reach is the other way out.\nNext: ask whoever manages this machine'"'"'s settings to permit the model Part 2 binds.\n' \
-      "$code" "$label" "${id//$'\n'/ }" "$want"
+      "$code" "$label" "$(mp_shown "$id")" "$want"
     OFF=1
   fi
 }
 
+if [[ "$MP_BEST" -eq 1 ]]; then
+  MP_MODEL=best
+  probe_phase best opus ""
+  if [[ "$UNAVAILABLE" -eq 1 ]]; then exit 2; fi
+  exit 0
+fi
 probe_phase plan opus MP-PLAN-OFF-TIER --permission-mode plan
 probe_phase execution sonnet MP-EXEC-OFF-TIER
 

@@ -436,7 +436,7 @@ if shard_region next-line-tails-0246; then
 # line of stderr. That line must be the Next line naming what to do, word for word. Each case also reads a control
 # the earlier generations share: the same fixture without the fault passing, or the refusal itself happening.
 NL="$WORK/nl"; mkdir -p "$NL"
-NL_TRAILER='setlist: every code in brackets above is listed in the refusal index'
+NL_TRAILER='setlist: look up a code in brackets above in the refusal index'
 NL_TAIL15='the audit could not run (see above). Refusing the push.'
 nl_last() { # nl_last <text>: the last line that is not the refusal-index line
   awk -v t="$NL_TRAILER" 'index($0, t) != 1 { l = $0 } END { print l }' <<< "$1"
@@ -506,11 +506,11 @@ nl_merge s3ctl notes.md n; nl_run "$NL_I" "" bash .githooks/pre-merge-commit; NL
 nl_merge s3 notes.md n; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"
 nl_run "$NL_I" "" bash .githooks/pre-merge-commit
 nl_expect "0246 round 1, S3: pre-merge-commit without its library refuses and ends on the Next line naming the upgrade" 1 \
-  "Next: run /setlist:upgrade in this worktree to deliver the hook library, then merge again." "$NL_CTL_MERGE"
+  "Next: run git merge --abort, then /setlist:upgrade in this worktree, which delivers the hook library, then merge again." "$NL_CTL_MERGE"
 nl_merge s4 notes.md "$NL_SHAPED"
 nl_run "$NL_I" "" bash .githooks/pre-merge-commit
 nl_expect "0246 round 1, S4: a merge refused for a secret ends on the Next line, and each coded refusal carries its own" 1 \
-  "Next: do what the Next line of each refusal above names, then merge again." "$NL_CTL_MERGE" paired
+  "Next: run git merge --abort, do what the Next line of each refusal above names, then merge again." "$NL_CTL_MERGE" paired
 
 # S5: pre-push cannot find the trunk audit (CLAUDE_PLUGIN_ROOT unset, the instance copy moved aside)
 nl_copy s5; mv "$NL_I/.claude/hooks/trunk-audit.sh" "$NL_I/audit.aside"

@@ -21,8 +21,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/unstamp.sh" --dry-run .
 Quote its output to the engineer whole, in a code block, as the script wrote
 it. Do not summarise, merge or reorder its lists. Then say what the lists mean:
 
-- every file under "Will remove" goes, because it is unchanged since the stamp
-  or equal to the bytes this plugin ships;
+- every file under "Will remove" goes, because it is unchanged since the stamp,
+  equal to the bytes this plugin ships, or, where there is no record, the bytes
+  a Setlist release delivered at that path;
 - every file under a "Will leave" heading stays, for the reason the heading
   gives, and `specs/` and the status record always stay;
 - `core.hooksPath` and `merge.ff` go back to what they were before the stamp
@@ -72,9 +73,13 @@ Say how to read its exit in the terminal:
 ## What it leaves
 
 It never takes out `specs/`, the status record, a file changed since the stamp,
-a file it did not write, or a `.setlist-backup`. An instance stamped before
-2.16.0 has no record: only files equal to this plugin's bytes go, and every
-templated file and every directory stays. It does not uninstall the plugin
+a file it did not write, a `.setlist-backup` (a numbered one too), or `.claude/stamp-answers.txt`, the
+answers the stamp read, which it names for the engineer to delete or keep. An instance stamped before
+2.16.0 has no record: a file goes only where its bytes are those a Setlist
+release delivered at that path (the plugin ships the list), and every other
+file it reads stays, named. A directory goes only when it held a file this
+removes, or the record names it, and nothing is left in it; never the top,
+`specs/` or the git directory. It does not uninstall the plugin
 from Claude Code; `claude plugin uninstall setlist@setlist` does that.
 
 ## Gotchas (field-observed)

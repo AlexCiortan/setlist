@@ -169,6 +169,10 @@ t26_r_A8() { t26_copy a8 || return 1; git -C "$T26_D" checkout -q --orphan loose
   t26_hand ''; [[ "$T26_RC" -eq 0 && -z "$T26_OUT" ]] && T26_OK=1; }
 t26_r_B1() { t26_copy b1 || return 1; t26_setpush origin main:refs/heads/gone
   t26_push -q origin :refs/heads/gone; [[ "$T26_RC" -eq 0 ]] && t26_rowline B1 && T26_OK=1; }
+t26_r_B8() { t26_copy b8 || return 1   # a deletion through the remote's symbolic ref onto main deletes main itself
+  git --git-dir="$T26_D.git" symbolic-ref refs/heads/master refs/heads/main
+  t26_push -q origin :master; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-TRUNK-ALIAS-DELETE]' && t26_rowline B8 \
+    && git --git-dir="$T26_D.git" rev-parse -q --verify refs/heads/main >/dev/null && T26_OK=1; }
 t26_r_B3() { t26_copy b3 || return 1; git -C "$T26_D" tag t26blob "$(git -C "$T26_D" hash-object -w docs/a.md)"
   t26_push -q origin refs/tags/t26blob; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-TAG-UNSCANNABLE]' && t26_rowline B3 && T26_OK=1; }
 t26_r_B4() { t26_copy b4 || return 1; t26_push -q origin main:refs/for/main
@@ -216,11 +220,19 @@ t26_r_S3() { t26_srepo s3 origin-head || return 1; t26_stamp 'trunk=refs/heads/d
 '; [[ "$T26_RC" -ne 0 && ! -e "$T26_D/.claude/sdd.json" ]] && t26_has 'not a plain branch name' && T26_OK=1; }
 t26_r_S4() { t26_srepo s4 origin-head || return 1; t26_stamp
   [[ "$T26_RC" -eq 0 && "$T26_TRUNK" == main ]] && t26_new 'trunk=main (from origin/HEAD)' && T26_OK=1; }
-t26_r_S5() { t26_srepo s5 || return 1; t26_stamp
+t26_r_S5() { t26_srepo s5 || return 1; git -C "$T26_D" checkout -q main; t26_stamp   # main beside another branch
+  [[ "$T26_RC" -eq 0 && "$T26_TRUNK" == main ]] && t26_new 'trunk=main (the branch HEAD names)' || return 0
+  t26_srepo s5o || return 1; git -C "$T26_D" branch -q -D main; t26_stamp   # the only local branch, whatever its name
   [[ "$T26_RC" -eq 0 && "$T26_TRUNK" == develop ]] && t26_new 'trunk=develop (the branch HEAD names)' || return 0
   t26_unborn s5u; t26_stamp_new; [[ "$T26_RC" -eq 0 && "$T26_TRUNK" == master ]] && T26_OK=1; }  # an unborn HEAD names its branch
 t26_r_S6() { t26_srepo s6 || return 1; git -C "$T26_D" checkout -q --detach; t26_stamp
   [[ "$T26_RC" -eq 0 && "$T26_TRUNK" == main ]] && t26_new 'trunk=main (default)' && T26_OK=1; }
+t26_r_S7() { local x; for x in full solo; do   # a feature branch checked out beside main, then no branch and no main
+    t26_srepo "s7$x" || return 1; t26_stamp "$([[ "$x" == full ]] || printf 'profile=solo')
+"; [[ "$T26_RC" -eq 1 && ! -e "$T26_D/.claude" ]] && t26_has 'is not the only local branch, so the trunk cannot be told' && t26_has 'Next: set trunk= in' || return 0
+    git -C "$T26_D" checkout -q --detach; git -C "$T26_D" branch -q -m main trunk; t26_stamp
+    [[ "$T26_RC" -eq 1 && ! -e "$T26_D/.claude" ]] && t26_has 'no branch is checked out and no local branch is named main' || return 0
+  done; T26_OK=1; }
 t26_r_C1() { t26_r_A7 && T26_OK=0 && ! t26_has 'SLH-CLAIM' && t26_rowline C1 && T26_OK=1; }
 t26_spec_branch() { git -C "$T26_D" checkout -q -b spec/0042-t26; mkdir -p "$T26_D/specs"; printf '# Spec\n' > "$T26_D/specs/0042-t26.md"; t26_c "$T26_D" "spec 0042"; }
 t26_r_C2() { t26_copy c2 && t26_spec_branch || return 1

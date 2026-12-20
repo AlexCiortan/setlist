@@ -1,4 +1,4 @@
-# Dated additions and edition deltas, v1.7 to v1.28
+# Dated additions and edition deltas, v1.7 to v1.29
 
 Read on demand from `/setlist:upgrade` (its SKILL.md names when).
 
@@ -181,7 +181,8 @@ Read on demand from `/setlist:upgrade` (its SKILL.md names when).
 - **The v1.20 delta (plugin 2.12.0): the audit's codes, a `verify` skill,
   nothing by hand**. The refresh delivers the `verify` skill and the
   changed `close-reviewer` agent through its report of changed bytes, keeping a
-  differing copy as `.setlist-backup` (never over an earlier backup), and records `plugin.version` 2.12.0,
+  differing copy as `.setlist-backup` (never over an earlier backup: the next
+  takes `.2.setlist-backup`, and so on), and records `plugin.version` 2.12.0,
   which dates no new rule. Quote the verdict delta before `--apply`: refusals
   the old audit printed as a sentence alone now carry their codes, and the
   delta keys each old sentence by its new code. Tell the human that `models`
@@ -251,9 +252,9 @@ Read on demand from `/setlist:upgrade` (its SKILL.md names when).
   information. Offer the stamped `CLAUDE.md`'s delegation rule its new sentence
   (no subagent: run the phase yourself, once, and name the model in its journal
   line). Migrate nothing. Say that an instance stamped before 2.16.0 has no
-  `.claude/stamp-record.json`, so `scripts/unstamp.sh` there removes only the
-  files equal to the plugin's bytes. The refresh records `plugin.version`
-  2.16.0, which dates no new rule.
+  `.claude/stamp-record.json`, so `scripts/unstamp.sh` there removes a file only
+  where its bytes are those a Setlist release delivered at that path. The refresh
+  records `plugin.version` 2.16.0, which dates no new rule.
 - **The v1.25 delta (plugin 2.17.0): the hook set as one, the em-dash switch, the
   PowerShell matcher, two rules offered**. The refresh delivers the three hooks,
   the library, the audit and the forge check to every worktree as one set, a
@@ -309,4 +310,33 @@ Read on demand from `/setlist:upgrade` (its SKILL.md names when).
   handle with no value filled in. Nothing is migrated and no stamped rule or
   settings entry is offered. The edition's three files are replaced as in every
   upgrade. The refresh records `plugin.version` 2.20.0.
+- **The v1.29 delta (plugin 2.21.0): a read that fails does not pass, no backup
+  of an unchanged file, the released list, the rules from the base (new in
+  v1.29).** The refresh delivers the hook set as one, as in v1.25: the git
+  hooks, the library, the trunk audit and the forge check refuse by name where a
+  read they depend on fails or prints nothing; a push deleting a symbolic ref
+  onto the trunk is refused `SLH-TRUNK-ALIAS-DELETE`; with attestation required,
+  work under the role paths is refused while a spec is REVISED
+  (`SLH-ATTEST-REVISED`); the forge check judges a change to the scan
+  exclusions, the push gate or the signers file under the base's as well; and
+  the secret scan reads more shapes. The session hooks differ in what they print
+  and are replaced. A hook, skill, agent or workflow that holds the bytes a
+  Setlist release delivered at that path, committed and unchanged, is replaced
+  with no backup, read from `scripts/setlist-released-blobs.txt`, which this
+  plugin ships; a hook, skill or agent that differs is replaced with the
+  previous file kept beside it, a second backup under a numbered name, and a
+  workflow that differs is left as it is. The refresh names in
+  `.claude/stamp-record.json` the bytes it writes over a file unchanged since
+  the stamp, so a later `/setlist:remove` takes them; an instance stamped by
+  2.16.0 to 2.20.0 and refreshed by one of them keeps record entries those
+  refreshes did not move, and the remove leaves those files, named. Three things
+  can meet an upgrading instance. A spec left REVISED with attestation on
+  refuses work under the role paths until it is ACTIVE again. A pull request
+  that changes the scan exclusions, the push gate or the signers file is judged
+  under the trunk's, so such a change lands alone, and a renamed gate is two
+  pull requests. An answers file line the stamp passed over (`Trunk=`, `trunk:`,
+  `export trunk=`) is now refused at the next stamp. No stamped settings entry
+  changes and no file of the instance's own is migrated. The edition's three
+  files are replaced as in every upgrade. The refresh records `plugin.version`
+  2.21.0.
 - Record all of this inside the umbrella ADR.

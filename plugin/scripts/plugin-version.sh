@@ -63,12 +63,16 @@ compare() { # compare <a> <b>
   for i in 1 2 3; do
     a="$(part "$1" "$i")"
     b="$(part "$2" "$i")"
-    # Base 10, always: [[ -gt ]] read a leading zero as OCTAL, printed an
-    # arithmetic error for 08 and 09, and fell through to "same" at exit 0, the
-    # one answer this file must never give by accident.
+    # Compared as digits, never as a number: [[ -gt ]] read a leading zero as
+    # OCTAL and fell through to "same" at exit 0, the one answer this file must
+    # never give by accident, and shell arithmetic wraps past 64 bits, which gave
+    # it again. Without its leading zeros the longer is the greater, and two of one
+    # length compare in order.
     [[ "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]] || die "[ST-VERSION-UNREADABLE] not a version: '$1' or '$2' (component $i is not a number)" "run the same command again with two versions of the form MAJOR.MINOR.PATCH, for example --compare 2.19.0 2.18.0."
-    if (( 10#$a > 10#$b )); then printf 'newer\n'; return 0; fi
-    if (( 10#$a < 10#$b )); then printf 'older\n'; return 0; fi
+    a="${a#"${a%%[!0]*}"}"; b="${b#"${b%%[!0]*}"}"
+    [[ "$a" != "$b" ]] || continue
+    if [[ "${#a}" -gt "${#b}" ]] || { [[ "${#a}" -eq "${#b}" ]] && [[ "$a" > "$b" ]]; }; then printf 'newer\n'; else printf 'older\n'; fi
+    return 0
   done
   printf 'same\n'
 }

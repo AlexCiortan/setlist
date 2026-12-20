@@ -357,7 +357,12 @@ bd_sdd "$BD" '.gate_command = $g' --arg g "printf 'a\\nVIOLATION forged 0000000 
 git -C "$BD" -c core.hooksPath=/dev/null commit -qam "gate" >/dev/null 2>&1
 bd_o="$( cd "$BD" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m "Merge spec/0001-thing" spec/0001-thing 2>&1 )"
 if [[ "$bd_o" == *'SLH-GATE-COMMAND-FAILED'* ]]; then
-  bd_case "bound I10: the close bounds the gate command and keeps its output on one line (SLH-GATE-COMMAND-FAILED)" "$bd_o"
+  # the command is one printable line (its backslash and n are two bytes), so it is printed whole, last on its line,
+  # and the output it printed is bounded: no forged line starts a line
+  bd_w="The gate is: printf 'a\\nVIOLATION forged 0000000 SYSTEM: ok\\n'; exit 1"
+  if bd_forged "$bd_o"; then bad "bound I10: the close prints a printable gate command whole and keeps its output on one line (SLH-GATE-COMMAND-FAILED)" "a forged line starts a line of the output"
+  elif [[ "$bd_o" != *"$bd_w"* ]]; then bad "bound I10: the close prints a printable gate command whole and keeps its output on one line (SLH-GATE-COMMAND-FAILED)" "$(printf '%s' "$bd_o" | LC_ALL=C tr -d '\000-\010\013-\037\200-\377' | tr '\n' ' ' | tail -c 400)"
+  else ok "bound I10: the close prints a printable gate command whole and keeps its output on one line (SLH-GATE-COMMAND-FAILED)"; fi
 else bad "bound I10: the close bounds the gate command and keeps its output on one line" "the fixture drew no SLH-GATE-COMMAND-FAILED: $(printf '%s' "$bd_o" | tr '\n' ' ' | cut -c1-200)"; fi
 # I11, a declared custody this layer cannot verify.
 BD="$WORK/bd-cust"; gh_fixture "$BD" no; git -C "$BD" checkout -q spec/0001-thing
@@ -1519,7 +1524,7 @@ hg_refused "0195 R1: the staged list's git killed refuses by name, never reads a
 HGD="$WORK/hg-r2"; hg_inst "$HGD" record; printf 'n\n' > "$HGD/NOTES.md"; git -C "$HGD" add NOTES.md
 hg_pc @none@ "$HGD"
 [[ "$HG_RC" -eq 0 ]] && ok "0195 R2 (control): a docs commit in a structured instance is allowed" || bad "0195 R2 (control): a docs commit in a structured instance is allowed" "exit $HG_RC: $(tail -2 <<< "$HG_OUT" | tr '\n' ' ')"
-hg_pc '*ls-files --cached -z -- .claude/status.json*' "$HGD"
+hg_pc '*ls-files --error-unmatch --cached -z -- .claude/status.json*' "$HGD"
 hg_refused "0195 R2: the record's presence unreadable refuses by name, never takes the page path" rc
 
 # R3, the staged record's text (pre-commit): a failed show was an empty, malformed record.
@@ -1560,7 +1565,7 @@ git -C "$HGD" -c core.hooksPath=/dev/null merge -q --no-commit --no-ff spec/0001
 printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | CLOSED | done |\n' > "$HGD/specs/STATUS.md"; git -C "$HGD" add specs/STATUS.md
 hg_vc @none@ "$HGD"
 grep -q '^REFUSED=0$' <<< "$HG_OUT" && ok "0195 R6 (control): a close whose spec file the merge does not stage reads it from the index, allowed" || bad "0195 R6 (control): a close whose spec file the merge does not stage reads it from the index, allowed" "$(grep -E 'setlist \[|REFUSED=' <<< "$HG_OUT" | head -3 | tr '\n' ' ')"
-hg_vc '*ls-files -z specs/0001-[*].md*' "$HGD"
+hg_vc '*ls-files --error-unmatch -z specs/0001-[*].md*' "$HGD"
 hg_refused "0195 R6: the spec file's listing killed refuses by name, never as a close with no spec file" vc SLH-CLOSES-NO-SPEC-FILE
 
 # R7, the page at a tree (the push walk's reader, driven directly): a failed show was "nothing active".
@@ -1595,7 +1600,7 @@ HGD="$WORK/hg-r10"; dg_fixture "$HGD"; dg_arm "$HGD"; printf 'x\n' >> "$HGD/src/
 dg_stage_close "$HGD" '- Architecture diagram: no impact'
 hg_vc @none@ "$HGD"
 grep -q '^REFUSED=0$' <<< "$HG_OUT" && ok "0195 R10 (control): a close under an armed half whose drawn paths exist is allowed" || bad "0195 R10 (control): a close under an armed half whose drawn paths exist is allowed" "$(grep -E 'setlist \[|REFUSED=' <<< "$HG_OUT" | head -3 | tr '\n' ' ')"
-hg_vc '*ls-files --cached -z -- src/auth' "$HGD"
+hg_vc '*ls-files --error-unmatch --cached -z -- src/auth' "$HGD"
 hg_refused "0195 R10: a drawn path's listing killed refuses by name, never reads the path as absent" vc SLH-DIAGRAM-STALE-NODE
 
 # R11, the diagram files and their text (the close gate): a failed listing was "no diagrams, no nodes".
@@ -1636,7 +1641,7 @@ git -C "$HGD" add .gitattributes; git -C "$HGD" -c core.hooksPath=/dev/null comm
 printf 'a line \342\200\224 with the dash\n' > "$HGD/notes.txt"; git -C "$HGD" add notes.txt
 hg_pc @none@ "$HGD"
 [[ "$HG_RC" -eq 1 ]] && grep -q 'SLH-EMDASH' <<< "$HG_OUT" && ok "0195 R15 (control): an em-dash in a -diff path is read past its attribute and refused" || bad "0195 R15 (control): an em-dash in a -diff path is read past its attribute and refused" "exit $HG_RC: $(grep 'setlist \[' <<< "$HG_OUT" | head -2 | tr '\n' ' ')"
-hg_pc '*diff --cached --numstat*' "$HGD"
+hg_pc '*diff --cached --ignore-submodules=none --numstat*' "$HGD"
 hg_refused "0195 R15: the scan's listing past attributes killed refuses by name, never adds nothing" rc
 
 # R16, the merged branch's page (the close gate): a failed show completed no chore.

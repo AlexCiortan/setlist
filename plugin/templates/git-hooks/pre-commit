@@ -81,7 +81,7 @@ setlist_chain_on_exit() {
   # A library without the chain runner (a mixed generation the atomic refresh
   # delivery never produces) leaves the status of the hook itself in charge.
   declare -F slh_chain_displaced >/dev/null || exit "$rc"
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit "$rc"
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$top" ]] || top=.
   slh_chain_displaced "$top" "${0##*/}" "$rc" ${SETLIST_HOOK_ARGS[@]+"${SETLIST_HOOK_ARGS[@]}"}
   exit $?
 }
@@ -201,7 +201,7 @@ if [ "$__RP" -eq 0 ]; then
   # The staged modifications, from the one reader of the staged list (a listing
   # that fails refuses by name, never reads as "the record was not modified").
   __MODIFIED="$(slh_staged_files "$PROJ" M)" || exit 1
-  if grep -qx '.claude/status.json' <<< "$__MODIFIED"; then
+  if slh_role_in "$__MODIFIED" .claude/status.json; then
     if ! grep -qx 'specs/STATUS.md' <<< "$STAGED"; then
       slh_refuse "SLH-STATUS-MISSING" "this commit changes the status record (.claude/status.json) but does not stage specs/STATUS.md; /setlist:checkpoint writes the record and the human inventory page in the same commit, so a record change arriving alone is a hand edit or half a checkpoint. Next: run /setlist:checkpoint, which stages the record and specs/STATUS.md together."
     fi
@@ -209,7 +209,7 @@ if [ "$__RP" -eq 0 ]; then
   # A STAGED RECORD MUST PARSE, at the earliest layer that can refuse it. This
   # is where a hand edit outside checkpoint gets caught before it is history:
   # present-and-malformed refuses, never a pass, never a fallback to the page.
-  if grep -qx '.claude/status.json' <<< "$STAGED"; then
+  if slh_role_in "$STAGED" .claude/status.json; then
     __REC_STAGED="$(slh_record_show "$PROJ" "")" || exit 1
     if [ "$(slh_record_verdict "$__REC_STAGED")" != "ok" ]; then
       slh_refuse "SLH-RECORD-MALFORMED" "the staged .claude/status.json is not a well-formed status record (Part 3 of the edition: setlist_status 1; specs.<num> with a lowercase lifecycle token, qa_pass_1 exactly ok, diagram exactly updated or no-impact, driver a non-empty string; chores.<id> open or done with files as an array). \
@@ -217,15 +217,12 @@ Only /setlist:checkpoint writes this file, and every gate that reads it refuses 
     fi
   fi
 else
-  # fail-open-ok: a grep that filters everything out means this commit stages no
-  # spec file, so there is no lifecycle transition to pair with an inventory row.
-  SPEC_LIST="$(printf '%s\n' "$STAGED" | grep -E '^specs/.*\.md$' | grep -vx 'specs/STATUS.md' | grep -vx 'specs/TEMPLATE.md' || true)"
+  # No staged spec file is no lifecycle transition to pair with an inventory row. Read in the shell, so no tool can fail.
   SPEC_PATHS=()
   while IFS= read -r __sp; do
-    [ -n "$__sp" ] || continue
-    SPEC_PATHS+=("$__sp")
+    case "$__sp" in specs/STATUS.md|specs/TEMPLATE.md) ;; specs/*.md) SPEC_PATHS+=("$__sp") ;; esac
   done <<EOF
-$SPEC_LIST
+$STAGED
 EOF
   if [ "${#SPEC_PATHS[@]}" -gt 0 ] && slh_lifecycle_added "$PROJ" "$STATES_RE" "${SPEC_PATHS[@]}"; then
     if ! grep -qx 'specs/STATUS.md' <<< "$STAGED"; then
@@ -265,7 +262,7 @@ if [ -n "$ATTEST_ROLES" ]; then
     __rp="$(slh_role_norm "$__rp")"
     [ -n "$__rp" ] || continue
     # A literal prefix, as the trunk audit reads a role, so the two layers agree.
-    if printf '%s\n' "$STAGED" | SLH_ROLE="$__rp" awk 'index($0, ENVIRON["SLH_ROLE"] "/") == 1 || ($0 "") == (ENVIRON["SLH_ROLE"] "") { f = 1 } END { exit !f }'; then ATTEST_CODE=1; fi
+    if slh_role_in "$STAGED" "$__rp"; then ATTEST_CODE=1; fi
   done <<EOF
 $ATTEST_ROLES
 EOF
@@ -277,11 +274,12 @@ if [ "$ATTEST_CODE" = "1" ]; then
   # slh_refuse in the helper ran in a command-substitution child, so the refusal it
   # recorded there died with that process and only the return code survives.
   # Re-recording it here is what makes the decision at the bottom see it.
-  if ! __ACTIVE_SPECS="$(slh_active_specs "$PROJ" "")"; then
+  __REVISED_SPECS=""
+  if ! __ACTIVE_SPECS="$(slh_active_specs "$PROJ" "")" || ! __REVISED_SPECS="$(slh_active_specs "$PROJ" "" revised)"; then
     SLH_REFUSED=1
-    __ACTIVE_SPECS=""
+    __ACTIVE_SPECS=""; __REVISED_SPECS=""
   fi
-  for __num in $__ACTIVE_SPECS; do
+  for __num in $__ACTIVE_SPECS $__REVISED_SPECS; do
     __sf="$(slh_spec_path_for "$PROJ" "$__num")" || exit 1
     # A row that names no readable spec file is the close verification
     # SLH-CLOSES-NO-SPEC-FILE question, not this one; it is left to the layer
@@ -289,7 +287,8 @@ if [ "$ATTEST_CODE" = "1" ]; then
     [ -n "$__sf" ] || continue
     # fail-open-ok: the refusal is recorded in SLH_REFUSED and decided below,
     # so a non-zero return must not abort before every ACTIVE spec is checked.
-    slh_attest_require "$PROJ" "$__sf" "staged content" || true
+    case " $__REVISED_SPECS " in *" $__num "*) __st=revised ;; *) __st="" ;; esac
+    slh_attest_require "$PROJ" "$__sf" "staged content" "" "$__st" || true
   done
 fi
 
@@ -323,12 +322,12 @@ fi
 # fail-open-ok: the refusal is recorded in SLH_REFUSED and decided below.
 slh_run_gate_command "$PROJ" commit || true
 
-GITDIR="$(git -C "$PROJ" rev-parse --absolute-git-dir 2>/dev/null || printf '')"
+OT=0; GITDIR="$(git -C "$PROJ" rev-parse --absolute-git-dir 2>/dev/null)" || OT=$?
+# git names its directory in every repository, so no name is a read that failed, never "no merge is being completed".
+[ -n "$GITDIR" ] || { slh_git_failed "$OT" "rev-parse --absolute-git-dir" "whether this commit completes a merge"; exit 1; }
 LANDING=""
-if [ -n "$GITDIR" ]; then
-  [ -f "$GITDIR/SQUASH_MSG" ] && LANDING="squash merge"
-  [ -f "$GITDIR/MERGE_HEAD" ] && LANDING="merge"
-fi
+[ -f "$GITDIR/SQUASH_MSG" ] && LANDING="squash merge"
+[ -f "$GITDIR/MERGE_HEAD" ] && LANDING="merge"
 OT=1
 if [ -n "$LANDING" ]; then
   OT=0; slh_on_trunk "$PROJ" "$TRUNK" || OT=$?

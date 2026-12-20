@@ -46,15 +46,16 @@ PROJ="$(cd "${CLAUDE_PROJECT_DIR:-.}" && pwd)"
 # the command that restores it. A report, never a refusal: SessionStart has no
 # deny mechanic. It runs before the STATUS.md guard, because a clone that lost
 # its settings is disarmed whether or not the page exists yet. It reads the
-# OWN configuration of the repository (git config --local, the file the stamp and
-# the refresh write), so the environment forms of the git configuration
-# (GIT_CONFIG_COUNT, -c) and a global user setting are not read, and a hook
+# value git itself resolves for this checkout, the one git reads when it runs a
+# hook: a file the repository config includes and a worktree config count, and a
+# value that differs is reported with the file that set it. The environment forms
+# (GIT_CONFIG_COUNT, -c) are left out: they arm one process, not the clone. A hook
 # file mode bit is not a setting at all.
 ARMED_WHAT=""; ARMED_NAMES=""; ARMED_UNREADABLE=""
 if [[ -d "$PROJ/.githooks" ]] && [[ -e "$PROJ/.git" || -L "$PROJ/.git" ]]; then
   armed_val() { # armed_val <key> -> the value as a report quotes it: one line, bounded, or "unset"
     local v rc
-    v="$(git -C "$PROJ" config --local --get "$1" 2>/dev/null)"; rc=$?
+    v="$(env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS git -C "$PROJ" config --get "$1" 2>/dev/null)"; rc=$?
     # "GIT SAID UNSET" IS NOT "GIT COULD NOT BE ASKED": git config
     # exits 1 for a key that is absent and 2 or more when it cannot read the file
     # at all, and reading both as unset would tell an ARMED clone with an
@@ -79,14 +80,19 @@ if [[ -d "$PROJ/.githooks" ]] && [[ -e "$PROJ/.git" || -L "$PROJ/.git" ]]; then
     elif [[ "$safe" != "$v" ]]; then printf '"%s" (characters outside a path set replaced with ?)' "${safe:0:80}"
     else printf '"%s"' "${safe:0:80}"; fi
   }
+  armed_from() { # armed_from <key> -> " (set in <the file>)", or nothing when unset
+    local o; o="$(env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS git -C "$PROJ" config --show-origin --get "$1" 2>/dev/null)" || return 0
+    o="${o%%$'\t'*}"; o="${o//[^A-Za-z0-9._\/ :+=@-]/?}"; printf ' (set in %s)' "${o:0:120}"
+  }
   ARMED_HP="$(armed_val core.hooksPath)"; ARMED_FF="$(armed_val merge.ff)"
   [[ "$ARMED_HP" != "unreadable" ]] || ARMED_UNREADABLE="core.hooksPath"
   [[ "$ARMED_FF" != "unreadable" || -n "$ARMED_UNREADABLE" ]] || ARMED_UNREADABLE="merge.ff"
+  if (cd "$PROJ" && unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS && IFS= read -r -d '' v < <(git config --type=path -z --get core.hooksPath 2>/dev/null) && for h in pre-{commit,merge-commit,push}; do [[ -x $v/$h ]] && cmp -s {"$v",.githooks}/$h || exit 1; done); then ARMED_HP='".githooks"'; fi
   if [[ "$ARMED_HP" != '".githooks"' ]]; then
-    ARMED_WHAT="core.hooksPath is $ARMED_HP"; ARMED_NAMES="core.hooksPath is not .githooks"
+    ARMED_WHAT="core.hooksPath is $ARMED_HP$(armed_from core.hooksPath)"; ARMED_NAMES="core.hooksPath is not .githooks"
   fi
   if [[ "$ARMED_FF" != '"false"' ]]; then
-    ARMED_WHAT="${ARMED_WHAT:+$ARMED_WHAT and }merge.ff is $ARMED_FF"
+    ARMED_WHAT="${ARMED_WHAT:+$ARMED_WHAT and }merge.ff is $ARMED_FF$(armed_from merge.ff)"
     ARMED_NAMES="${ARMED_NAMES:+$ARMED_NAMES and }merge.ff is not false"
   fi
 fi
@@ -94,7 +100,7 @@ ARMED_LINE=""; ARMED_LIT=""
 if [[ -n "$ARMED_UNREADABLE" ]]; then
   # Nothing is claimed about arming: the question could not be asked.
   ARMED_WHAT=""; ARMED_NAMES=""
-  ARMED_LINE="[SR-CONFIG-UNREADABLE] this clone's git configuration could not be read (git config --local --get $ARMED_UNREADABLE failed), so whether the git hooks are armed is unknown here and nothing about them is claimed. Check that git runs and that .git/config is readable. This is a report; nothing here refuses."
+  ARMED_LINE="[SR-CONFIG-UNREADABLE] this clone's git configuration could not be read (git config --get $ARMED_UNREADABLE failed), so whether the git hooks are armed is unknown here and nothing about them is claimed. Check that git runs and that .git/config is readable. This is a report; nothing here refuses."
   ARMED_LIT="$ARMED_LINE"
 elif [[ -n "$ARMED_WHAT" ]]; then
   ARMED_FIX="Run /setlist:upgrade to restore them."
@@ -213,18 +219,14 @@ esac
 # in the git-hook library). The suite drives all three over a corpus and pins the
 # count at three; a fourth is what that pin exists to catch.
 #
-# THE ACTIVE ROW IS READ FROM THE LIVE TEXT: a row inside an HTML comment or a fenced block is an example the
-# rendered page hides, never the spec in force. The rules for comments and fences are those of the live-text
-# program of the git-hook library (this hook reads no library); the suite feeds both the same pages.
-SPEC_NUM="$(awk '
+# THE ACTIVE ROW IS READ FROM THE LIVE TEXT: a row inside an HTML comment, a fenced block, an indented block or a
+# quote is an example the rendered page hides, never the spec in force. This hook reads no library, so it carries
+# the live-text program of the git-hook library as a copy, byte for byte, and the suite holds the two equal.
+RG_LIVE_TEXT_AWK='{ __l=$0; sub(/\r$/,"",__l); __para=PARA; PARA=0; if (incmt) { if (index(__l, "-->")) incmt = 0; next } if (inhtml) { if (index(tolower(__l), htag)) inhtml = 0; next } if (!fence) { while ((__ci=index(__l, "<!--")) > 0) { __after=substr(__l, __ci+2); __cj=index(__after, "-->"); if (__cj > 0) { __l = substr(__l, 1, __ci-1) substr(__after, __cj+3) } else { __l = substr(__l, 1, __ci-1); incmt = 1; break } } } __t=__l; __d=0; while (1) { __save=__t; sub(/^ ? ? ?/,"",__t); if (__t ~ /^>/) { sub(/^> ?/,"",__t); __d++ } else { __t=__save; break } } if (fence) { if (__d==fbq && !(__t ~ /^(    |\t)/)) { __x=__t; sub(/^[[:space:]]*/,"",__x); __c=substr(__x,1,1); if (__c==fch) { __m=0; while(substr(__x,__m+1,1)==__c) __m++; __raw=substr(__x,__m+1); __r=__raw; gsub(/[[:space:]]/,"",__r); if (__m>=flen && __r=="") fence=0 } } next } __hx=tolower(__t); sub(/^[[:space:]]*/,"",__hx); if (__hx ~ /^<(script|style|textarea|pre)([ \t>]|$)/) { if (__hx ~ /^<script/) htag="</script>"; else if (__hx ~ /^<style/) htag="</style>"; else if (__hx ~ /^<textarea/) htag="</textarea>"; else htag="</pre>"; if (index(__hx, htag)) { next } inhtml=1; next } __ic=__t; __peeled=0; while (1) { __s2=__ic; sub(/^ ? ? ?/,"",__ic); if (__ic ~ /^([-*+]|[0-9]+[.)])[ \t]/) { sub(/^([-*+]|[0-9]+[.)]) ?/,"",__ic); __peeled=1 } else if (__ic ~ /^>/) { sub(/^> ?/,"",__ic); __peeled=1 } else { __ic=__s2; break } } if (__peeled && __ic ~ /^(    |\t)/) { next } if (__d>0 && __t ~ /^(    |\t)/) { next } if (__d==0 && __t ~ /^(    |\t)/) { if (!__para) next } __o=__t; sub(/^([-*+]|[0-9]+[.)])[[:space:]]+/,"",__o); sub(/^[[:space:]]*/,"",__o); __c=substr(__o,1,1); if (__c=="`" || __c=="~") { __m=0; while(substr(__o,__m+1,1)==__c) __m++; __raw=substr(__o,__m+1); __r=__raw; gsub(/[[:space:]]/,"",__r); if (__m>=3 && !(__c=="`" && index(__raw,"`"))) { fence=1; fch=__c; flen=__m; fbq=__d; next } } if ((__d>0 || __peeled) && __ic ~ /^[[:space:]]*[|]/) next; print __l; if (__l ~ /^[[:space:]]*$/) { intable=0 } else if (__d==0) { __ps=__t; sub(/^[[:space:]]*/,"",__ps); if (__ps ~ /^\|?[ \t|:-]*-[ \t|:-]*$/ && index(__ps,"|")) { intable=1 } else if (index(__ps,"|") && intable) { } else { intable=0; if (!(__ps ~ /^#+([ \t]|$)/) && !(__ps ~ /^[-=]+[ \t]*$/) && !(__ps ~ /^[*_]+[ \t]*$/)) PARA=1 } } }'
+SPEC_NUM="$(awk "$RG_LIVE_TEXT_AWK" "$PROJ/specs/STATUS.md" 2>/dev/null | awk '
   function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
-  { l = $0; sub(/\r$/, "", l) }
-  incmt { if (index(l, "-->")) incmt = 0; next }
-  fence { x = l; sub(/^[[:space:]]*/, "", x); if (l ~ /^ ? ? ?[`~]/ && substr(x, 1, 1) == fch) { m = 0; while (substr(x, m + 1, 1) == fch) m++; r = substr(x, m + 1); gsub(/[[:space:]]/, "", r); if (m >= flen && r == "") fence = 0 } next }
-  { while ((ci = index(l, "<!--")) > 0) { a = substr(l, ci + 2); cj = index(a, "-->"); if (cj > 0) l = substr(l, 1, ci - 1) substr(a, cj + 3); else { l = substr(l, 1, ci - 1); incmt = 1; break } } }
-  { x = l; sub(/^[[:space:]]*/, "", x); c = substr(x, 1, 1); if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(x, m + 1, 1) == c) m++; r = substr(x, m + 1); if (m >= 3 && !(c == "`" && index(r, "`"))) { fence = 1; fch = c; flen = m; next } } }
-  { n = split(l, f, "|"); if (n >= 4 && toupper(trim(f[4])) == "ACTIVE") { print trim(f[2]); exit } }
-' "$PROJ/specs/STATUS.md" 2>/dev/null || true)"
+  { l = $0; sub(/\r$/, "", l); n = split(l, f, "|"); if (n >= 4 && toupper(trim(f[4])) == "ACTIVE") { print trim(f[2]); exit } }
+' 2>/dev/null || true)"
 
 if [[ -n "$SPEC_NUM" ]]; then
   SPEC_FILE="$(ls "$PROJ/specs/${SPEC_NUM}"-*.md 2>/dev/null | head -n1 || true)"

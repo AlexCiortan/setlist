@@ -371,7 +371,8 @@ ROLE_SHAPES='{"roles":{"src":"src","tests":"tests"}}
 # list of paths. That is the second time this assertion has caught its own
 # anchor rather than its subject, which is worth more than it sounds: an
 # extraction pointed at the wrong line reports confidently about nothing.
-ROLE_JQ_LIB="$(grep -m1 -o "jq -r '[^']*flatten[^']*'" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^jq -r '//" -e "s/'$//")"
+# The library asks with -j and an end mark it takes off again, so its own text ends at that mark.
+ROLE_JQ_LIB="$(grep -m1 -o "jq -rj '[^']*flatten[^']*'" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^jq -rj '//" -e "s/'$//")"
 ROLE_JQ_AUD="$(grep -m1 -o "jq -r '[^']*flatten[^']*'" "$ROOT/scripts/trunk-audit.sh" | sed -e "s/^jq -r '//" -e "s/'$//")"
 # Anchored on the ROLE_PATHS assignment, not on the first jq line mentioning
 # .roles: scope-hook.sh checks the SHAPE of .roles earlier in the file, and a
@@ -384,7 +385,7 @@ if [[ -n "$ROLE_JQ_LIB" && -n "$ROLE_JQ_AUD" && -n "$ROLE_JQ_SCP" ]]; then
   ROLE_BAD=""
   while IFS= read -r role_shape; do
     [[ -n "$role_shape" ]] || continue
-    r_lib="$(printf '%s' "$role_shape" | jq -r "$ROLE_JQ_LIB" 2>/dev/null | tr '\n' ' ')"
+    r_lib="$(printf '%s' "$role_shape" | jq -rj "$ROLE_JQ_LIB" 2>/dev/null)"; r_lib="$(printf '%s' "${r_lib%x}" | tr '\n' ' ')"
     r_aud="$(printf '%s' "$role_shape" | jq -r "$ROLE_JQ_AUD" 2>/dev/null | tr '\n' ' ')"
     r_scp="$(printf '%s' "$role_shape" | jq -r "$ROLE_JQ_SCP" 2>/dev/null | tr '\n' ' ')"
     if [[ "$r_lib" != "$r_aud" || "$r_aud" != "$r_scp" ]]; then
@@ -1058,7 +1059,7 @@ else
 fi
 # slh_live_text is the rule read for its status (spec 0250): an extraction handed to it on the same line routes.
 LIB_RAW_STATUS="$(grep -nE '(slh_index_show|slh_head_show) "\$proj" specs/STATUS.md' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | grep -vE 'SLH_LIVE_TEXT_AWK|slh_live_text "\$[A-Za-z_]+" \|\| return 1' || true)"
-grep -qF '  SLH_LIVE="$(slh_text "$1" | awk "$SLH_LIVE_TEXT_AWK")" && return 0' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" || LIB_RAW_STATUS="${LIB_RAW_STATUS}slh_live_text no longer reads through SLH_LIVE_TEXT_AWK"
+grep -qF '  slh_filter "$SLH_LIVE_TEXT_AWK" "$1" && { SLH_LIVE="$SLH_FILTERED"; return 0; }' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" || LIB_RAW_STATUS="${LIB_RAW_STATUS}slh_live_text no longer reads through SLH_LIVE_TEXT_AWK"
 if [[ -z "$LIB_RAW_STATUS" ]]; then
   ok "live text d: both STATUS.md extractions in the hook library route through the live-text rule"
 else

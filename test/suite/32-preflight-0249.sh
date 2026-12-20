@@ -238,15 +238,15 @@ if shard_region pf-order-0249; then
 S32="$WORK/s32o"; mkdir -p "$S32"
 # 6. THE ORDER, BY AN INJECTED FAILURE, NEVER BY FILE TIMES. A copy that fails at a session hook stops the
 # run there (a failure the pre-flight cannot see, by construction): .claude/settings.json, which wires the
-# session hooks, is not yet written, and neither the record nor the config is.
+# session hooks, is not yet written, the config is not, and the record names what was written and nothing else.
 mkdir -p "$S32/shim"
-printf '#!/usr/bin/env bash\nfor a in "$@"; do l="$a"; done\ncase "$l" in */.claude/hooks/stop-hook.sh) echo "cp: injected failure" >&2; exit 1 ;; esac\nexec cp "$@"\n' > "$S32/shim/cp.in"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in */hooks/stop-hook.sh) l="$a" ;; esac; done\ncase "${l:-}" in */hooks/stop-hook.sh) echo "cp: injected failure" >&2; exit 1 ;; esac\nexec cp "$@"\n' > "$S32/shim/cp.in"
 S32_CP="$(command -v cp)"; sed "s|exec cp|exec \"$S32_CP\"|" "$S32/shim/cp.in" > "$S32/shim/cp"; chmod +x "$S32/shim/cp"
 S32_T="$S32/t"; s32_repo "$S32_T"; s32_stamp "$S32_T" 'mode=retrofit\n' "$S32/shim"
 if [[ "$S32_RC" -ne 0 && -f "$S32_T/.claude/hooks/scope-hook.sh" && ! -e "$S32_T/.claude/hooks/stop-hook.sh" && ! -e "$S32_T/.claude/settings.json" \
-      && ! -e "$S32_T/.claude/stamp-record.json" && -z "$(git -C "$S32_T" config --get core.hooksPath)" ]]; then
-  ok "0249 order: a session hook that fails to copy stops the run before .claude/settings.json, the record and the config"
-else bad "0249 order: a session hook that fails to copy stops the run before .claude/settings.json, the record and the config" "rc=$S32_RC settings=$([[ -e "$S32_T/.claude/settings.json" ]] && echo yes || echo no) record=$([[ -e "$S32_T/.claude/stamp-record.json" ]] && echo yes || echo no)"; fi
+      && "$(jq -r '.files | [has(".claude/hooks/scope-hook.sh"), has(".claude/hooks/stop-hook.sh"), has(".claude/settings.json")] | map(tostring) | join(" ")' "$S32_T/.claude/stamp-record.json" 2>/dev/null)" == "true false false" && -z "$(git -C "$S32_T" config --get core.hooksPath)" ]]; then
+  ok "0249 order: a session hook that fails to copy stops the run before .claude/settings.json and the config, and the record names what was written before it"
+else bad "0249 order: a session hook that fails to copy stops the run before .claude/settings.json and the config, and the record names what was written before it" "rc=$S32_RC settings=$([[ -e "$S32_T/.claude/settings.json" ]] && echo yes || echo no) record=$([[ -e "$S32_T/.claude/stamp-record.json" ]] && echo yes || echo no)"; fi
 fi; shard_region_end
 # <<< SHARD-END pf-order-0249
 

@@ -185,18 +185,18 @@ if us_repo "$US/c5" && us_stamp "$US/c5" new; then
 else bad "0218 unstamp c5: fixture" "the stamp did not run"; fi
 
 # n1: NO RECORD, NO "SINCE THE STAMP" (spec 0220, fix round 9, the sixth leg's F6). An instance stamped
-# before 2.16.0 carries no record, so a verbatim file that differs from this plugin's bytes may be
-# another release's, untouched; it is left under its own heading and never called changed.
+# before 2.16.0 carries no record, so a verbatim file that differs from this plugin's bytes and from
+# every release's (spec 0260, the list) is left under its own heading and never called changed.
 if us_repo "$US/n1" && us_stamp "$US/n1" new; then
   rm -f "$US/n1/.claude/stamp-record.json"; git -C "$US/n1" config --local --remove-section setlist-stamp >/dev/null 2>&1
   printf '\n<!-- another release -->\n' >> "$US/n1/setlist.md"
   US_OUT="$(us_run --dry-run "$US/n1" 2>&1)"; US_RC=$?
-  US_NP="$(sed -n "/not equal to this plugin's bytes/,/^[^ ]/p" <<< "$US_OUT")"
+  US_NP="$(sed -n "/not the bytes of a Setlist release at that path/,/^[^ ]/p" <<< "$US_OUT")"
   US_CH="$(sed -n '/changed since the stamp:/,/^[^ ]/p' <<< "$US_OUT")"
   if [[ "$US_RC" -eq 0 ]] && grep -qxF '  setlist.md' <<< "$US_NP" && ! grep -qxF '  setlist.md' <<< "$US_CH"; then
-    ok "0218 unstamp n1: with no record, a verbatim file unequal to this plugin's bytes is left as not equal to them, never as changed since the stamp"
+    ok "0218 unstamp n1: with no record, a verbatim file unequal to the bytes of every release is left as not a release's, never as changed since the stamp"
   else
-    bad "0218 unstamp n1: with no record, a verbatim file unequal to this plugin's bytes is left as not equal to them, never as changed since the stamp" "rc=$US_RC: $(grep -B1 -A1 'setlist.md' <<< "$US_OUT" | head -4 | tr '\n' '|' | cut -c1-240)"
+    bad "0218 unstamp n1: with no record, a verbatim file unequal to the bytes of every release is left as not a release's, never as changed since the stamp" "rc=$US_RC: $(grep -B1 -A1 'setlist.md' <<< "$US_OUT" | head -4 | tr '\n' '|' | cut -c1-240)"
   fi
 else bad "0218 unstamp n1: fixture" "the stamp did not run"; fi
 
@@ -246,19 +246,23 @@ if us_repo "$US/d5" && us_stamp "$US/d5" new; then
   fi
 else bad "0218 unstamp d5: fixture" "the stamp did not run"; fi
 
-# e1: the record and the refresh (the validator's E1). The record is a generated
-# stamped path; refresh-instance.sh compares templates and must neither report it
-# nor replace it.
+# e1: the record and the refresh (the validator's E1). The record is a generated stamped path: the report names
+# no drift line for it, and an apply that writes over a file the record names unchanged names the new bytes in it,
+# so every entry still names the bytes on disk.
 if us_repo "$US/e1" && us_stamp "$US/e1" new; then
   git -C "$US/e1" add -A >/dev/null 2>&1 && git -C "$US/e1" -c core.hooksPath=/dev/null commit -qm "chore: stamp" >/dev/null 2>&1
-  US_B="$(git hash-object --no-filters -- "$US/e1/.claude/stamp-record.json")"
   US_REP="$(bash "$ROOT/scripts/refresh-instance.sh" "$US/e1" 2>&1)"
   US_APP="$(bash "$ROOT/scripts/refresh-instance.sh" --apply "$US/e1" 2>&1)"; US_RC=$?
-  if ! grep -q 'stamp-record' <<< "$US_REP$US_APP" && [[ "$(git hash-object --no-filters -- "$US/e1/.claude/stamp-record.json")" == "$US_B" ]] \
-     && [[ -z "$(git -C "$US/e1" status --porcelain -- .claude/stamp-record.json)" ]]; then
-    ok "0218 unstamp e1: refresh-instance.sh reads an instance carrying .claude/stamp-record.json with no drift line naming it, and --apply (rc=$US_RC) leaves its bytes"
+  US_STALE=""
+  while IFS=$'\t' read -r US_P US_H; do
+    [[ -n "$US_P" && -f "$US/e1/$US_P" ]] || continue
+    [[ "$(git hash-object --no-filters -- "$US/e1/$US_P")" == "$US_H" ]] || US_STALE="$US_STALE $US_P"
+  done < <(jq -r '.files | to_entries[] | .key + "\t" + .value' "$US/e1/.claude/stamp-record.json")
+  if ! grep -q 'stamp-record' <<< "$US_REP" && ! grep -v 'stamp-record.json now names' <<< "$US_APP" | grep -q 'stamp-record' \
+     && jq -e '.record == 1' "$US/e1/.claude/stamp-record.json" >/dev/null 2>&1 && [[ -z "$US_STALE" ]]; then
+    ok "0218 unstamp e1: refresh-instance.sh names no drift line for .claude/stamp-record.json, and after --apply (rc=$US_RC) every entry names the bytes on disk"
   else
-    bad "0218 unstamp e1: refresh-instance.sh reads an instance carrying .claude/stamp-record.json with no drift line naming it, and --apply (rc=$US_RC) leaves its bytes" "$(grep 'stamp-record' <<< "$US_REP$US_APP" | head -2 | tr '\n' ' ' | cut -c1-240)"
+    bad "0218 unstamp e1: refresh-instance.sh names no drift line for .claude/stamp-record.json, and after --apply (rc=$US_RC) every entry names the bytes on disk" "stale:${US_STALE:- none} :: $(grep 'stamp-record' <<< "$US_REP$US_APP" | head -2 | tr '\n' ' ' | cut -c1-200)"
   fi
 else bad "0218 unstamp e1: fixture" "the stamp did not run"; fi
 
@@ -369,10 +373,10 @@ case "${OSTYPE:-}" in
   *)
 if us_repo "$US8" && us_stamp "$US8" new; then
   US_OUT="$(us_run --dry-run "$US8" 2>&1)"; US_RC=$?
-  if [[ "$US_RC" -eq 0 ]] && grep -q '^unstamp.sh: the plan for ".*/the-instance-r8" (cut at 80 characters)$' <<< "$US_OUT"; then
-    ok "0220 unstamp r8: an instance path longer than the bound is cut from the front, so the plan names the instance itself, still declared as cut"
+  if [[ "$US_RC" -eq 0 ]] && grep -q '^unstamp.sh: the plan for .*/r8/a-directory-name-long-enough.*/the-instance-r8"*$' <<< "$US_OUT"; then
+    ok "0220 unstamp r8: an instance path longer than the bound is printed whole, so the plan names what it removes from"
   else
-    bad "0220 unstamp r8: an instance path longer than the bound is cut from the front, so the plan names the instance itself, still declared as cut" "rc=$US_RC: $(grep 'the plan for' <<< "$US_OUT" | cut -c1-240)"
+    bad "0220 unstamp r8: an instance path longer than the bound is printed whole, so the plan names what it removes from" "rc=$US_RC: $(grep 'the plan for' <<< "$US_OUT" | cut -c1-240)"
   fi
 else bad "0220 unstamp r8: fixture" "the stamp did not run"; fi
   ;;
@@ -410,7 +414,7 @@ US10="$US/r10"
 if us_repo "$US10" && us_stamp "$US10" new && [[ -d "$US10/steering" ]]; then
   printf 'x' > "$US10/steering/$(printf '.gitkeep\n.gitkeep')"
   US_OUT="$(us_run --yes "$US10" 2>&1)"; US_RC=$?
-  if [[ "$US_RC" -eq 0 ]] && sed -n '/^unstamp.sh: the result/,$p' <<< "$US_OUT" | sed -n '/^Left, holding work:/,/^[A-Z]/p' | grep -qx '  steering/' \
+  if [[ "$US_RC" -eq 0 ]] && sed -n '/^unstamp.sh: the result/,$p' <<< "$US_OUT" | sed -n '/^Left, not empty after the remove:/,/^[A-Z]/p' | grep -qx '  steering/' \
      && ! sed -n '/^unstamp.sh: the result/,$p' <<< "$US_OUT" | sed -n '/^Removed, directories/,/^[A-Z]/p' | grep -qx '  steering' \
      && ! grep -q '^Failed:' <<< "$US_OUT" && [[ -d "$US10/steering" ]]; then
     ok "0220 unstamp r10: a directory holding a file whose name carries a newline is left as holding work, never planned or reported as removed"
@@ -500,7 +504,7 @@ if us_repo "$US/w1" && us_stamp "$US/w1" new && git -C "$US/w1" add -A >/dev/nul
   US_CFG="$(us_config "$US/w1")"
   US_OUT="$(us_run --yes "$US/w1-wt" 2>&1)"; US_RC=$?
   if [[ "$US_RC" -eq 0 && "$(us_config "$US/w1")" == "$US_CFG" && ! -e "$US/w1-wt/AGENTS.md" ]] \
-     && grep -qF 'is not the top of its own git repository (or is a linked worktree)' <<< "$US_OUT"; then
+     && grep -qF 'this is a linked worktree, which shares the settings of its main clone, so it is left here' <<< "$US_OUT"; then
     ok "0220 unstamp w1: an apply in a linked worktree removes the files there and moves no setting of the main clone"
   else
     bad "0220 unstamp w1: an apply in a linked worktree removes the files there and moves no setting of the main clone" "rc=$US_RC cfg-before=[$(tr '\n' ' ' <<< "$US_CFG")] cfg-after=[$(us_config "$US/w1" | tr '\n' ' ')]"
@@ -528,10 +532,10 @@ else bad "0220 unstamp t2: fixture" "the repository, the stamp below its top or 
 # count the record's set now, and the summary says so.
 if us_repo "$US/s2" && us_stamp "$US/s2" new && [[ -f "$US/s2/.claude/stamp-record.json" ]]; then
   US_C1="$(sed -n 's/^stamp\.sh: stamped \([0-9][0-9]*\) files.*/\1/p' "$US/s2.stamp.log" | head -n 1)"
-  US_C2="$(sed -n 's/^stamp\.sh: recorded the \([0-9][0-9]*\) files it wrote.*/\1/p' "$US/s2.stamp.log" | head -n 1)"
+  US_C2="$US_C1"; grep -q '^stamp\.sh: the record is \.claude/stamp-record\.json itself, one file more;' "$US/s2.stamp.log" || US_C2=none
   US_CR="$(jq '.files | length' "$US/s2/.claude/stamp-record.json" 2>/dev/null)"
   if [[ -n "$US_C1" && "$US_C1" == "$US_C2" && "$US_C1" == "$US_CR" ]] \
-     && grep -q '^stamp\.sh: stamped [0-9][0-9]* files, each named in \.claude/stamp-record\.json,' "$US/s2.stamp.log"; then
+     && grep -q '^stamp\.sh: stamped [0-9][0-9]* files into s2, each named in \.claude/stamp-record\.json\.$' "$US/s2.stamp.log"; then
     ok "0220 stamp s2: the summary and the record line give one count, the record's own ($US_CR), and the summary says what it counts"
   else
     bad "0220 stamp s2: the summary and the record line give one count, the record's own, and the summary says what it counts" "summary=${US_C1:-none} record-line=${US_C2:-none} record-keys=${US_CR:-none}"
@@ -634,7 +638,13 @@ if us_repo "$US/c6-base" && us_stamp "$US/c6-base" new && [[ "$US_NROWS" -ge 1 ]
   while IFS=$'\t' read -r US_RK US_RP; do
     [[ -n "$US_RK" ]] || continue
     US_I=$((US_I + 1)); US_D="$US/c6-$US_I"
+    # A partner only an older release delivered is not in a fresh stamp, so the row is read on an instance with no
+    # record (shard 37, list f); a keeper only an older release delivered is planted naming its partner, as it does.
+    if [[ ! -e "$US/c6-base/$US_RP" ]]; then
+      skip "0220 unstamp c6: the row $US_RK -> $US_RP (the partner only an older release delivered; 0260 list f reads this shape on an instance with no record, through close-gate)"; continue
+    fi
     cp -R "$US/c6-base" "$US_D"
+    [[ -e "$US_D/$US_RK" ]] || printf '# runs %s\n' "$(basename "$US_RP")" > "$US_D/$US_RK"
     printf '\n' >> "$US_D/$US_RK"
     while IFS= read -r US_K2; do
       [[ "$US_K2" == "$US_RK" || "$US_K2" == "$US_RP" ]] || rm -f -- "$US_D/$US_K2"
@@ -788,18 +798,20 @@ if us_stamp "$UP/p3" new && us_repo "$UP/p3" && git -C "$UP/p3" config core.hook
   fi
 else bad "0218 proof p3: fixture" "the stamp or the arming did not run"; fi
 
-# p4: an instance stamped before the record existed (the record taken out): only the
-# files equal to this plugin's bytes go, every templated file is named and left.
+# p4: an instance stamped before the record existed (the record taken out): the files whose bytes
+# a release delivered at that path go (spec 0260, the list), every file templated by the answers that no release
+# delivered is
+# named and left.
 if us_repo "$UP/p4" && us_stamp "$UP/p4" new && rm -f -- "$UP/p4/.claude/stamp-record.json"; then
   UP_GIT="$(us_git "$UP/p4")"
   UP_OUT="$(us_run --yes "$UP/p4" 2>&1)"; UP_RC=$?
   [[ "$(us_git "$UP/p4")" == "$UP_GIT" ]] && UP_GITM="" || UP_GITM=" HEAD-or-index-moved"
-  UP_N="$(sed -n '/^Left, templated at the stamp, and no record to compare:/,/^[A-Z]/p' <<< "$UP_OUT" | grep -c '^  ')"
-  if [[ "$UP_RC" -eq 0 && -z "$UP_GITM" && ! -e "$UP/p4/AGENTS.md" && ! -e "$UP/p4/.githooks/pre-push" && -f "$UP/p4/CLAUDE.md" && -f "$UP/p4/.claude/settings.json" ]] \
-     && grep -q 'stamped before 2.16.0' <<< "$UP_OUT" && [[ "$UP_N" -ge 8 ]]; then
-    ok "0218 proof p4: without a record, the files equal to this plugin's bytes are removed and every templated file ($UP_N) is named and left"
+  UP_N="$(sed -n '/^Left, a path the stamp templates, with no record to tell its bytes from yours:/,/^[A-Z]/p' <<< "$UP_OUT" | grep -c '^  ')"
+  if [[ "$UP_RC" -eq 0 && -z "$UP_GITM" && ! -e "$UP/p4/AGENTS.md" && ! -e "$UP/p4/.githooks/pre-push" && -f "$UP/p4/CLAUDE.md" && -f "$UP/p4/.claude/sdd.json" ]] \
+     && grep -q 'none, while .claude/sdd.json records plugin [0-9.]*, which writes one' <<< "$UP_OUT" && [[ "$UP_N" -ge 6 ]]; then
+    ok "0218 proof p4: without a record, the files a release delivered at their path are removed and the files templated by the answers that no release delivered ($UP_N) are named and left"
   else
-    bad "0218 proof p4: without a record, the files equal to this plugin's bytes are removed and every templated file ($UP_N) is named and left" "rc=$UP_RC$UP_GITM: $(printf '%s' "$UP_OUT" | tail -3 | tr '\n' ' ' | cut -c1-240)"
+    bad "0218 proof p4: without a record, the files a release delivered at their path are removed and the files templated by the answers that no release delivered ($UP_N) are named and left" "rc=$UP_RC$UP_GITM: $(printf '%s' "$UP_OUT" | tail -3 | tr '\n' ' ' | cut -c1-240)"
   fi
 else bad "0218 proof p4: fixture" "the stamp did not run"; fi
 

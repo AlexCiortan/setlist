@@ -205,10 +205,11 @@ mode=new
 
 Show `emdash_scan` as a register line in plain words ("Refuse em-dashes in
 commits here?", default no); the stamp writes the answer to `.claude/sdd.json` as `scans.emdash`
-either way, and stamps the golden rule that matches it. The stamp does not read `sizing`; it records the session's depth beside the
+either way, and stamps the golden rule that matches it. The stamp does not read `sizing`; it records the depth beside the
 other answers. Leave `trunk` out for an empty target: the stamp records the
-branch HEAD names, `main` once `/scaffold`'s `git init` runs. It records `system_spec` in `.claude/sdd.json` and reads it
-back; leave the line out for a system of one repository.
+branch HEAD names, `main` once `/scaffold`'s `git init` runs. On a feature branch (a linked
+worktree's) it refuses without one unless `origin/HEAD` is set. Leave `system_spec`
+out for one repository.
 The driver handle is item 13, asked with no value filled in: the handle
 Setlist writes into each spec's `Driver:` line and the status record, both
 tracked and pushed. Git's identity is never read, offered or written for it.

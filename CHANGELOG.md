@@ -9,6 +9,105 @@ The plugin version counter restarted at 1.0.0 when the plugin was renamed to
 changelog belong to the pre-rename plugin, so a Setlist version below those
 numbers is not a downgrade.
 
+## 2.21.0
+
+Edition v1.29, the fail-closed edition. A read that fails no longer passes: where git or a text tool fails, prints
+nothing where a finished read always prints something, or stops half-way, the hooks, the trunk audit, the forge check
+and the scripts that stamp, upgrade and remove refuse by name. An upgrade replaces a file you never changed without a
+backup, the remove reads what older releases wrote, and the forge check judges a change to its own rules under the
+rules the pull request found.
+
+- **A read that fails does not pass.** Where git, jq, awk or grep fails, prints nothing at status 0 or stops half-way,
+  the hooks, the trunk audit and the forge check refuse by name instead of reading nothing to judge. Four git reads
+  are not yet held to it: at a commit, the repository top, the staged list and the staged content, and where a merge
+  or a squash merge lands, the current branch; an empty answer at status 0 is read there as before, and a repository
+  top git does not give, at any status, is taken as the current directory.
+- **A stamp or an upgrade that stops says what stopped it,** and leaves a record of what it wrote, so the run again
+  and the remove both work. A file is in place whole or not at all. A refusal stands when the read behind it fails: a
+  refresh or a grow does not go back to an older plugin, and a stamp does not write over a set it could not read.
+- **An upgrade leaves no backup of a file you never changed.** A hook, skill, agent or the forge check's workflow that
+  holds exactly the bytes an earlier release delivered, committed and unchanged, is replaced with no `.setlist-backup`
+  beside it. A file you changed is always kept, and a second edit is kept beside the first under a numbered name
+  (`<file>.2.setlist-backup`) instead of being lost.
+- **A second upgrade writes nothing and says so.** Files that already hold this plugin's bytes are not rewritten, and
+  the closing line counts what was written. A replaced file keeps its executable bit, and a config with CRLF line ends
+  keeps them. An upgrade stopped half-way is safe to run again: the hook library goes first, a file that refuses to be
+  replaced is named before the first write, and the copies a killed run left are removed by the next. A read git
+  cannot finish stops the upgrade before any write, and the report opens with your uncommitted work, by name, and says
+  when the stamp record was deleted.
+- **The remove reads what older releases wrote.** On a repository stamped before 2.16.0, which has no stamp record,
+  `/setlist:remove` removes a file only where its bytes are exactly those a Setlist release delivered at that path,
+  read from a list of released bytes the plugin ships. A file you wrote or changed stays, named, and so does every file
+  templated by your answers. A checkout whose line endings git converts is read through that conversion. An upgrade
+  and a grow name in the stamp record the bytes they write, so a later remove
+  takes them. The remove takes the directories it empties, never the repository top, `specs/` or the git directory,
+  and a file that stays under `.githooks/` or `.claude/hooks/` keeps the hook library, the trunk audit and the
+  configuration it runs, and a link or a file the remove cannot read keeps all three.
+- **A change to the forge check's rules lands alone.** The forge check reads the scan exclusions, the push gate and
+  the signers file of the trunk beside the pull request's own. A pull request that adds an exclusion, changes the gate
+  or enrols a key is judged by the rules it found, and the change counts from the next one; a commit can pass your
+  local hooks and be refused there. A renamed gate is two pull requests: first a command that takes either name, in a
+  pull request that changes `.claude/sdd.json` alone, then the rename. The forge check says which gate ran, or that no
+  push gate is named.
+- **The secret scan reads more shapes:** Slack's refresh token and webhook address, a secret word with an environment
+  suffix, a value set by a call whose first argument is a quoted key, a Go list of names, a type with a comma inside
+  angle brackets, an array size, an accessor block, a triple quote and a keyed line continued by a backslash.
+- **What a push refuses.** A push that deletes a branch the remote holds as a symbolic ref onto its trunk is refused
+  (`SLH-TRUNK-ALIAS-DELETE`). With attestation required, work under the role paths is refused while a spec is REVISED
+  (`SLH-ATTEST-REVISED`), and at push the Next line names the order that passes, the work first and the revision after
+  it. The session start reports a hooks path set by an included file or a worktree config, and names the file.
+- **Printed lines a person can read.** The lines of the hooks and the delivery scripts this release reworded fit 160
+  columns with ordinary values in them, name no path of this machine, and give a Next step that runs as printed.
+  Lines it did not reword, the audit's report lines among them, can be longer.
+- **The refusal index has one line for each Next line a code prints,** with the files that print it, the first
+  sentence of a message that prints it and that Next line.
+
+Also in this release: a forge add that fails takes out what it wrote, and a grow or a forge refresh that stops leaves
+the config and the record as they were, so each can be run again; a grow keeps the gates, the scan exclusions and the
+roles of the forge config. The hooks path is read as a directory: `./.githooks`, a link or the absolute path read as
+armed in the upgrade, the session start and the remove, and are left as you wrote them. The stamp refuses an answer
+line it would have passed over (`Trunk=`, `trunk:`, `export trunk=`, a second trunk line, the same for `profile`), and
+asks for the trunk on a feature branch instead of recording that branch. A commit the remote trunk already holds has a
+second route out of `SLH-VERSION-DOWN`: an `audit.baseline`. An upgrade no longer records the trunk's tip as where the
+audit starts when the history could not be read. The remove keeps what it could not read, ends at 4 and keeps its
+record for the next run; its plan names the commands to run in the main worktree from a linked one, names a second
+remove and an older stamp refreshed since among the reasons there is no record, names the answers
+file and leaves it, and lists only the forge check's own files for a forge add; it refuses a directory whose name
+begins with a dash. `--refresh-owns` refuses an `Owns:` line the ownership grammar refuses, and `ST-SPEC-FENCE-OPEN`
+reads a fence of any length. `part.sh` answers an id with a line break as no Part. The per-edition upgrade deltas moved
+from the operations file to the end of `setlist-changelog.md`. The compatibility table's row H19 now says that `best`
+serves the same model as `opus` from Claude Code 2.1.321, and row H31 records that from 2.1.345,
+after `/cd`, a project's hooks receive the right `CLAUDE_PROJECT_DIR`, the variable the stamped session hooks are
+launched through, and that plan mode is suggested only when the right approach is unclear. `model-probe.sh --best`
+reads which model the alias `best` serves, in one session.
+
+Behaviour 2.20.0 shipped and its notes did not name: a path-shaped or dotted value on a secret-named key whose parts
+each read as names is refused when the whole reads as a random string; the stamp and the refresh read a key with no
+value among the places a git setting comes from, write `.claude/settings.json` after the session hooks, and say NOT
+ARMED with the remedy when the config write fails; a foreign hook name carrying a newline is read as one name; a
+crashed trunk audit stops the forge check at exit 2; a base whose `attestation` block is absent, off or not whole
+leaves the block a pull request adds, switches on or repairs in force for it, as before; the retired-hooks edit keeps a
+fork, and the record and the private copy compare ids as strings; a fold of case or of slashes and the read of the
+remote's branches are done in the shell, and a text tool that dies while reading the inventory refuses by name; the
+delivery library refuses under `ST-`, and the audit and the git hooks under `SLH-`; every script, the git hooks and the
+session hooks bound what they print, so a value cannot print a second Next line; the offer to switch the jq requirement
+off, which did not clear its refusal, was withdrawn; the close review stays in its block, below the signed range; until
+an instance upgrades, its hooks read a spec that quotes the Closing report heading in a fence above its real one as
+SPEC DRIFT and, with attestation on, refuse it `SLH-ATTEST-STALE`, the hash script's warning naming
+`/setlist:upgrade`; and `"profile"` decides what a stamp writes and a refresh delivers, never what a hook decides.
+
+Upgrading: `/setlist:upgrade` delivers the hook set as one and replaces the edition's three files. A file of an
+earlier release you never changed is replaced with no backup; a hook, a skill or an agent you changed is replaced, with your
+copy kept beside it, and a workflow you changed is left as it is. With attestation
+required, a spec left REVISED now refuses work under the role paths until it returns to ACTIVE. A pull request that
+changes the scan exclusions, the push gate or the signers file is judged under the trunk's, so such a change lands in a
+pull request of its own. It migrates nothing in your own files.
+
+The Known-limitations list as it stands in this release: 18 design boundaries, 0 open limitations, 0 upstream
+conditions, one fewer than at 2.20.0. Retired: the boundary "The staged-content scans read every staged line unless
+you scope them.", merged into "Secret and style scanning is best-effort early warning, not a guarantee.", which keeps
+its scoping and em-dash sentences and now names the passphrase the scan passes. No bullet was added.
+
 ## 2.20.0
 
 Edition v1.28, the tiers edition. A repository can now take less than the whole framework: the solo set for one

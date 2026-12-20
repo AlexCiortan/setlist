@@ -76,12 +76,12 @@ S36="$WORK/s36c"; mkdir -p "$S36"
 S36_BAD=""
 s36_seed "$S36/a"; s36_branch "$S36/a" adopt; s36_forge_files "$S36/a"; s36_commit "$S36/a" adopt
 s36_fc "$S36/a" adopt
-[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" ]] || S36_BAD="$S36_BAD [S0 adoption $(s36_fwhy)]"
+[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" ]] || S36_BAD="$S36_BAD [S0 adoption $(s36_fwhy)]"
 git -C "$S36/a" checkout -q main; git -C "$S36/a" -c core.hooksPath=/dev/null merge -q --no-ff adopt -m "merge adopt" >/dev/null 2>&1
 s36_branch "$S36/a" feat; printf 'y = 2\n' >> "$S36/a/src/app.py"; s36_commit "$S36/a" feat; s36_fc "$S36/a" feat
-[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" ]] || S36_BAD="$S36_BAD [S2 src $(s36_fwhy)]"
+[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" ]] || S36_BAD="$S36_BAD [S2 src $(s36_fwhy)]"
 s36_branch "$S36/a" docs; printf 'd\n' > "$S36/a/docs/x.md"; s36_commit "$S36/a" docs; s36_fc "$S36/a" docs
-[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" ]] || S36_BAD="$S36_BAD [S1 docs $(s36_fwhy)]"
+[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" ]] || S36_BAD="$S36_BAD [S1 docs $(s36_fwhy)]"
 s36_branch "$S36/a" sec; printf 'k = "%s%s"\n' AKIA QQQQZZZZ12345678 > "$S36/a/src/k.py"; s36_commit "$S36/a" sec; s36_fc "$S36/a" sec
 [[ "$S36_RC" -eq 1 && "$S36_TOK" == "SCAN-REFUSED" ]] || S36_BAD="$S36_BAD [S3 secret $(s36_fwhy)]"
 s36_branch "$S36/a" del; git -C "$S36/a" rm -q .claude/sdd.json; s36_commit "$S36/a" del; s36_fc "$S36/a" del
@@ -133,7 +133,7 @@ for extra in pre-push record; do
 done
 s36_forge_repo "$S36/x-ok"; printf '{"record":1,"mode":"forge","files":{}}\n' > "$S36/x-ok/.claude/stamp-record.json"; s36_commit "$S36/x-ok" rec
 s36_branch "$S36/x-ok" f; printf 'o = 1\n' > "$S36/x-ok/src/o.py"; s36_commit "$S36/x-ok" f; s36_fc "$S36/x-ok" f
-[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" && "$S36_ERR" != *"FORGE-OVER-SET"* ]] || S36_BAD="$S36_BAD [a forge record $(s36_fwhy)]"
+[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" && "$S36_ERR" != *"FORGE-OVER-SET"* ]] || S36_BAD="$S36_BAD [a forge record $(s36_fwhy)]"
 s36_verdict "0256 A3: forge is honoured only where the base carries nothing beyond the forge set: a stamped audit beside the key asks every question, a pre-push hook or another record with no audit cannot run (exit 2), each with FC-PROFILE-FORGE-OVER-SET; a forge record passes" "$S36_BAD"
 # A4. THE FORGE REPORTS. Under forge the code-owner report and the rebase report, which name the stamped ownership
 # file and the audit, are not made; the protection reports still are.
@@ -223,7 +223,7 @@ for S36_K in s4 s5 s6 s9; do
   esac
   mv "$S36/s4.t" "$S36/s4/.claude/sdd.json"; [[ "$S36_K" != s6 ]] || printf 'w = 6\n' >> "$S36/s4/src/app.py"
   s36_commit "$S36/s4" "$S36_K"; s36_fc "$S36/s4" "$S36_K"
-  [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" && "$S36_ERR" == *"[FC-ENFORCEMENT-PATH-TOUCHED]"*".claude/sdd.json"* ]] || S36_BAD="$S36_BAD [$S36_K $(s36_fwhy)]"
+  [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" && "$S36_ERR" == *"[FC-ENFORCEMENT-PATH-TOUCHED]"*".claude/sdd.json"* ]] || S36_BAD="$S36_BAD [$S36_K $(s36_fwhy)]"
 done
 s36_branch "$S36/s4" s8a; cp "$S36/s4/.claude/sdd.json" "$S36/s4/docs/cfg.json"; rm -f "$S36/s4/.claude/sdd.json"; ln -s ../docs/cfg.json "$S36/s4/.claude/sdd.json"; s36_commit "$S36/s4" s8a; s36_fc "$S36/s4" s8a
 [[ "$S36_RC" -eq 1 && "$S36_TOK" == "NOT-AN-INSTANCE" ]] || S36_BAD="$S36_BAD [s8a $(s36_fwhy)]"
@@ -235,7 +235,7 @@ case "$1" in repos/*/rules/*) printf '200\n[]\n' ;; repos/*/protection) printf '
 STUB
 chmod +x "$WORK/s36-stub-open.sh"
 s36_branch "$S36/s4" s13; printf 'd\n' > "$S36/s4/docs/s13.md"; s36_commit "$S36/s4" s13; s36_fc "$S36/s4" s13 --forge github --repo owner/repo --forge-query "$WORK/s36-stub-open.sh"
-[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" && "$S36_ERR" == *"[FC-FORGE-UNPROTECTED]"* ]] || S36_BAD="$S36_BAD [s13 $(s36_fwhy)]"
+[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" && "$S36_ERR" == *"[FC-FORGE-UNPROTECTED]"* ]] || S36_BAD="$S36_BAD [s13 $(s36_fwhy)]"
 s36_full "$S36/t2"; s36_branch "$S36/t2" t2; printf '{"trunk":"main","profile":"solo","profile":"forge"}\n' > "$S36/t2/.claude/sdd.json"; mkdir -p "$S36/t2/src"; printf 'v = 2\n' > "$S36/t2/src/t2.py"
 s36_commit "$S36/t2" t2; s36_fc "$S36/t2" t2
 [[ "$S36_RC" -eq 1 && "$S36_TOK" == "NOT-AN-INSTANCE" ]] || S36_BAD="$S36_BAD [t2 $(s36_fwhy)]"
@@ -278,8 +278,8 @@ cmp -s "$ROOT/scripts/forge-check.sh" "$S36/add/.claude/hooks/forge-check.sh" &&
 [[ "$(jq -c . "$S36/add/.claude/sdd.json" 2>/dev/null)" == "{\"trunk\":\"main\",\"profile\":\"forge\",\"plugin\":{\"version\":\"$S36_V\"}}" ]] || S36_BAD="$S36_BAD [config: $(cat "$S36/add/.claude/sdd.json" 2>/dev/null)]"
 [[ "$(jq -r '[.mode, .arm, (.files | keys | length)] | @tsv' "$S36/add/.claude/stamp-record.json" 2>/dev/null)" == "forge	none	4" ]] || S36_BAD="$S36_BAD [record]"
 [[ "$(s36_settings "$S36/add")" == "core.hookspath .husky" ]] || S36_BAD="$S36_BAD [settings: $(s36_settings "$S36/add")]"
-[[ "$S36_OUT" == *"wrote 5 files"* && "$S36_OUT" == *"nothing was armed"* && "$S36_OUT" != *"/setlist:upgrade grow"* ]] || S36_BAD="$S36_BAD [summary: $(s36_why)]"
-s36_verdict "0256 B1: profile=forge adds five files (the workflow, the check and the library equal to the plugin's, the config recording forge and the version, a forge record), arms nothing, keeps a foreign hooks path, and its summary counts five and names no grow the refresh refuses" "$S36_BAD"
+[[ "$S36_OUT" == *"wrote 4 files and the record that names them"* && "$S36_OUT" == *"nothing was armed"* && "$S36_OUT" != *"/setlist:upgrade grow"* ]] || S36_BAD="$S36_BAD [summary: $(s36_why)]"
+s36_verdict "0256 B1: profile=forge adds five files (the workflow, the check and the library equal to the plugin's, the config recording forge and the version, a forge record), arms nothing, keeps a foreign hooks path, and its summary counts the four its record names and names no grow the refresh refuses" "$S36_BAD"
 # B2. G13: THE PROFILE ANSWER IS READ WHOLE BEFORE THE ADD: two profile lines, a near spelling beside forge and a
 # blank-led second line are each refused with nothing written. Q3: a line the add does not read is not refused.
 S36_BAD=""
@@ -521,7 +521,7 @@ s36_unstamp "$S36/u4" --dry-run
 s36_full "$S36/u3"; jq '.profile = "forge"' "$S36/u3/.claude/sdd.json" > "$S36/u3/sdd.t" && mv "$S36/u3/sdd.t" "$S36/u3/.claude/sdd.json"
 rm -f "$S36/u3/.claude/stamp-record.json"; s36_commit "$S36/u3" hand
 s36_unstamp "$S36/u3" --dry-run
-[[ "$S36_RC" -eq 0 && "$S36_OUT" != *"the forge check alone never sets it"* && "$S36_OUT" == *"templated at the stamp, and no record to compare"* ]] || S36_BAD="$S36_BAD [G5 full set: $(s36_why)]"
+[[ "$S36_RC" -eq 0 && "$S36_OUT" != *"the forge check alone never sets it"* && "$S36_OUT" == *"a path the stamp templates, with no record to tell its bytes from yours"* ]] || S36_BAD="$S36_BAD [G5 full set: $(s36_why)]"
 grep -q 'setlist_profile "\$INST/.claude/sdd.json"' "$ROOT/scripts/unstamp.sh" || S36_BAD="$S36_BAD [the remove does not read the profile through the library reader (G3)]"
 s36_verdict "0256 D1: the remove of a forge add, with and without its record, says the forge check alone never sets the two settings and removes the four files and the record, also of a hooks path set after the add; a full stamp with a hand-set forge key and no record is not read as the forge shape" "$S36_BAD"
 fi; shard_region_end
@@ -679,21 +679,22 @@ s36_add "$S36/f5"; git -C "$S36/f5" checkout -q -b old main~1; printf 'y = 2\n' 
 s36_fc "$S36/f5" old
 [[ "$S36_RC" -eq 1 && "$S36_TOK" == *NOT-AN-INSTANCE* && "$S36_ERR" == *"Next: merge the trunk into this branch, or restore .claude/sdd.json on it, then push it."* ]] || S36_B="$(s36_fwhy)"
 s36_verdict "0256 F5: a branch forked before a forge add is refused as not an instance, its Next line naming the merge of the trunk or the restored config" "$S36_B"
-# R1 (C7). A FORGE ADD OF AN OLDER VERSION, REFRESHED, THEN REMOVED: the refresh replaces the check with no backup of
-# the bytes the record names and moves the record with the config, so the remove leaves no file of the add (the
-# empty .claude/ that held the record is every forge remove's, a 0257 row).
+# R1 (C7, and row 101 of spec 0262). A FORGE ADD OF A VERSION ONLY ITS RECORD VOUCHES FOR, REFRESHED, THEN REMOVED: the
+# refresh replaces the check, keeps and names the previous copy, and moves the record with the config, so once that
+# copy is deleted the remove leaves no file of the add (the empty .claude/ that held the record is every forge
+# remove's). The version the released list names, which keeps no copy, is driven in shard 39.
 S36_B=""; s36_add "$S36/r1"
 printf '# an older check\n' >> "$S36/r1/.claude/hooks/forge-check.sh"
 jq '.plugin.version = "2.19.0"' "$S36/r1/.claude/sdd.json" > "$S36/r1.cfg" && mv "$S36/r1.cfg" "$S36/r1/.claude/sdd.json"
 jq --arg c "$(git hash-object --no-filters -- "$S36/r1/.claude/hooks/forge-check.sh")" --arg s "$(git hash-object --no-filters -- "$S36/r1/.claude/sdd.json")" \
   '.plugin_version = "2.19.0" | .files[".claude/hooks/forge-check.sh"] = $c | .files[".claude/sdd.json"] = $s' "$S36/r1/.claude/stamp-record.json" > "$S36/r1.rec" \
   && mv "$S36/r1.rec" "$S36/r1/.claude/stamp-record.json"; s36_commit "$S36/r1" "an add of 2.19.0"
-s36_refresh "$S36/r1" --apply; [[ "$S36_RC" -eq 0 && "$S36_OUT" != *"kept at .claude/hooks/forge-check.sh.setlist-backup"* ]] || S36_B="$S36_B [refresh $(s36_why)]"
-s36_commit "$S36/r1" refreshed
+s36_refresh "$S36/r1" --apply; [[ "$S36_RC" -eq 0 && "$S36_OUT" == *".claude/hooks/forge-check.sh.setlist-backup is the previous copy this run kept, to compare and delete"* ]] || S36_B="$S36_B [refresh $(s36_why)]"
+rm -f "$S36/r1/.claude/hooks/forge-check.sh.setlist-backup"; s36_commit "$S36/r1" refreshed
 s36_unstamp "$S36/r1" --yes; [[ "$S36_RC" -eq 0 ]] || S36_B="$S36_B [remove $(s36_why)]"
 S36_L="$(cd "$S36/r1" && find . -path ./.git -prune -o -type f -print | grep -v -E '^\./(src|tests|docs|README\.md)' | tr '\n' ' ')"
 [[ -z "$S36_L" && ! -d "$S36/r1/.githooks" && "$S36_OUT" == *"Removed, unchanged since the stamp:"*".claude/sdd.json"* ]] || S36_B="$S36_B [left: $S36_L]"
-s36_verdict "0256 C7 R1: a forge add of an older version refreshed by this plugin and then removed leaves nothing of the add, no config and no backup" "$S36_B"
+s36_verdict "0256 C7 R1: a forge add of a version only its record vouches for keeps and names the previous check at the refresh, and then removed leaves nothing of the add and no config" "$S36_B"
 # C9 item 2. A FORGE ADD WHOSE CONFIG LOST ITS KEY OR DOES NOT PARSE, carrying no more than the forge set, is removed
 # in one run: the check, the library, the workflow and the record taken, the config left and named, and no line about
 # a hooks path the add never set.
@@ -796,7 +797,7 @@ S36_GROWOUT="$S36_OUT"
 S36_N="$(printf '%s\n' "$S36_OUT" | sed -n 's/^stamp.sh: recorded \([0-9]*\) files in .*/\1/p')"
 [[ -n "$S36_N" && "$S36_GROWOUT" == *".claude/stamp-record.json names $S36_N files"* && "$S36_N" == "$(s36g_jq '.files | length' .claude/stamp-record.json)" ]] || S36_B="$S36_B one figure: stamp [$S36_N] record [$(s36g_jq '.files | length' .claude/stamp-record.json)];"
 s36g_lcommit "grow to solo"; [[ "$S36_RC" -eq 0 ]] || S36_B="$S36_B commit $(s36_why);"
-s36_fc "$S36W" grow; [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked)" ]] || S36_B="$S36_B check $(s36_fwhy);"
+s36_fc "$S36W" grow; [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; no push gate named)" ]] || S36_B="$S36_B check $(s36_fwhy);"
 s36g_lmerge grow 5; [[ "$S36_RC" -eq 0 ]] || S36_B="$S36_B merge $(s36_why);"
 s36g_push; [[ "$S36_RC" -eq 0 && "$(s36g_aud)" == "audited 1 commits on main: 1 clean"*", 0 violations" ]] || S36_B="$S36_B push1 $(s36_why);"
 git -C "$S36W" checkout -q -b docs2 main; printf 'e\n' > "$S36W/docs/e.md"; s36g_lcommit "docs e"; s36g_lmerge docs2 6
@@ -919,21 +920,21 @@ s36g_h hv "[ST-REFRESH-BACKWARDS] refusing to grow: this would move the instance
 # C9 item 5. A recorded version that is not one: a string and a bare number each refuse before any write.
 s36g_mk h10; s36g_set '.plugin.version = "v2.21.0"' .claude/sdd.json; s36_commit "$S36W" vv; s36g_h h10 "[ST-VERSION-UNREADABLE] refusing to grow"
 s36g_mk h11; s36g_set '.plugin.version = 2.21' .claude/sdd.json; s36_commit "$S36W" vn; s36g_h h11 "[ST-VERSION-UNREADABLE] refusing to grow"
-# C7 H2. A FAULT BETWEEN THE TWO MOVES (a mv that refuses the config's): the sentence says the record moved in and
-# the config did not, as the files on disk are.
+# C7 H2, and rows 76 and 77 of spec 0262. A FAULT BETWEEN THE TWO MOVES (a mv that refuses the config's): the record is
+# put back, and the sentence says both files are as they were before the run.
 s36g_mk h2; git -C "$S36W" checkout -q -b grow main; mkdir -p "$S36G/h2shim"
 printf '#!/bin/bash\ncase "${@: -1}" in */.claude/sdd.json) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$S36G/h2shim/mv"; chmod +x "$S36G/h2shim/mv"
 s36_stamp "$S36W" "$S36G_SOLO" PATH="$S36G/h2shim:$PATH"
-[[ "$S36_RC" -eq 1 && "$S36_OUT" == *"could not move .claude/sdd.json into place"*".claude/stamp-record.json has moved in, naming the solo files, while .claude/sdd.json is still the forge add's"* \
-   && "$(s36g_jq .mode .claude/stamp-record.json)" == retrofit && "$(s36g_jq .profile .claude/sdd.json)" == forge ]] || S36_B="$S36_B [h2 $(s36_why)]"
-s36_verdict "0256 E h: a profile named twice, a record not the add's, a record of another mode, foreign roles, another trunk, a bad declared baseline, a linked config, (C7 H3) a newer recorded plugin and (C9) a version that is not one each refuse before any write, and (C7 H2) a fault between the two moves names the record moved in" "$S36_B"
+[[ "$S36_RC" -eq 1 && "$S36_OUT" == *"could not move .claude/sdd.json into place"*".claude/sdd.json and .claude/stamp-record.json are as they were before this run"* \
+   && "$(s36g_jq .mode .claude/stamp-record.json)" == forge && "$(s36g_jq .profile .claude/sdd.json)" == forge ]] || S36_B="$S36_B [h2 $(s36_why)]"
+s36_verdict "0256 E h: a profile named twice, a record not the add's, a record of another mode, foreign roles, another trunk, a bad declared baseline, a linked config, (C7 H3) a newer recorded plugin and (C9) a version that is not one each refuse before any write, and (C7 H2) a fault between the two moves leaves the config and the record as they were and says so" "$S36_B"
 # C8 N-H1. A FORGE CONFIG WITH gate_command AND NO gates BLOCK has a push gate; the grown config decides the same,
 # its close and push tiers the command. Red: refused at each step. The control: a passing command passes at each.
 for S36_GC in false true; do
   S36_B=""; s36g_mk "gc-$S36_GC"; git -C "$S36W" checkout -q main
   jq --arg c "$S36_GC" '.gate_command = $c | del(.gates)' "$S36W/.claude/sdd.json" > "$S36W/g.json" && mv "$S36W/g.json" "$S36W/.claude/sdd.json"
   s36_commit "$S36W" "the gate command"
-  if [[ "$S36_GC" == false ]]; then S36_WANT=GATE-RED; else S36_WANT="PASS (profile: forge; no spec question asked)"; fi
+  if [[ "$S36_GC" == false ]]; then S36_WANT=GATE-RED; else S36_WANT="PASS (profile: forge; no spec question asked; the push gate ran)"; fi
   git -C "$S36W" checkout -q -b d1 main; printf 'x\n' > "$S36W/docs/x.md"; s36_commit "$S36W" d1; s36_fc "$S36W" d1
   [[ "$S36_TOK" == "$S36_WANT" ]] || S36_B="$S36_B [docs before $(s36_fwhy)]"
   git -C "$S36W" checkout -q -b grow main; s36g_grow; [[ "$S36_RC" -eq 0 && "$S36_OUT" == *"had no gates block, so the grow wrote"* ]] || S36_B="$S36_B [grow $(s36_why)]"

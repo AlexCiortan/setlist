@@ -134,7 +134,7 @@ echo a > "$S31_T/sub/src/a.js"; echo t > "$S31_T/sub/tests/t.js"
 git -C "$S31_T" add -A && git -C "$S31_T" -c core.hooksPath=/dev/null commit -qm init
 s31_stamp "$S31_T/sub" 'mode=retrofit\n'
 S31_V="$(jq -r '.plugin.version // "none"' "$S31_T/sub/.claude/sdd.json" 2>/dev/null)"
-if [[ "$S31_RC" -eq 4 && "$S31_V" == none && "$S31_OUT" == *".claude/sdd.json records no plugin version:"*".claude/hooks/forge-check.sh"* && "$S31_OUT" == *"version not recorded)"* ]]; then
+if [[ "$S31_RC" -eq 4 && "$S31_V" == none && "$S31_OUT" == *".claude/sdd.json records no plugin version:"*".claude/hooks/forge-check.sh"* && "$S31_OUT" == *", version not recorded"* ]]; then
   ok "0242 row 3: a stamp that withholds the hook set records no plugin version and names the files"
 else bad "0242 row 3: a stamp that withholds the hook set records no plugin version and names the files" "rc=$S31_RC version=$S31_V: $(grep -E 'records no plugin|stamped [0-9]' <<< "$S31_OUT" | tr '\n' ' ' | cut -c1-240)"; fi
 S31_T="$S31/d"; s31_stamp "$S31_T" ''
@@ -285,7 +285,8 @@ else
   [[ "$S31_RC" -eq 1 && "$S31_OUT" == *"cannot write this clone's git config, .git/config ("*"nothing has been written."* && "$(s31_snap "$S31_T"; cat "$S31_T/.git/config")" == "$S31_B" ]] \
     || S31_BAD="$S31_BAD stamp .git: rc=$S31_RC $(printf '%s' "$S31_OUT" | tail -n 1 | cut -c1-140);"
   # The refresh, .git/ refusing writes, with a session hook to replace.
-  S31_T="$S31/rg"; s31_inst "$S31_T"; printf '\n# older\n' >> "$S31_T/.claude/hooks/scope-hook.sh"
+  # One of the two settings is gone, so the run has it to write (spec 0261: with both held nothing writes there).
+  S31_T="$S31/rg"; s31_inst "$S31_T"; git -C "$S31_T" config --unset merge.ff; printf '\n# older\n' >> "$S31_T/.claude/hooks/scope-hook.sh"
   S31_B="$(s31_snap "$S31_T"; cat "$S31_T/.git/config")"; chmod 555 "$S31_T/.git"
   s31_refresh "$S31_T"; chmod 755 "$S31_T/.git"
   [[ "$S31_RC" -eq 1 && "$S31_OUT" == *"cannot write this clone's git config, .git/config ("*"nothing has been changed."* && "$(s31_snap "$S31_T"; cat "$S31_T/.git/config")" == "$S31_B" ]] \

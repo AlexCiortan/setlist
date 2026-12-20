@@ -53,8 +53,10 @@ nothing; its lines are information, never findings, and it exits 2 only when it
 could not read, which is reported as the one line it prints.
 
 On a forge add (`.claude/sdd.json` records `"profile": "forge"`, the forge
-check alone, Part 8b), the checks below are not this instance's: report the
-five files the add wrote (each present or absent) and the plugin version the
+check alone, Part 8b), the checks below are not this instance's: run the
+refresh in its report mode, which writes nothing, from the repository's top,
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-instance.sh" .`, print what it
+says of the check, its library and the workflow, add the plugin version the
 config records, say the forge check alone carries nothing else, and stop.
 
 Checks:

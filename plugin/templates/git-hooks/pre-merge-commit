@@ -63,7 +63,7 @@ setlist_chain_on_exit() {
   # A library without the chain runner (a mixed generation the atomic refresh
   # delivery never produces) leaves the status of the hook itself in charge.
   declare -F slh_chain_displaced >/dev/null || exit "$rc"
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit "$rc"
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$top" ]] || top=.
   slh_chain_displaced "$top" "${0##*/}" "$rc" ${SETLIST_HOOK_ARGS[@]+"${SETLIST_HOOK_ARGS[@]}"}
   exit $?
 }
@@ -91,7 +91,7 @@ for cand in \
 done
 if [ -z "$LIB" ]; then
   printf 'setlist pre-merge-commit [SLH-LIBRARY-MISSING]: cannot find setlist-hook-lib.sh.\n' >&2
-  printf '  Refusing rather than passing: a check that cannot run has not passed.\nNext: run /setlist:upgrade in this worktree to deliver the hook library, then merge again.\n' >&2
+  printf '  Refusing rather than passing: a check that cannot run has not passed.\nNext: run git merge --abort, then /setlist:upgrade in this worktree, which delivers the hook library, then merge again.\n' >&2
   exit 1
 fi
 # shellcheck source=/dev/null
@@ -175,7 +175,7 @@ slh_run_gate_command "$PROJ" close || true
 
 if [ "$SLH_REFUSED" != "0" ]; then
   # The name of the trunk bounded: a bidi override git accepts in a branch name.
-  slh_line "refusing this merge onto %n." "$TRUNK"; printf '\nsetlist pre-merge-commit: %s\nNext: do what the Next line of each refusal above names, then merge again.\n' "$SLH_LINE" >&2
+  slh_line "refusing this merge onto %n." "$TRUNK"; printf '\nsetlist pre-merge-commit: %s\nNext: run git merge --abort, do what the Next line of each refusal above names, then merge again.\n' "$SLH_LINE" >&2
   exit 1
 fi
 # fail-open-ok: reached only when SLH_REFUSED is 0, which means every check above

@@ -73,22 +73,54 @@ slh_bound_text() { # slh_bound_text <value>: its control bytes, escapes, C1 cont
   # byte patterns, under the C locale: the second control range (c2 80 to c2 9f), U+200E and U+200F, U+202A to U+202E,
   # U+2028 and U+2029 (e2 80 ..), U+2066 to U+2069 (e2 81 a6 to a9) and U+061C (d8 9c). The loop ends: a
   # pass that changes the value removes at least two bytes, and a pass that changes nothing stops it.
-  v="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177'; printf '|')"; v="${v%|}"
+  if w="$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177' 2>/dev/null && printf '|')"; then v="${w%|}"; else v="$(LC_ALL=C; printf '%s|' "${v//[[:cntrl:]]/}")"; v="${v%|}"; fi
   v="$(LC_ALL=C; while :; do w="$v"; v="${v//$'\302'[$'\200'-$'\237']/}"; v="${v//$'\342\200'[$'\216'$'\217'$'\250'$'\251'$'\252'-$'\256']/}"; v="${v//$'\342\201'[$'\246'-$'\251']/}"; v="${v//$'\330\234'/}"; [ "$v" = "$w" ] && break; done; printf '%s|' "$v")"
   printf '%s' "${v%|}"
 }
 SLH_Z=(); SLH_Z_RC=0; SLH_Z_WHY=""
-# shellcheck disable=SC2034  # SLH_Z_RC and SLH_Z_WHY are read by every caller
 slh_git_z() { # slh_git_z <dir> <git args...>: SLH_Z set to the NUL-delimited records of git; 2 when git failed or the list was cut short (SLH_Z_RC, SLH_Z_WHY)
   local __d="$1" __t="SLH-RC-$$-${RANDOM:-0}:" __r __n __l; shift
   SLH_Z=(); SLH_Z_RC=0; SLH_Z_WHY=""
-  while IFS= read -r -d '' __r; do SLH_Z+=("$__r"); done < <(git -C "$__d" "$@" 2>/dev/null; printf '%s%s\0' "$__t" "$?")
+  while IFS= read -r -d '' __r; do SLH_Z+=("$__r"); done < <(__r=0; git -C "$__d" "$@" 2>/dev/null || __r=$?; printf '%s%s\0' "$__t" "$__r")
   __n=${#SLH_Z[@]}; __l=""; [ "$__n" -eq 0 ] || __l="${SLH_Z[$((__n - 1))]}"
   case "$__l" in
     "$__t"*) unset "SLH_Z[$((__n - 1))]"; SLH_Z_RC="${__l#"$__t"}"; [ "$SLH_Z_RC" != 0 ] || return 0; SLH_Z_WHY="exited $SLH_Z_RC" ;;
     *) SLH_Z_RC=141; SLH_Z_WHY="gave no exit status (the list was cut short, so git or its reader was killed)" ;;
   esac
   return 2
+}
+# IS THE PATH THERE, ONE READER. The listing gives the status: it fails on a tree git cannot read. An empty one is
+# believed only when git, asked for the object by name, prints that it is missing, because a git that died at status 0
+# prints nothing either; that line alone would cover an unreadable tree, so it is asked second.
+slh_there() { # slh_there <dir> <rev, empty for the index> <path>: 0 there, 1 not, 2 a read that failed (SLH_Z_RC)
+  if [ -z "$2" ]; then slh_git_z "$1" --literal-pathspecs ls-files --error-unmatch --cached -z -- "$3" || [ "$SLH_Z_RC" -ne 1 ] || return 1; [ "$SLH_Z_RC" -eq 0 ]
+  else slh_git_z "$1" --literal-pathspecs ls-tree -z --name-only "$2" -- "$3"; fi || return 2
+  [ -z "${SLH_Z[0]-}" ] || return 0
+  [[ "$(git -C "$1" cat-file --batch-check <<< "$2:$3" 2>/dev/null)" != *" missing" ]] || return 1
+  SLH_Z_WHY="printed nothing"; return 2
+}
+slh_tree_files() { # slh_tree_files <dir> <rev> <path>...: SLH_Z the files under them; an empty list only where the commit holds none of them
+  local d="$1" r="$2" p; shift 2
+  slh_git_z "$d" ls-tree -r -z --name-only "$r" -- "$@" || return 2
+  [ "${#SLH_Z[@]}" -eq 0 ] || return 0
+  # Empty is a fact where git names nothing there, or for a directory a link, a file or a submodule.
+  for p; do case "$p$(git -C "$d" cat-file --batch-check <<< "$r:${p%/}" 2>/dev/null)" in "$p"|*" tree "*|*.md*" blob "*) SLH_Z_RC="0 and printed nothing"; return 2 ;; esac; done
+}
+# shellcheck disable=SC2034  # SLH_Z_RC and SLH_Z_WHY are read by every caller
+slh_changed() { # slh_changed <dir> <from> <to> [<diff option>...]: SLH_Z the paths that differ between two full ids, which git prints first; 2 when the read failed or no id came
+  local d="$1" a="$2" b="$3" ask two=none; shift 3; ask="$b $a"
+  while :; do
+    slh_git_z "$d" diff-tree --always --stdin -r -z --no-renames --ignore-submodules=none --name-only "$@" <<< "$ask"
+    case "$SLH_Z_RC:${SLH_Z[0]-}" in
+      "0:$b") SLH_Z=(${SLH_Z[@]+"${SLH_Z[@]:1}"}); return 0 ;;
+      "0:$two"$'\n'*) SLH_Z[0]="${SLH_Z[0]#*$'\n'}"; return 0 ;;
+      "141:$two"$'\n'SLH-RC-*:0) SLH_Z=(); return 0 ;; # two trees, nothing differs: no NUL parts the ids from the status
+    esac
+    # A pair that holds a tree is asked once more as two trees, from first: the order above is that of a commit and its parent.
+    [ "$two" = none ] && ask="$(git -C "$d" rev-parse "$a^{tree}" "$b^{tree}" 2>/dev/null)" && [ -n "$ask" ] || break
+    ask="${ask/$'\n'/ }"; two="$ask"
+  done
+  [ "$SLH_Z_RC" -ne 0 ] || SLH_Z_WHY="printed nothing"; SLH_Z=(); return 2
 }
 slh_read_fields() { # slh_read_fields <var>...: one NUL-terminated field from stdin into each var; 1 when the input ends first
   local __v; for __v in "$@"; do IFS= read -r -d '' "$__v" || return 1; done
@@ -233,15 +265,16 @@ slh_baseline_frame() { # slh_baseline_frame <repo> <sdd.json> <tip>
   # not a string (JSON false and null included), is MALFORMED, never read as "no key".
   if ! v="$(jq -r 'if has("audit") and ((.audit | type) != "object") then error("audit-not-object")
         elif ((.audit // {}) | has("baseline")) and ((.audit.baseline | type) != "string") then error("baseline-not-string")
-        else (.audit.baseline // empty) end' "$sdd" 2>/dev/null)"; then
+        else "-" + (.audit.baseline // "") end' "$sdd" 2>/dev/null)"; then
     printf 'refuse SLH-BASELINE-MALFORMED type\n'; return 0
   fi
-  if [[ -z "$v" ]]; then printf 'absent\n'; return 0; fi
+  if [[ "$v" == - ]]; then printf 'absent\n'; return 0; fi
   # LC_ALL=C: a shell bracket range collates by the LOCALE, so under a UTF-8
   # locale `[!0-9a-f]` does not match `A` (case b3 of the suite).
-  if ! LC_ALL=C grep -qE '^[0-9a-f]{40}$' <<< "$v"; then
+  if ! LC_ALL=C grep -qE '^-[0-9a-f]{40}$' <<< "$v"; then
     printf 'refuse SLH-BASELINE-MALFORMED shape\n'; return 0
   fi
+  v=${v#-}
   if ! git -C "$repo" rev-parse --verify --quiet "${v}^{commit}" >/dev/null 2>&1; then
     printf 'refuse SLH-BASELINE-UNRESOLVED commit\n'; return 0
   fi
@@ -382,7 +415,7 @@ SLH_CLOSING_REPORT_RE=$'^ {0,3}#{1,6}[ \t]+Closing report'
 # THE LIFECYCLE DETECTOR READS AS THE OTHER READERS DO (the index, the template stripper, one heading form), because a raw diff grep refused a quoted template.
 slh_lifecycle_added() { # slh_lifecycle_added <proj> <states-re> <spec-path...> -> 0 when this change ADDS a live lifecycle line
   local proj="$1" states_re="$2"; shift 2
-  local f live added __ldiff
+  local f live added __ldiff st
   for f in "$@"; do
     [ -n "$f" ] || continue
     # A path with no index version (a deletion) has no live text, and a removed
@@ -390,21 +423,23 @@ slh_lifecycle_added() { # slh_lifecycle_added <proj> <states-re> <spec-path...> 
     # for the same reason.
     # fail-open-ok: no live lifecycle line in this spec is nothing to pair with an inventory row.
     live="$(slh_index_show "$proj" "$f")" || { SLH_REFUSED=1; return 1; }
-    live="$(slh_text "$live" | awk "$SLH_TEMPLATE_FENCE_AWK" | grep -E "^Status:[[:space:]]*(${states_re})|${SLH_CLOSING_REPORT_RE}" || true)"
+    st=0; slh_filter "$SLH_TEMPLATE_FENCE_AWK" "$live" || st=2
+    [ "$st" -ne 0 ] || live="$(grep -E "^Status:[[:space:]]*(${states_re})|${SLH_CLOSING_REPORT_RE}" <<< "$SLH_FILTERED")" || st=$?
+    [ "$st" -le 1 ] || { slh_awk_stopped "the staged $f"; return 1; }
     [ -n "$live" ] || continue
     # THE SAME RENDERING AND FLAGS AS THE SCANS, and the git status is read: a detector that could not run cannot say "no lifecycle line".
-    if ! __ldiff="$(GIT_LITERAL_PATHSPECS=1 git -C "$proj" diff --cached --text --unified=0 --no-color --no-ext-diff --no-textconv -- "$f" 2>/dev/null)"; then
+    if ! __ldiff="$(GIT_LITERAL_PATHSPECS=1 git -C "$proj" diff --cached --text --unified=0 --no-color --no-ext-diff --no-textconv -- "$f" 2>/dev/null)" || [ -z "$__ldiff" ]; then # a staged path prints a header at the least
       slh_refuse "SLH-SCAN-FILTER-FAILED" "git could not render the staged diff of %n, so the lifecycle detector read nothing and cannot tell whether this commit changes a spec's lifecycle state. A reader that could not run has not passed. Next: run git diff --cached -- %n here to see the error." "$f" "$f"
       return 1
     fi
     # fail-open-ok: a file whose staged diff adds nothing adds no lifecycle line.
-    added="$(printf '%s\n' "$__ldiff" | grep -E '^\+' | grep -vE '^\+\+\+' | sed 's/^+//' || true)"
-    [ -n "$added" ] || continue
+    slh_filter '/^[+]/ && !/^[+][+][+]/ { print substr($0, 2) }' "$__ldiff" || { slh_awk_stopped "the staged $f"; return 1; }
+    added="$SLH_FILTERED"; [ -n "$added" ] || continue
     # A multi-line `live` cannot be passed to grep -F as one pattern argument
     # without matching the JOINED text, so the set test is done line by line.
     while IFS= read -r __lline; do
       [ -n "$__lline" ] || continue
-      if grep -qxF -- "$__lline" <<< "$added"; then return 0; fi
+      case $'\n'"$added"$'\n' in *$'\n'"$__lline"$'\n'*) return 0 ;; esac
     done <<EOF
 $live
 EOF
@@ -424,16 +459,17 @@ SLH_SHAPED_CLASSES=(
   "an AWS access key id|${SLH_SHAPED_B}(A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}([^A-Za-z0-9]|\$)"
   "a GitHub token|${SLH_SHAPED_B}(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})"
   "a Stripe secret key|${SLH_SHAPED_B}[sr]k_(live|test)_[A-Za-z0-9]{16,}"
-  "a Slack token|${SLH_SHAPED_B}(xox[abposr]-[A-Za-z0-9-]{10,}|xapp-[0-9]+-[A-Za-z0-9-]{10,})"
+  "a Slack token|${SLH_SHAPED_B}(xox[abposr]-[A-Za-z0-9-]{10,}|xoxe-[0-9]+-[A-Za-z0-9-]{10,}|xapp-[0-9]+-[A-Za-z0-9-]{10,})"
+  "a Slack webhook address|[Hh][Oo][Oo][Kk][Ss][.][Ss][Ll][Aa][Cc][Kk][.][Cc][Oo][Mm](:[0-9]+)?[\\]?/(services|workflows|triggers)[\\]?/[\\A-Za-z0-9_/-]{20,}"
   "a Google API key|${SLH_SHAPED_B}AIza[0-9A-Za-z_-]{35}([^A-Za-z0-9_-]|\$)"
   "a private key|-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----"
   "a JSON web token|(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}[.]eyJ[A-Za-z0-9_-]{10,}[.][A-Za-z0-9_-]{10,}"
 )
 SLH_SHAPED_AWK='
-# A KEY IS READ AS namedk() READS IT, lowercased with "-" as "_", from its last twelve characters (the
-# longest name it tests is eleven). It is built one character at a time here: on BWK awk a gsub() allocates a
+# A KEY IS READ AS namedk() READS IT, lowercased with "-" as "_", from its last twenty-four characters (the
+# longest name it tests is twenty-two: a secret word, an underscore and the name of an environment). It is built one character at a time here: on BWK awk a gsub() allocates a
 # buffer the size of the longest record read, so one per key on a long line was a square.
-function namedk(k) { return k ~ /(api_?key|secret|secret_?key|password|passwd|token|private_?key|access_?key)$/ }
+function namedk(k) { return k ~ /(api_?key|secret|secret_?key|password|passwd|token|private_?key|access_?key)(_(prod|production|dev|development|staging|stage|test|qa|uat|live|local|sandbox))?$/ }
 function cls(a, s,   i) { for (i = 1; i <= length(s); i++) a[substr(s, i, 1)] = 1 }
 BEGIN { up = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; lo = "abcdefghijklmnopqrstuvwxyz"; dg = "0123456789"
   cls(cN, up lo dg "_.-"); cls(cS, up lo dg "+.-"); cls(cL, up lo); cls(cD, dg); cls(cU, up); cls(cW, up lo dg "_")
@@ -560,15 +596,25 @@ function litrun(g, k, ve, q,   lw, wm, uq, nn, wl, i, t, c, nx, L, hb, hd, hl, f
     nn = nx; nx = c }
   if (np > 0) { split("", G3); for (j = 1; j <= np; j++) G3[j] = GP[np - j + 1]; if (partlit(G3, np, pe, q)) return 1 }
   return 0 }
-# The keyed rule at the name run from r to x - 1; its last twelve characters are its key for namedk().
-function tailk(r, rx,   i, c, tl) { tl = ""; for (i = (r > rx - 12) ? r : rx - 12; i < rx; i++) { c = ch(i); if (c in LOW) c = LOW[c]; else if (c == "-") c = "_"; tl = tl c } return tl }
+# The keyed rule at the name run from r to x - 1; its last twenty-four characters are its key for namedk(). TC is the
+# same key with a "_" before each capital that follows a lowercase letter, so a name written in camel case with an
+# environment suffix is also read as its snake case spelling.
+function tailk(r, rx,   i, c, tl, p) { tl = TC = ""; for (i = (r > rx - 24) ? r : rx - 24; i < rx; i++) { c = ch(i)
+    if (c in LOW) { if (p in cA) TC = TC "_"; p = c; c = LOW[c] } else { p = c; if (c == "-") c = "_" } tl = tl c; TC = TC c } return tl }
 # THE VALUE IS WHAT FOLLOWS THE ASSIGNMENT: a closing quote or bracket, a "?" or "!"
 # before a ":", or a type may stand between the name and the operator. typedeq answers the "=" that ends a type
 # region starting at p, or 0: at most 64 characters, a letter in it, none of the stops in cX before it (a comma ends a
-# type, so the default of a later parameter is no value of the key), and not "==" or "=>". Its stop is found through a
+# type, so the default of a later parameter is no value of the key, unless it stands inside angle brackets; the
+# quote of a lifetime after an ampersand or an angle bracket is no stop), and not "==" or "=>". Its stop is found through a
 # cache moved forward only, so the line is still read once. gotype holds the Go form to one word and a blank before the
 # "=", so prose and a shell "local" are no declaration.
-function typedeq(p,   e, k) { e = nextin(cX, "X", p); if (!e || ch(e) != "=" || e - p > 64) return 0
+function typedeq(p,   e, k, d) { e = nextin(cX, "X", p)
+  while (e && e - p <= 64) {
+    if (ch(e) == "\047" && (ch(e - 1) == "&" || ch(e - 1) == "<") && (ch(e + 1) in cA)) { e = nextin(cX, "X", e + 1); continue }
+    if (ch(e) != ",") break
+    for (k = p; k < e; k++) { if (ch(k) == "<") d++; else if (ch(k) == ">") d-- }
+    if (d <= 0) break; d = 0; e = nextin(cX, "X", e + 1) }
+  if (!e || ch(e) != "=" || e - p > 64) return 0
   k = ch(e + 1); if (k == "=" || k == ">") return 0
   for (k = p; k < e && !(ch(k) in cL); k++) ; return (k < e) ? e : 0 }
 function gotype(p, e,   k) { if (ch(e - 1) != " " && ch(e - 1) != "\t") return 0
@@ -578,33 +624,58 @@ function gotype(p, e,   k) { if (ch(e - 1) != " " && ch(e - 1) != "\t") return 0
 # The value read from s, the first character after the operator: a quoted value at once, unquoted starts batched to
 # the next end of a value and read together. 1 when it reads as a literal.
 function valat(s,   c, qp) { c = ch(s); while (c == " " || c == "\t") { s++; c = ch(s) }
+  if ((c == "\"" || c == "\047") && ch(s + 1) == c && ch(s + 2) == c) s += 2
   if (c == "\"" || c == "\047" || c == "`") { qp = nextch(c, s + 1); if (!qp) return 0
     split("", G1); G1[1] = s + 1; return litrun(G1, 1, qp - 1, 1) }
   if (c == "=" || c == "") return 0
   if (GK > 0 && s < GE) { G[++GK] = s; return 0 }
   if (GK > 0 && litrun(G, GK, GE - 1, 0)) { GK = 0; return 1 }
   GE = nextin(cT, "T", s); if (!GE) GE = NL + 1; split("", G); G[1] = s; GK = 1; return 0 }
+# Before the operator a subscript or an array size (blanks before or inside the brackets of a size), a closing brace
+# and an accessor block between braces are passed. A quoted name as the first argument of a call, a comma and a quoted
+# value read that value; a Go list of two names, a type and "=" reads the first, as do two names and ":=" at the start
+# of a line and const, two names and "=".
+# A Go list is read only at the start of a line or after var or const, so a parameter list is no Go list.
+# A triple quote opens a value that ends at the next quote. A keyed line ending in a backslash after its operator is
+# read alone and with the next line, once: a carriage return may stand before the line end, and where the first line
+# carries the "+" of an added line the next line is joined without its own.
 # After a ":" the plain value is read first and the typed one after it, so the typed reading only adds; a Go
 # declaration (a blank and a letter after the name) has only the typed one, and its name is tested first.
-function keyat(x, r,   c, ol, rx, y) { rx = x; c = ch(x); if (c == "\"" || c == "\047") { x++; c = ch(x) }
+function keyat(x, r,   c, ol, rx, y, qn, p, w) { rx = x; c = ch(x); qn = 0; if (c == "\"" || c == "\047") { qn = (ch(r - 1) == c); x++; c = ch(x) }
+  if (c == " " || c == "\t") { for (y = x; ch(y) == " " || ch(y) == "\t"; y++) ; if (ch(y) == "[") { for (p = y + 1; (ch(p) in cD) || ch(p) == " "; p++) ; if (ch(p) == "]") { x = y; c = "[" } } }
+  if (c == "[") { x++; while ((ch(x) in cD) || ch(x) == " ") x++; c = ch(x) }
   while (c == " " || c == "\t") { x++; c = ch(x) }
-  if (c == "]") { x++; c = ch(x); while (c == " " || c == "\t") { x++; c = ch(x) } }
+  if (c == "{") { for (y = x + 1; (ch(y) in cL) || ch(y) == ";" || ch(y) == " "; y++) ; if (ch(y) == "}") { x = y; c = "}" } }
+  if (c == "]" || c == "}") { x++; c = ch(x); while (c == " " || c == "\t") { x++; c = ch(x) } }
   if ((c == "?" || c == "!") && ch(x + 1) == ":") { x++; c = ":" }
   if (c == ":") ol = (ch(x + 1) == "=") ? 2 : 1
   else if (c == "=") ol = (ch(x + 1) == ">") ? 2 : 1
   else if (x > rx && (c in cJ)) ol = 0
+  else if (c == ",") ol = 3
   else return 0
-  if (!namedk(tailk(r, rx))) return 0
+  if (!namedk(tailk(r, rx)) && !namedk(TC)) return 0
+  if (ol == 3) { if (qn) { for (y = r - 2; ch(y) == " "; y--) ; if (ch(y) != "(") return 0 }
+    for (y = x + 1; ch(y) == " "; y++) ; c = ch(y)
+    if (qn) return (c == "\"" || c == "\047") ? valat(y) : 0
+    for (p = r - 1; ch(p) == " " || ch(p) == "\t"; p--) ; for (w = ""; ch(p) in cW; p--) w = ch(p) w
+    if ((w != "" || p > 1 || (p == 1 && ch(1) != "+")) && w != "var" && w != "const") return 0
+    if (!(c in cW)) return 0; while (ch(y) in cW) y++; while (ch(y) == " ") y++
+    if (ch(y) == ":" && ch(y + 1) == "=" && w == "") return valat(y + 2)
+    if (ch(y) == "=" && ch(y + 1) != "=" && w == "const") return valat(y + 1)
+    if (!(ch(y) in cL)) return 0; while ((ch(y) in cW) || ch(y) == ".") y++; while (ch(y) == " ") y++
+    return (ch(y) == "=" && ch(y + 1) != "=") ? valat(y + 1) : 0 }
   if (ol == 0) { y = typedeq(x); return (y && gotype(x, y)) ? valat(y + 1) : 0 }
   if (valat(x + ol)) return 1
   if (ol == 1 && c == ":") { y = typedeq(x + 1); if (y) return valat(y + 1) }
   return 0 }
-{ line = $0; NL = length(line)
+{ line = (jn != "") ? jn ((jp && substr($0, 1, 1) == "+") ? substr($0, 2) : $0) : $0; j1 = (jn != ""); jn = ""
+  if (!j1 && line ~ /[=:][ \t]*\\[ \t\r]*$/ && tolower(line) ~ /api[-_]?key|secret|passw(or)?d|token|private[-_]?key|access[-_]?key/) { sub(/\\[ \t\r]*$/, "", line); jn = line; jp = (substr(line, 1, 1) == "+") }
+  NL = length(line)
   uu = (index(line, "://") && index(line, "@"))
   kk = (tolower(line) ~ /api[-_]?key|secret|passw(or)?d|token|private[-_]?key|access[-_]?key/)
-  # THE KEYED RULE NEEDS AN OPERATOR: keyat answers only after a "=" or a ":", so a line
-  # naming a secret word with neither is read by nothing here, and prose costs no reading.
-  if (kk && !index(line, "=") && !index(line, ":")) kk = 0
+  # THE KEYED RULE NEEDS AN OPERATOR: keyat answers only after a "=" or a ":", or a quoted name and a comma (blanks
+  # may stand between them), so a line naming a secret word with none of them is read by nothing here.
+  if (kk && !index(line, "=") && !index(line, ":") && line !~ /["\047][ \t]*,/) kk = 0
   if (!uu && !kk) next
   # EACH LINE IS READ IN TIME LINEAR IN ITS LENGTH: the line is
   # read one character at a time from fixed chunks, every lookup moves forward from the last, and a value
@@ -621,20 +692,30 @@ function keyat(x, r,   c, ol, rx, y) { rx = x; c = ch(x); if (c == "\"" || c == 
   if (kk && !kh && GK > 0 && litrun(G, GK, GE - 1, 0)) kh = 1
   if (kh) { print "a high-entropy value on a secret-named key"; exit 0 }
 }'
-# THE PROVIDER CLASSES ARE READ ONLY WHEN AN ANCHOR IS THERE: each class is case-sensitive
-# and holds one of these fixed strings, so text none of them matches matches no class, and one fixed-string grep
-# stands in for seven pattern greps on ordinary text.
+# A FILTER SAYS THAT IT REACHED ITS END. An awk that died leaves text that reads as a clean answer,
+# so each program prints one last word, taken off here. A line of content ends in a newline, which the z keeps;
+# the word has none.
+slh_filter() { # slh_filter <awk-program> <text> [<awk argument>...] -> SLH_FILTERED; 2 when awk did not reach its end
+  local p="$1" t="$2"; shift 2
+  SLH_FILTERED="$(slh_text "$t" | awk "$@" "$p"$'\nEND { printf "@end@" }' && printf z)" || return 2
+  [[ "$SLH_FILTERED" == *@end@z ]] || return 2
+  SLH_FILTERED="${SLH_FILTERED%@end@z}"; SLH_FILTERED="${SLH_FILTERED%$'\n'}"
+}
+# THE PROVIDER CLASSES ARE READ ONLY WHEN AN ANCHOR IS THERE: each class holds one of these strings (the webhook
+# host in any letter case, every other anchor in its own case), so text none of them matches matches no class, and
+# one grep stands in for eight pattern greps on ordinary text.
 slh_shaped_class() { # slh_shaped_class <added-text> -> prints the first class that matched, 0; 1 when none
-  local pair
-  if LC_ALL=C grep -qF -e A3T -e AKIA -e ASIA -e ABIA -e ACCA -e ghp_ -e gho_ -e ghu_ -e ghs_ -e ghr_ -e github_pat_ \
-       -e k_live_ -e k_test_ -e xox -e xapp- -e AIza -e 'PRIVATE KEY' -e eyJ <<< "$1"; then
-    for pair in "${SLH_SHAPED_CLASSES[@]}"; do
-      if LC_ALL=C grep -qE -- "${pair#*|}" <<< "$1"; then printf '%s' "${pair%%|*}"; return 0; fi
-    done
-  fi
-  pair="$(printf '%s\n' "$1" | LC_ALL=C awk "$SLH_SHAPED_AWK")" || return 2
-  [ -n "$pair" ] || return 1
-  printf '%s' "$pair"
+  local pair st=0
+  LC_ALL=C grep -qE -e A3T -e AKIA -e ASIA -e ABIA -e ACCA -e ghp_ -e gho_ -e ghu_ -e ghs_ -e ghr_ -e github_pat_ \
+       -e k_live_ -e k_test_ -e xox -e xapp- -e '[Hh][Oo][Oo][Kk][Ss][.][Ss][Ll][Aa][Cc][Kk][.][Cc][Oo][Mm]' -e AIza -e 'PRIVATE KEY' -e eyJ <<< "$1" || st=$?
+  [ "$st" -ne 0 ] || for pair in "${SLH_SHAPED_CLASSES[@]}"; do
+    st=0; LC_ALL=C grep -qE -- "${pair#*|}" <<< "$1" || st=$?
+    case "$st" in 0) printf '%s' "${pair%%|*}"; return 0 ;; 1) ;; *) return 2 ;; esac
+  done
+  [ "$st" -le 1 ] || return 2 # grep answers 1 for no match; anything above is a grep that could not read
+  LC_ALL=C slh_filter "$SLH_SHAPED_AWK" "$1" || return 2
+  [ -n "$SLH_FILTERED" ] || return 1
+  printf '%s' "$SLH_FILTERED"
 }
 
 # PATH-SCOPED SCANS: THE DECLARED EXCLUSION SET, NAMED OUT LOUD.
@@ -696,7 +777,7 @@ slh_scan_exclusions_load() { # slh_scan_exclusions_load <proj> -> 0 with SLH_SCA
         elif ((.scan_exclusions | type) != "array") then "shape"
         elif ([.scan_exclusions[] | select(type != "string")] | length) > 0 then "shape"
         elif ([.scan_exclusions[] | select(contains("\n") or contains("\r"))] | length) > 0 then "shape"
-        else ((["ok " + (.scan_exclusions | length | tostring)]) + [.scan_exclusions[] | ">" + .] | join("\n")) end' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null)"; then
+        else ((["ok " + (.scan_exclusions | length | tostring)]) + [.scan_exclusions[] | ">" + .] | join("\n")) end' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null)" || [ -z "$raw" ]; then
     SLH_SCAN_EXCLUSIONS_STATE="bad"
     slh_refuse "SLH-UNREADABLE-CONFIG" "jq ran and failed while reading the scan exclusion set from .claude/sdd.json, so which paths this scan may skip could not be determined. THE LIKELIER CAUSE IS THE FILE: jq was probed working before anything was read (a jq that fails refuses under SLH-JQ-BROKEN first). \
 Refusing rather than scanning against a configuration nobody read. Next: run jq . .claude/sdd.json to find the syntax error, and jq --version only if that is clean."
@@ -822,7 +903,7 @@ EOF
 slh_scan_scoped_added() { # slh_scan_scoped_added <diff-text> <globs> <what-it-is>
   local diff_text="$1" globs="$2" where="$3" paths p g ex=""
   # EVERY AWK STAGE CARRIES ITS OWN STATUS: a failed stage prints nothing, which reads as a clean diff.
-  paths="$(printf '%s\n' "$diff_text" | LC_ALL=C awk -v mode=paths "$SLH_SCAN_SCOPE_AWK")" || return 2
+  LC_ALL=C slh_filter "$SLH_SCAN_SCOPE_AWK" "$diff_text" -v mode=paths || return 2; paths="$SLH_FILTERED"
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     if [ "$p" = "$(printf '\001unreadable')" ]; then
@@ -838,7 +919,7 @@ slh_scan_scoped_added() { # slh_scan_scoped_added <diff-text> <globs> <what-it-i
   done <<EOF
 $paths
 EOF
-  printf '%s\n' "$diff_text" | SLH_SCAN_EXLIST="$ex" LC_ALL=C awk -v mode=filter "$SLH_SCAN_SCOPE_AWK"
+  SLH_SCAN_EXLIST="$ex" LC_ALL=C slh_filter "$SLH_SCAN_SCOPE_AWK" "$diff_text" -v mode=filter
 }
 
 # slh_scan_added <proj> <diff-text> <what-it-is> Reads a unified diff and refuses on added lines only, so pre-existing content is never re-judged by a later layer.
@@ -859,9 +940,12 @@ slh_spec_path_for() {
   # EXACT NUMBER, THEN A HYPHEN: specs/0002b-*.md is another spec, never a candidate for 0002.
   local st=0
   # Read through the reader family: a name git quotes is the name it is.
-  slh_git_z "$proj" ls-files -z "specs/${num}-*.md" || st=$SLH_Z_RC
+  slh_git_z "$proj" ls-files --error-unmatch -z "specs/${num}-*.md" || st=$SLH_Z_RC
+  # git answers 1 when nothing matches, so nothing at status 0 is a listing that was not read.
+  [ "$st" -ne 1 ] || return 0
+  [ "$st" -ne 0 ] || [ "${#SLH_Z[@]}" -gt 0 ] || st=0-and-printed-nothing
   # A failed listing refuses by name and returns 2, never "no spec file".
-  [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-files specs/${num}-*.md" "the spec file for spec $num"; return 2; }
+  [ "$st" = 0 ] || { slh_git_failed "$st" "ls-files specs/${num}-*.md" "the spec file for spec $num"; return 2; }
   # A pick among several is a guess. Report nothing and let the caller refuse,
   # rather than return the alphabetically first and call it the spec.
   [ "${#SLH_Z[@]}" -eq 1 ] || return 0
@@ -892,6 +976,9 @@ SLH_ADDED_AWK='
 # shellcheck disable=SC2034 # read by pre-push, which sources this file
 SLH_SCAN_CONTENT_REFUSED=0
 
+slh_scan_unread() { # slh_scan_unread <what-it-is>
+  slh_refuse "SLH-SCAN-FILTER-FAILED" "the scan of %t could not read the change to its end, because awk or grep failed or stopped, so it has judged nothing. A scan that could not run has not passed. Next: run awk --version and grep --version to see which one fails here, then try again." "$1"
+}
 slh_scan_added() {
   local proj="$1" diff_text="$2" where="$3" added __sc __sr
   # The exclusion set is read ONCE per run, here and outside a substitution, so no layer scans unasked and its refusal survives.
@@ -901,30 +988,30 @@ slh_scan_added() {
   fi
   if [ -z "$SLH_SCAN_EXCLUSIONS" ]; then
     # NOTHING DECLARED: the pre-feature path, entered verbatim rather than reproduced, so the feature is invisible until asked for.
-    if ! added="$(printf '%s\n' "$diff_text" | LC_ALL=C awk "$SLH_ADDED_AWK")"; then
-      slh_refuse "SLH-SCAN-FILTER-FAILED" "the scan of %t could not read the change, so it read nothing and has judged nothing. A scan that could not run has not passed. Next: run awk --version to see why awk fails here." "$where"
-      return 1
-    fi
+    LC_ALL=C slh_filter "$SLH_ADDED_AWK" "$diff_text" || { slh_scan_unread "$where"; return 1; }
   else
     # NOT fail-open-ok, and deliberately the only branch here that is not: the
     # scoped filter can FAIL, and a failed filter prints nothing, which the
     # emptiness test below would read as a clean diff. A scan that could not run
     # has not passed.
-    if ! added="$(slh_scan_scoped_added "$diff_text" "$SLH_SCAN_EXCLUSIONS" "$where")"; then
+    if ! slh_scan_scoped_added "$diff_text" "$SLH_SCAN_EXCLUSIONS" "$where"; then
       slh_refuse "SLH-SCAN-FILTER-FAILED" "the path-scoped scan of %t could not read the change, so it read nothing and has judged nothing. A scan that could not run has not passed. This points at the toolchain rather than at the content. Remove \"scan_exclusions\" from .claude/sdd.json to fall back to scanning every path. Next: run awk --version to see why awk fails here." "$where"
       return 1
     fi
   fi
+  added="$SLH_FILTERED"
   [ -n "$added" ] || return 0
+  __sr=1; [ "$SLH_SCAN_EMDASH" != on ] || { LC_ALL=C grep -q "$SLH_EMDASH" <<< "$added"; __sr=$?; }
   # shellcheck disable=SC2034 # the flag is read by pre-push, which sources this file
-  if [ "$SLH_SCAN_EMDASH" = on ] && LC_ALL=C grep -q "$SLH_EMDASH" <<< "$added"; then
+  if [ "$__sr" -gt 1 ]; then slh_scan_unread "$where"
+  elif [ "$__sr" -eq 0 ]; then
     slh_refuse "SLH-EMDASH" "%t contains an em-dash. This scan is on because .claude/sdd.json sets scans.emdash to true. Next: replace each em-dash in %t with a comma, a colon, parentheses or a new sentence." "$where" "$where"
     SLH_SCAN_CONTENT_REFUSED=1
   fi
   __sc="$(slh_shaped_class "$added")"; __sr=$?
   # shellcheck disable=SC2034 # the flag is read by pre-push, which sources this file
   if [ "$__sr" -eq 2 ]; then
-    slh_refuse "SLH-SCAN-FILTER-FAILED" "the secret scan of %t could not read the change, so it read nothing and has judged nothing. A scan that could not run has not passed. Next: run awk --version to see why awk fails here." "$where"
+    slh_scan_unread "$where"
   elif [ "$__sr" -eq 0 ]; then
     slh_refuse "SLH-SECRET" "%t contains a secret-shaped string (%t). Next: move the value to the environment, reference it by name, and commit .env.example in its place." "$where" "$__sc"
     SLH_SCAN_CONTENT_REFUSED=1
@@ -936,7 +1023,7 @@ slh_scan_added() {
 # FIELD and not a word in a sentence, so "this is done once CHORE-007 lands" does not count.
 SLH_CHORE_DONE_RE='^[-*+>[:space:]]*(CHORE-[0-9]+)[[:space:]]*:[[:space:]]*DONE([^A-Za-z]|$)'
 
-# LIVE TEXT ONLY: an archive line a rendered page hides (a comment, a fence) must not count.
+# LIVE TEXT ONLY: an archive line a rendered page hides (a comment, a fence) must not count. The session start carries a copy.
 # The trunk audit reads this one. A NEW function rather than an edit to the
 # frozen reader pair (SLH_QA_PASS1_AWK, SLH_TEMPLATE_FENCE_AWK), which find one block and keep
 # content they are not stripping for; this one deletes everything that is not live prose
@@ -946,10 +1033,12 @@ SLH_LIVE_TEXT_AWK='{ __l=$0; sub(/\r$/,"",__l); __para=PARA; PARA=0; if (incmt) 
 # THE LIVE TEXT, READ FOR ITS STATUS: an awk that stops mid-read leaves an empty page, and an empty page reads as
 # no spec active, so the approval walk and the close checks would find nothing to ask about. It refuses instead.
 slh_live_text() { # slh_live_text <text> -> SLH_LIVE, the text under the rule above; 1 after refusing an awk that stopped
-  SLH_LIVE="$(slh_text "$1" | awk "$SLH_LIVE_TEXT_AWK")" && return 0
-  SLH_REFUSED=1
-  slh_refuse "SLH-NO-TOOLCHAIN" "awk stopped while reading the live text of specs/STATUS.md, so which specs are live cannot be established, and an empty page would read as no spec at all. Hooks fail closed by design. Next: run echo x | awk 1 here; a working awk prints x."
+  slh_filter "$SLH_LIVE_TEXT_AWK" "$1" && { SLH_LIVE="$SLH_FILTERED"; return 0; }
+  slh_awk_stopped "the live text of specs/STATUS.md"
   return 1
+}
+slh_awk_stopped() { # slh_awk_stopped <what it was reading>
+  slh_refuse "SLH-NO-TOOLCHAIN" "awk or grep stopped while reading %t, so it read nothing this check can use, and an empty answer would read as nothing to ask about. Hooks fail closed by design. Next: run echo x | awk 1 and echo x | grep x here; each prints x when it works." "$1"
 }
 SLH_REFUSED=0
 
@@ -967,6 +1056,9 @@ SLH_CLOSE_SINGLE_PARENT=0
 #   slh_scan_text_past_attributes <proj> commit <c>       one non-merge commit against its parent
 # The combined diff of a merge commit (--cc) prints "Binary files differ" under --text as well, so
 # the push walk does not ask it; that residue is named in Known limitations.
+slh_index_is() { # slh_index_is <proj> <rev>: 0 when git says the index is the tree of that commit, so an empty staged diff is a fact
+  local i h; i="$(git -C "$1" write-tree 2>/dev/null)" && h="$(git -C "$1" rev-parse --verify -q "$2^{tree}" 2>/dev/null)" && [ -n "$i" ] && [ "$i" = "$h" ]
+}
 slh_scan_text_past_attributes() { # slh_scan_text_past_attributes <proj> <cached|commit> [<rev>]; 2 after refusing a git read that failed
   local proj="$1" kind="$2" rev="${3:-}" rec path head nul o st=0 lst ps
   # Each kind spells its git subcommand where it runs, because the plugin directory
@@ -980,25 +1072,24 @@ slh_scan_text_past_attributes() { # slh_scan_text_past_attributes <proj> <cached
   # refuses by name; the listing goes through a file so its status survives.
   lst="$(mktemp 2>/dev/null)" || { slh_refuse "SLH-SCAN-FILTER-FAILED" "no temporary file could be made for the scan past attributes, so it read nothing. A scan that could not run has not passed. Next: run mktemp here to see why no temporary file can be made (a full disk or an unwritable TMPDIR)."; return 2; }
   if [ "$kind" = "cached" ]; then
-    git -C "$proj" diff --cached --numstat -z --no-renames --no-ext-diff --no-textconv ${rev:+"$rev"} > "$lst" 2>/dev/null || st=$?
+    git -C "$proj" diff --cached --ignore-submodules=none --numstat -z --no-renames --no-ext-diff --no-textconv ${rev:+"$rev"} > "$lst" 2>/dev/null || st=$?
   else
-    git -C "$proj" show --no-show-signature --root --numstat -z --no-renames --format= --no-ext-diff --no-textconv "$rev" > "$lst" 2>/dev/null || st=$?
+    git -C "$proj" show --no-show-signature --root --numstat -z --no-renames --format=%H --no-ext-diff --no-textconv "$rev" > "$lst" 2>/dev/null || st=$?
   fi
-  [ "$st" -eq 0 ] || { rm -f "$lst"; slh_git_failed "$st" "diff --numstat, or show --numstat ${rev:-}" "which paths the plain rendering reported as binary"; return 2; }
+  # A commit is listed under its id, and a staged change that renders has a listing: an empty one was not read.
+  [ "$st" -ne 0 ] || [ -s "$lst" ] || { [ "$kind" = cached ] && slh_index_is "$proj" "${rev:-HEAD}"; } || st="0 and printed nothing"
+  [ "$st" = 0 ] || { rm -f "$lst"; slh_git_failed "$st" "diff --numstat, or show --numstat ${rev:-}" "which paths the plain rendering reported as binary"; return 2; }
   while IFS= read -r -d '' rec; do
+    rec="${rec#$'\n'}" # the first one follows the line of the commit id
     case "$rec" in -$'\t'-$'\t'*) ;; *) continue ;; esac
     path="${rec#-$'\t'-$'\t'}"
     [ -n "$path" ] || continue
     # Present in the new tree? A deleted path is not, which is a true answer. Every name read from
     # the index or a tree goes to git as a LITERAL pathspec, because a staged ":(bad)x.bin"
     # read as pathspec magic made git exit 128 and refused every commit. Scoped to each such read.
-    if [ "$kind" = "cached" ]; then
-      slh_git_z "$proj" --literal-pathspecs ls-files --cached -z -- "$path" || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    else
-      slh_git_z "$proj" --literal-pathspecs ls-tree -z --name-only "$rev" -- "$path" || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    fi
-    [ "$st" -eq 0 ] || { rm -f "$lst"; slh_git_failed "$st" "ls-files or ls-tree -- $(slh_bound name "$path")" "whether $(slh_bound name "$path") is in the tree the scan reads"; return 2; }
-    [ -n "$o" ] || continue
+    o="$rev"; [ "$kind" = commit ] || o=""
+    slh_there_say "$proj" "$o" "$path" "whether $(slh_bound name "$path") is in the tree the scan reads" || st=$?
+    case "$st" in 1) st=0; continue ;; 2) rm -f "$lst"; return 2 ;; esac
     # The NUL probe. head closes the pipe after 8,000 bytes, so git may end on SIGPIPE (141),
     # which is the probe working; any other nonzero status is a read that failed.
     if [ "$kind" = "cached" ]; then
@@ -1011,29 +1102,38 @@ slh_scan_text_past_attributes() { # slh_scan_text_past_attributes <proj> <cached
     nul="${head:-0}"
     [ "$nul" = "0" ] || continue
     if [ "$kind" = "cached" ]; then
-      GIT_LITERAL_PATHSPECS=1 git -C "$proj" diff --cached --text --unified=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ ${rev:+"$rev"} -- "$path" 2>/dev/null || st=$?
+      o="$(GIT_LITERAL_PATHSPECS=1 git -C "$proj" diff --cached --text --unified=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ ${rev:+"$rev"} -- "$path" 2>/dev/null)" || st=$?
     else
-      GIT_LITERAL_PATHSPECS=1 git -C "$proj" show --no-show-signature --root --text --unified=0 --format=%n --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$rev" -- "$path" 2>/dev/null || st=$?
+      o="$(GIT_LITERAL_PATHSPECS=1 git -C "$proj" show --no-show-signature --root --text --unified=0 --format=%n --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$rev" -- "$path" 2>/dev/null)" || st=$?
     fi
-    [ "$st" -eq 0 ] || { rm -f "$lst"; slh_git_failed "$st" "diff --text, or show --text, -- $(slh_bound name "$path")" "the text of $(slh_bound name "$path") past its attribute"; return 2; }
+    [ "$st" -ne 0 ] || [ -n "$o" ] || st="0 and printed nothing"; printf '%s\n' "$o"
+    [ "$st" = 0 ] || { rm -f "$lst"; slh_git_failed "$st" "diff --text, or show --text, -- $(slh_bound name "$path")" "the text of $(slh_bound name "$path") past its attribute"; return 2; }
   done < "$lst"
   rm -f "$lst"
   return 0
 }
 
+# AN EMPTY RANGE IS COUNTED. rev-list prints nothing for a range with no commit and for a git that died with status
+# 0, so an empty list is taken only when git, asked again, prints the count 0.
+slh_range() { # slh_range <proj> <rev-list-arg...> -> SLH_REVS, the commits, one per line; 1 when git could not list them
+  local p="$1"; shift
+  SLH_REVS="$(git -C "$p" rev-list "$@" 2>/dev/null)" || return 1
+  [ -n "$SLH_REVS" ] || [ "$(git -C "$p" rev-list --count "$@" 2>/dev/null)" = 0 ]
+}
 slh_scan_walk() { # slh_scan_walk <proj> <what-it-is> <rev-list-arg...>
   local proj="$1" what="$2"; shift 2
-  local c revs rc __DIFF
-  revs="$(git -C "$proj" rev-list "$@" 2>/dev/null)" && rc=0 || rc=$?
-  if [ "$rc" != "0" ]; then
+  local c revs __DIFF
+  if ! slh_range "$proj" "$@"; then
     slh_refuse "SLH-SCAN-UNREADABLE-RANGE" "the push-time scan could not enumerate the commits for %t, so it read nothing. A scan that could not run has not passed. Next: run git fsck to find the missing or damaged commit, then try again." "$what"
     return 1
   fi
+  revs="$SLH_REVS"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
+    # The commit id leads the output (%H), so a git that printed nothing is not a commit that adds nothing.
     # The flags ignore the diff configuration of the repository itself (the reasons are at the pre-commit scan site), plus --root, which is a member of this site alone:
-    if ! __DIFF="$(git -C "$proj" show --no-show-signature --root --unified=0 --cc --format=%n --no-color --no-ext-diff --no-textconv \
-                        --src-prefix=a/ --dst-prefix=b/ "$c" 2>/dev/null)"; then
+    if ! __DIFF="$(git -C "$proj" show --no-show-signature --root --unified=0 --cc --format=%H --no-color --no-ext-diff --no-textconv \
+                        --src-prefix=a/ --dst-prefix=b/ "$c" 2>/dev/null)" || [[ "$__DIFF" != "$c"* ]]; then
       slh_refuse "SLH-SCAN-FILTER-FAILED" "git could not render commit %t for %t, so the push-time scan read nothing and has judged nothing. A scan that could not run has not passed. A configuration value git cannot parse, or a diff driver that fails, looks like this. Next: run git show %t here to see the error." "$c" "$what" "$c"
       return 1
     fi
@@ -1070,23 +1170,19 @@ slh_git_failed() { # slh_git_failed <status> <the git command, as typed> <what t
 A missing or corrupt object, an index git cannot read and a git process killed mid-read all look like this. Next: run that git command here to see the error; git fsck names a damaged object." "$2" "$1" "$3"
 }
 
+slh_there_say() { # slh_there_say <proj> <rev-or-""> <path> <what>: slh_there, a failed read refused by name
+  local st=0; slh_there "$1" "$2" "$3" || st=$?
+  [ "$st" -ne 2 ] || { if [ -n "$2" ]; then st="ls-tree --name-only $2"; else st="ls-files --cached"; fi; slh_git_failed "$SLH_Z_RC" "$st -- $(slh_bound name "$3")" "$4"; return 2; }
+  return "$st"
+}
 # slh_git_blob <proj> <rev-or-""> <path> <what> -> the text of the path on stdout, nothing when
 # the path is not there; returns 2 after refusing by name when a read failed. "" is the index.
 slh_git_blob() {
-  local proj="$1" rev="$2" path="$3" what="$4" o st=0
-  if [ -z "$rev" ]; then
-    slh_git_z "$proj" --literal-pathspecs ls-files --cached -z -- "$path" || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-files --cached -- $(slh_bound name "$path")" "$what"; return 2; }
-    [ -n "$o" ] || return 0
-    o="$(git -C "$proj" show ":$path" 2>/dev/null)" || st=$?
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "show :$path" "$what"; return 2; }
-  else
-    slh_git_z "$proj" --literal-pathspecs ls-tree -z --name-only "$rev" -- "$path" || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-tree --name-only $rev -- $(slh_bound name "$path")" "$what"; return 2; }
-    [ -n "$o" ] || return 0
-    o="$(git -C "$proj" show "$rev:$path" 2>/dev/null)" || st=$?
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "show $rev:$path" "$what"; return 2; }
-  fi
+  local o st=0
+  slh_there_say "$1" "$2" "$3" "$4" || { [ "$?" -eq 2 ] && return 2; return 0; }
+  o="$(git -C "$1" show "$2:$3" 2>/dev/null)" || st=$?
+  [ "$st" -ne 0 ] || [ -n "$o" ] || [[ "$(git -C "$1" cat-file -s "$2:$3" 2>/dev/null)" =~ ^[0-9]$ ]] || st="0 and printed nothing" # blank only where git gives it under ten bytes
+  [ "$st" = 0 ] || { slh_git_failed "$st" "show $2:$3" "$4"; return 2; }
   printf '%s\n' "$o"
 }
 
@@ -1129,7 +1225,7 @@ SLH_RECORD_CHECK_JQ='if (type != "object") or (.setlist_status != 1) or (((keys 
  ["status","qa_pass_1","diagram","driver"]) | length) == 0) and (.status as $s | (["draft","queued","active","revised","built","parked","closed"] | index($s)) != null) and ((.qa_pass_1 == null) or (.qa_pass_1 == "ok")) and ((.diagram == null) or (.diagram == "updated") or (.diagram == "no-impact")) and ((.driver == null) or (((.driver | type) == "string") and ((.driver | length) > 0))) end))) |
  not) then "malformed" elif (((.chores // {}) | to_entries | all((.key | test("^CHORE-[0-9]+$")) and (.value | if type != "object" then false else (((keys - ["status","files"]) | length) == 0) and ((.status == "open") or (.status == "done")) and ((.files == null) or (((.files | type) == "array") and (.files | all(type == "string")))) end))) | not) then "malformed" else "ok" end'
 SLH_RECORD_CLOSED_JQ='((.specs // {}) | to_entries[] | select(.value.status == "closed") | .key)'
-SLH_RECORD_ACTIVE_JQ='((.specs // {}) | to_entries[] | select(.value.status == "active") | .key)'
+SLH_RECORD_ACTIVE_JQ='((.specs // {}) | to_entries[] | select(.value.status == $st) | .key)'
 SLH_RECORD_DONE_JQ='((.chores // {}) | to_entries[] | select(.value.status == "done") | .key)'
 # shellcheck disable=SC2034  # the full reader set is defined here, the one copy the trunk audit also sources; each consumer reads its subset
 SLH_RECORD_STATUS_JQ='((.specs // {})[$num]) | if . == null then "absent" else .status end'
@@ -1150,15 +1246,7 @@ SLH_OWNS_AWK='{ A[NR]=$0; l=$0; sub(/\r$/,"",l); u=l; sub(/^[[:space:]]*/,"",u);
  substr(p,1,1)=="/" || substr(p,1,2)=="./" || substr(p,length(p),1)=="/" || p ~ /(^|\/)\.\.(\/|$)/) { print "!shape"; continue } n++; print p } if (t && n>5) print "!lite-oversized" }'
 
 slh_record_present() { # slh_record_present <proj> <rev>  ("" means the index): 0 present, 1 absent, 2 a read that failed, refused by name
-  local o st=0
-  if [ -z "$2" ]; then
-    slh_git_z "$1" ls-files --cached -z -- .claude/status.json || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-files --cached -- .claude/status.json" "whether the index carries the status record"; return 2; }
-  else
-    slh_git_z "$1" ls-tree -z --name-only "$2" -- .claude/status.json || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-tree --name-only $2 -- .claude/status.json" "whether $2 carries the status record"; return 2; }
-  fi
-  [ -n "$o" ]
+  slh_there_say "$1" "$2" .claude/status.json "whether ${2:-the index} carries the status record"
 }
 
 slh_record_show() { # slh_record_show <proj> <rev>  ("" means the index); 2 after refusing a read that failed
@@ -1177,15 +1265,20 @@ slh_record_verdict() { # slh_record_verdict <record-text> -> ONE TOKEN: ok | mal
 # The query readers below run ONLY on a record slh_record_verdict already
 # passed; each still carries the jq exit status so a mid-query failure reaches
 # the caller as a refusal rather than as an empty (and therefore quieter) set.
-slh_record_closed() { printf '%s' "$1" | jq -r "$SLH_RECORD_CLOSED_JQ" 2>/dev/null; }
-slh_record_done()   { printf '%s' "$1" | jq -r "$SLH_RECORD_DONE_JQ" 2>/dev/null; }
+slh_record_query() { # slh_record_query <record-text> <query> [<jq argument>...]: the lines of the query; 1 when jq did not reach its end
+  local v r="$1" q="($2 | ., \"\n\"), \"@end@\""; shift 2
+  v="$(printf '%s' "$r" | jq -j "$@" "$q" 2>/dev/null && printf z)" && [[ "$v" == *@end@z ]] || return 1
+  v="${v%@end@z}"; slh_text "${v%$'\n'}"
+}
+slh_record_closed() { slh_record_query "$1" "$SLH_RECORD_CLOSED_JQ"; }
+slh_record_done()   { slh_record_query "$1" "$SLH_RECORD_DONE_JQ"; }
 slh_record_facts()  { printf '%s' "$1" | jq -r --arg num "$2" "$SLH_RECORD_FACTS_JQ" 2>/dev/null; }
 
 # The one place the "which specs are ACTIVE" question switches between the
 # record and the page, used by the pre-commit attestation arm. The page half is
 # the same reading the legacy path of slh_attest_walk performs.
-slh_active_specs() { # slh_active_specs <proj> <rev-or-""-for-index> -> active spec numbers; refuses and returns 1 on a malformed record
-  local proj="$1" rev="$2" rec rp page
+slh_active_specs() { # slh_active_specs <proj> <rev-or-""-for-index> [revised] -> the spec numbers in that state (active by default); refuses and returns 1 on a malformed record
+  local proj="$1" rev="$2" st="${3:-active}" rec rp page
   slh_record_present "$proj" "$rev"; rp=$?
   [ "$rp" -ne 2 ] || return 1
   if [ "$rp" -eq 0 ]; then
@@ -1195,7 +1288,7 @@ slh_active_specs() { # slh_active_specs <proj> <rev-or-""-for-index> -> active s
 Or restore it from HEAD. Next: run jq . .claude/status.json to find the error, and fix the record (Part 3 of the edition shows the grammar)."
       return 1
     fi
-    printf '%s' "$rec" | jq -r "$SLH_RECORD_ACTIVE_JQ" 2>/dev/null || {
+    slh_record_query "$rec" "$SLH_RECORD_ACTIVE_JQ" --arg st "$st" || {
       slh_refuse "SLH-RECORD-MALFORMED" "jq failed while reading .claude/status.json, so which spec is active cannot be established. A reader that could not run has not read; refusing rather than treating the failure as an empty set. Next: run jq --version here to see why jq fails."
       return 1
     }
@@ -1203,7 +1296,7 @@ Or restore it from HEAD. Next: run jq . .claude/status.json to find the error, a
     # The page, read from the index or the tree; a read that fails refuses.
     page="$(slh_git_blob "$proj" "$rev" specs/STATUS.md "the STATUS.md page${rev:+ at $rev}")" || return 1
     slh_live_text "$page" || return 1
-    slh_attest_active_specs "$SLH_LIVE"
+    slh_attest_active_specs "$SLH_LIVE" "$st"
   fi
 }
 
@@ -1321,8 +1414,10 @@ Refusing rather than treating an unreadable config as a project with no feature 
   # so one spelling gave two answers. A glob is not a path this layer can decide by.
   local __roles_raw __r __rest __roles_out=""
   # Every value read, an empty one too: the x keeps the trailing newlines a command substitution drops.
-  __roles_raw="$(jq -r 'if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string")' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null; printf x)" # fail-open-ok: no declared role paths, the pre-feature path this reader has always taken (the comment above)
-  __rest="${__roles_raw%x}"
+  # jq prints the x itself, last, and the z keeps the newline before it: a list cut short is refused.
+  __roles_raw="$(jq -rj '(if ((.roles // {}) | length) == 0 then ["src","tests"] else [(.roles // {}) | .[]] end | flatten | .[] | select(type == "string") | . + "\n"), "x"' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null && printf z)" || __roles_raw=""
+  __rest="${__roles_raw%xz}"
+  [ "$__rest" != "$__roles_raw" ] || { slh_refuse "SLH-UNREADABLE-CONFIG" "jq ran and failed while reading the role paths from .claude/sdd.json, so which files are feature code is not established. Next: run jq .roles .claude/sdd.json and jq --version to see which one fails."; return 1; }
   while [ -n "$__rest" ]; do
     __r="${__rest%%$'\n'*}"
     case "$__rest" in *$'\n'*) __rest="${__rest#*$'\n'}" ;; *) __rest="" ;; esac
@@ -1386,26 +1481,27 @@ slh_role_norm_v() { # slh_role_norm_v <role> -> SLH_ROLE_NORMED, the comparable 
   [ "$rp" = "." ] && rp=""
   SLH_ROLE_NORMED="$rp"
 }
+slh_role_in() { # slh_role_in <lines> <normalised role>: 0 when a line is the role or lies under it, with no process that can fail
+  case $'\n'"$1"$'\n' in *$'\n'"$2"/*|*$'\n'"$2"$'\n'*) return 0 ;; esac; return 1
+}
 slh_role_norm() { # slh_role_norm <role> -> the comparable path on stdout, empty when there is none
   slh_role_norm_v "$1"; printf '%s' "$SLH_ROLE_NORMED"
 }
 
 # A BRANCH NAME IS A REF, NOT A STRING: on a case-insensitive filesystem HEAD can answer "MAIN", so names compare by the stored spelling in git.
 slh_canonical_branch() { # slh_canonical_branch <proj> <name> -> stored spelling; 2 after refusing a listing that failed
-  local proj="$1" name="$2" ci heads st=0
+  local proj="$1" name="$2" heads st=0
   [ -n "$name" ] || return 0
   # The branches, read once with the status git returns: through a pipe the status was lost, a
   # listing that failed matched nothing, and a case-variant trunk read as another branch, so the gates of the trunk
   # stood down. A listing git could not produce refuses by name.
   heads="$(git -C "$proj" for-each-ref --format='%(refname:short)' refs/heads/ 2>/dev/null)" || st=$?
   [ "$st" -eq 0 ] || { slh_git_failed "$st" "for-each-ref --format=%(refname:short) refs/heads/" "the stored spelling of a branch name"; return 2; }
-  if printf '%s\n' "$heads" | grep -qxF -- "$name"; then
-    printf '%s' "$name"; return 0
-  fi
+  case $'\n'"$heads"$'\n' in *$'\n'"$name"$'\n'*) printf '%s' "$name"; return 0 ;; esac
   # The name reaches awk through ENVIRON, not -v: -v reads escapes, and
   # The BWK awk error for a name holding a newline echoed the trunk into the output.
-  ci="$(printf '%s\n' "$heads" | SLH_BRANCH="$name" awk 'tolower($0) == tolower(ENVIRON["SLH_BRANCH"]) { print; exit }')" # fail-open-ok: no match leaves ci empty and the name is returned unchanged below, which is the pre-existing behaviour for a branch that is not a case variant
-  if [ -n "$ci" ]; then printf '%s' "$ci"; return 0; fi
+  SLH_BRANCH="$name" slh_filter '!n && tolower($0) == tolower(ENVIRON["SLH_BRANCH"]) { print; n = 1 }' "$heads" || { slh_awk_stopped "the branches"; return 2; }
+  [ -z "$SLH_FILTERED" ] || name="$SLH_FILTERED"
   printf '%s' "$name"
 }
 
@@ -1818,14 +1914,7 @@ slh_attest_spec_hash() { # slh_attest_spec_hash <spec-file>
 
 # READING A PATH FROM EITHER SOURCE (the working tree or a revision), so the verifier below has exactly one body.
 slh_attest_exists() { # slh_attest_exists <proj> <rev> <path>: 0 there, 1 not, 2 a read that failed at a revision, refused by name
-  local o st=0
-  if [ -z "$2" ]; then
-    [ -f "$1/$3" ]
-  else
-    slh_git_z "$1" --literal-pathspecs ls-tree -z --name-only "$2" -- "$3" || st=$SLH_Z_RC; o="${SLH_Z[0]-}"
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-tree --name-only $2 -- $(slh_bound name "$3")" "whether $2 carries $(slh_bound name "$3")"; return 2; }
-    [ -n "$o" ]
-  fi
+  if [ -z "$2" ]; then [ -f "$1/$3" ]; else slh_there_say "$1" "$2" "$3" "whether $2 carries $(slh_bound name "$3")"; fi
 }
 
 slh_attest_cat() { # slh_attest_cat <proj> <rev> <path>; the exact bytes (a hash and a signature read them); at a revision, 2 after refusing a read that failed
@@ -1949,10 +2038,20 @@ slh_attest_verify() { # slh_attest_verify <proj> <spec-path> [rev]
 }
 
 # slh_attest_require <proj> <spec-path> <where> -> 0 allowed, 1 refused; the custody is named on a pass too, since a key the build can reach proves less.
-slh_attest_require() { # slh_attest_require <proj> <spec-path> <where> [rev]
+slh_attest_require() { # slh_attest_require <proj> <spec-path> <where> [rev] [revised]
   local proj="$1" spec="$2" where="$3" rev="${4:-}" vword strength __forge_no_check
   slh_attest_load "$proj" || return 1
   [ "$SLH_ATTEST_STATE" = "on" ] || return 0
+  # A REVISED SPEC IS BEING PLANNED AGAIN, so no approval covers work under the roles until it returns to ACTIVE.
+  # At commit the revision is staged on its own; at push the range may hold work committed before it, so the push
+  # names the order that passes: that work first, the revision after it.
+  if [ "${5:-}" = "revised" ] && [ -n "$rev" ]; then
+    slh_refuse "SLH-ATTEST-REVISED" "%t: this project declares \"attestation\": {\"required\": true} and %n is REVISED at the tip of this push, so no approval covers feature code until it returns to ACTIVE, whichever spec the code is for, as while an ACTIVE spec has no approval. Next: push the commits that carry that work without the revision (git push <remote> <the last commit before the revision>:<branch>), then push the revision on its own; or return that spec to ACTIVE through /setlist:checkpoint, which re-approves it, and push again." "$where" "$spec"
+    return 1
+  elif [ "${5:-}" = "revised" ]; then
+    slh_refuse "SLH-ATTEST-REVISED" "%t: this project declares \"attestation\": {\"required\": true} and %n is REVISED, so no approval covers feature code until it returns to ACTIVE, whichever spec the code is for, as while an ACTIVE spec has no approval. Next: leave the files under the role paths out of the commit until that spec returns to ACTIVE through /setlist:checkpoint, which re-approves it; the revision itself commits on its own." "$where" "$spec"
+    return 1
+  fi
 
   vword="$(slh_attest_verify "$proj" "$spec" "$rev")"
 
@@ -2039,19 +2138,18 @@ A missing sha256 tool, a missing ssh-keygen, and an unreadable allowed-signers f
 # slh_attest_walk <proj> <what> <tip> <rev-list-arg...> -> 0 allowed, 1 refused: the arm of the push layer, the last before work is shared.
 slh_attest_walk() { # slh_attest_walk <proj> <what> <tip> <rev-list-arg...>
   local proj="$1" what="$2" tip="$3"; shift 3
-  local revs rc c touched roles rp num sf status_text hits n
+  local revs c touched roles rp num sf status_text hits n
   slh_attest_load "$proj" || return 1
   [ "$SLH_ATTEST_STATE" = "on" ] || return 0
 
   # THE DIFFERENCE BETWEEN "READ NOTHING" AND "THERE WAS NOTHING", which slh_scan_walk states for the scan and which is not inherited by being written underneath it.
-  revs="$(git -C "$proj" rev-list "$@" 2>/dev/null)" && rc=0 || rc=$?
-  if [ "$rc" != "0" ]; then
+  if ! slh_range "$proj" "$@"; then
     slh_refuse "SLH-ATTEST-UNVERIFIABLE" "the push-time approval check could not enumerate the commits for %t, so it read nothing and has established nothing about whether this work was approved. A check that could not run has not passed. Next: run git fsck to find the missing or damaged commit, then try again." "$what"
     return 1
   fi
-  [ -n "$revs" ] || return 0
+  revs="$SLH_REVS"; [ -n "$revs" ] || return 0
 
-  roles="$(slh_role_paths "$proj")" || return 1
+  roles="$(slh_role_paths "$proj")" || { SLH_REFUSED=1; return 1; } # the refusal was made in a substitution
   [ -n "$roles" ] || return 0
 
   # Does this range introduce role-path content at all? A docs-only push carries no
@@ -2067,8 +2165,9 @@ slh_attest_walk() { # slh_attest_walk <proj> <what> <tip> <rev-list-arg...>
     # what pre-commit refused; read through the reader family.
     # A commit git could not render refuses by name: read as no files, it carried no
     # feature code, and the approval check passed a push it had not read.
-    slh_git_z "$proj" show --root --ignore-submodules=none --name-only -z --format= --no-ext-diff --cc --no-renames --no-show-signature --no-color "$c" \
-      || { slh_git_failed "$SLH_Z_RC" "show --root --name-only -z --cc $c" "the files of a commit this push publishes"; return 1; }
+    slh_git_z "$proj" show --root --ignore-submodules=none --name-only -z --format=%H --no-ext-diff --cc --no-renames --no-show-signature --no-color "$c" \
+      && [ "${SLH_Z[0]-}" = "$c" ] || { slh_git_failed "$SLH_Z_RC" "show --root --name-only -z --cc $c" "the files of a commit this push publishes"; return 1; }
+    [ -z "${SLH_Z[1]-}" ] || SLH_Z[1]="${SLH_Z[1]#$'\n'}" # git prints the id first, always, and a line end before the first name
     while IFS= read -r rp; do
       [ -n "$rp" ] || continue
       slh_role_norm_v "$rp"; rp="$SLH_ROLE_NORMED"
@@ -2088,18 +2187,20 @@ EOF
   # THE STATE THIS PUSH PUBLISHES, read from the tree of the tip; an unreadable inventory refuses.
   # THE RECORD, OR THE PAGE: a tip carrying .claude/status.json answers the
   # ACTIVE question from the record (malformed refuses), and the page path below is byte-identical to what shipped before.
-  local active_specs __rp=0
+  local active_specs revised_specs="" st __rp=0
   slh_record_present "$proj" "$tip" || __rp=$?
   [ "$__rp" -ne 2 ] || return 1
   if [ "$__rp" -eq 0 ]; then
     # THE STATUS IS CARRIED ACROSS THE SUBSHELL: slh_refuse in the helper ran in a
     # command-substitution child, so the refusal is re-recorded where the caller sees it.
-    if ! active_specs="$(slh_active_specs "$proj" "$tip")"; then
+    if ! active_specs="$(slh_active_specs "$proj" "$tip")" || ! revised_specs="$(slh_active_specs "$proj" "$tip" revised)"; then
       SLH_REFUSED=1
       return 1
     fi
   else
-    if ! git -C "$proj" cat-file -e "$tip:specs/STATUS.md" 2>/dev/null; then
+    __rp=0; slh_there_say "$proj" "$tip" specs/STATUS.md "whether this push publishes specs/STATUS.md" || __rp=$?
+    [ "$__rp" -ne 2 ] || return 1
+    if [ "$__rp" -eq 1 ]; then
       slh_refuse "SLH-ATTEST-UNVERIFIABLE" "%t brings feature code, and specs/STATUS.md could not be read from the tree this push would publish, so which spec is being built cannot be established and no approval can be checked against it. Refusing rather than treating an unreadable inventory as a push with nothing active. \
 Next: commit specs/STATUS.md, the spec inventory, on the branch you push, then push again." "$what"
       return 1
@@ -2108,34 +2209,38 @@ Next: commit specs/STATUS.md, the spec inventory, on the branch you push, then p
     # ACTIVE spec, and nothing to check.
     status_text="$(slh_git_blob "$proj" "$tip" specs/STATUS.md "the inventory this push would publish")" || { SLH_REFUSED=1; return 1; }
     slh_live_text "$status_text" || return 1; status_text="$SLH_LIVE"
-    active_specs="$(slh_attest_active_specs "$status_text")"
+    active_specs="$(slh_attest_active_specs "$status_text")" && revised_specs="$(slh_attest_active_specs "$status_text" revised)" || { SLH_REFUSED=1; return 1; }
   fi
-  for num in $active_specs; do
+  for num in $active_specs $revised_specs; do
     # The spec file AS THE TIP HOLDS IT, by the slh_spec_path_for exact-number-then-hyphen
     # rule, refusing a multiple match because sort order is not a choice of spec. Names are
     # read NUL-separated through the reader family, because otherwise a spec file whose name
     # git quotes would be found by no lookup and the zero-hit skip would pass the push.
     # A listing git could not produce refuses by name; a read that finds no spec file
     # still leaves none, and that skip is a question for the close verification, not this one.
-    slh_git_z "$proj" ls-tree -r -z --name-only "$tip" -- specs/ \
+    slh_tree_files "$proj" "$tip" specs/ \
       || { slh_git_failed "$SLH_Z_RC" "ls-tree -r -z --name-only $tip -- specs/" "the spec files this push would publish"; return 1; }
     sf=""; n=0
     for __af in ${SLH_Z[@]+"${SLH_Z[@]}"}; do case "$__af" in specs/"$num"-*.md) case "${__af#specs/}" in */*) ;; *) sf="$__af"; n=$((n + 1)) ;; esac ;; esac; done
     [ "$n" = "1" ] || continue
+    case " $revised_specs " in *" $num "*) st=revised ;; *) st="" ;; esac
     # fail-open-ok: the refusal is recorded in SLH_REFUSED and decided by the
     # caller, so a non-zero return must not stop the remaining ACTIVE specs
     # from being checked; the operator gets all the reasons at once.
-    slh_attest_require "$proj" "$sf" "$what" "$tip" || true
+    slh_attest_require "$proj" "$sf" "$what" "$tip" "$st" || true
   done
   return 0
 }
 
 # Which specs are ACTIVE according to a STATUS.md text? The attestation predicate is about the spec being BUILT, and ACTIVE is what "being built" is spelled as.
-slh_attest_active_specs() { # slh_attest_active_specs <status-text>
-  printf '%s\n' "$1" | sed 's/\\|/ /g' | awk -F'|' '
+slh_attest_active_specs() { # slh_attest_active_specs <status-text> [revised]
+  slh_filter '
     function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
-    NF >= 4 && toupper(trim($4)) == "ACTIVE" && trim($2) ~ /^[0-9]+[a-z]*$/ { print trim($2) }
-  '
+    { gsub(/\\[|]/, " ") }
+    NF >= 4 && toupper(trim($4)) == toupper(st) && trim($2) ~ /^[0-9]+[a-z]*$/ { print trim($2) }
+  ' "$1" -F'|' -v st="${2:-active}" && { slh_text "$SLH_FILTERED"; return 0; }
+  slh_awk_stopped "which specs specs/STATUS.md records as ${2:-active}"
+  return 1
 }
 
 # THE CLOSE VERIFICATION, over the index: a clean automatic merge has no MERGE_HEAD to name the close.
@@ -2244,7 +2349,7 @@ slh_chain_run() { # slh_chain_run <top> <hook-name> [hook args...] -> sets SLH_C
   shift 2
   SLH_CHAIN_RAN=1; SLH_CHAIN_CRC=0; SLH_CHAIN_V=""
   [ -f "$top/.claude/sdd.json" ] || return 0
-  grep -q 'hooks_chain' "$top/.claude/sdd.json" 2>/dev/null || return 0
+  grep -q 'hooks_chain' "$top/.claude/sdd.json" 2>/dev/null || [ "$?" -ne 1 ] || return 0 # 1 is no such text; above 1 grep read nothing, and jq answers
   if [ -n "${SETLIST_CHAIN_DEPTH:-}" ]; then
     slh_report "SLH-CHAIN-UNREACHABLE" "this %t hook is running inside a chained hook already (the directory recorded as \"hooks_chain\" in .claude/sdd.json holds a Setlist hook or pass-through, or runs one), so nothing was chained again; chaining it would run it without end. Record the directory the other manager's own hooks run from." "$name"
     return 0
@@ -2253,12 +2358,12 @@ slh_chain_run() { # slh_chain_run <top> <hook-name> [hook args...] -> sets SLH_C
     slh_report "SLH-CHAIN-UNREACHABLE" "jq is not installed, so the \"hooks_chain\" record in .claude/sdd.json could not be read and no chained %t hook ran. Install jq; Setlist's own hooks refuse without it too." "$name"
     return 0
   fi
-  if ! v="$(jq -r 'if has("hooks_chain") then (if ((.hooks_chain | type) == "string" and (.hooks_chain | length) > 0) then "ok " + .hooks_chain else "shape" end) else "" end' "$top/.claude/sdd.json" 2>/dev/null)"; then
-    slh_report "SLH-CHAIN-UNREACHABLE" ".claude/sdd.json does not parse, so its \"hooks_chain\" record could not be read and no chained %t hook ran. Repair the file." "$name"
+  if ! v="$(jq -r 'if has("hooks_chain") then (if ((.hooks_chain | type) == "string" and (.hooks_chain | length) > 0) then "ok " + .hooks_chain else "shape" end) else "none" end' "$top/.claude/sdd.json" 2>/dev/null)" || [ -z "$v" ]; then
+    slh_report "SLH-CHAIN-UNREACHABLE" "jq could not read .claude/sdd.json, so its \"hooks_chain\" record could not be read and no chained %t hook ran. Run jq . .claude/sdd.json to see the error: repair the file, or jq." "$name"
     return 0
   fi
   case "$v" in
-    "") return 0 ;;
+    none) return 0 ;;
     shape)
       slh_report "SLH-CHAIN-UNREACHABLE" ".claude/sdd.json has a \"hooks_chain\" that is not a non-empty string, so no chained hook ran for %t. Set it to the directory the displaced hook manager runs from, or remove the key." "$name"
       return 0 ;;
@@ -2323,7 +2428,7 @@ slh_chain_displaced() { # slh_chain_displaced <top> <hook-name> <own-status> [ho
 # cannot know where the host installed the plugin, and a clone with no plugin has the project copy only.
 slh_refusal_index_line() {
   [ -z "${SETLIST_CHAIN_DEPTH:-}" ] || return 0
-  slh_line "setlist: every code in brackets above is listed in the refusal index, Appendix D of setlist-operations.md, at this project root from edition v1.26 on and in the Setlist plugin."
+  slh_line "setlist: look up a code in brackets above in the refusal index, Appendix D of setlist-operations.md, at this project root or in the Setlist plugin."
   printf '%s\n' "$SLH_LINE" >&2
 }
 
@@ -2344,20 +2449,22 @@ slh_diagram_switch_on() { # slh_diagram_switch_on <proj> <base-rev> -> 0 when ar
   # A READ THAT FAILED IS NOT AN ANSWER: status 2, never 1 ("unarmed"). The hook
   # library callers read any nonzero as unarmed, so the commit layer does not move; the
   # trunk audit refuses on 2. The NUL-delimited listing reads a name git would quote.
-  local proj="$1" base="$2" f t
+  local proj="$1" base="$2" f t st
   [ -n "$base" ] || return 1
   slh_git_z "$proj" ls-tree -z --name-only "$base" -- .claude/sdd.json || return 2; t="${SLH_Z[0]-}"
   if [ -n "$t" ]; then
     t="$(git -C "$proj" show "$base:.claude/sdd.json" 2>/dev/null)" || return 2
-    jq -e '(.diagram_command // "") != ""' >/dev/null 2>&1 <<< "$t" && return 0
+    st=0; jq -Rse '((fromjson? | .diagram_command?) // "") != ""' >/dev/null 2>&1 <<< "$t" || st=$? # no JSON is a 1
+    case "$st" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
   fi
   # The listing is read whole by the reader family, so no writer is left mid-stream
   # and a failed listing is 2 before any answer; the first decisive file then answers.
-  slh_git_z "$proj" ls-tree -r -z --name-only "$base" -- docs/diagrams/ || return 2
+  slh_tree_files "$proj" "$base" docs/diagrams/ || return 2
   for f in ${SLH_Z[@]+"${SLH_Z[@]}"}; do
     [ -n "$f" ] || continue
     t="$(git -C "$proj" show "$base:$f" 2>/dev/null)" || return 2
-    grep -qE '^Synced by:' <<< "$t" && return 0
+    st=0; grep -qE '^Synced by:' <<< "$t" || st=$?
+    case "$st" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
   done
   return 1 # fail-open-ok: a tree READ IN FULL that carries neither marker leaves the half UNARMED, exactly the behaviour before the half existed; a read that failed returns 2 above
 }
@@ -2365,16 +2472,8 @@ slh_diagram_switch_on() { # slh_diagram_switch_on <proj> <base-rev> -> 0 when ar
 # The text of one file at a revision, or in the index when the revision is empty:
 # nothing when the path is absent, status 2 when git could not read it.
 slh_diagram_blob() { # slh_diagram_blob <proj> <rev-or-""> <path>
-  local o
-  if [ -z "$2" ]; then
-    slh_git_z "$1" --literal-pathspecs ls-files --cached -z -- "$3" || return 2; o="${SLH_Z[0]-}"
-    [ -n "$o" ] || return 0
-    git -C "$1" show ":$3" 2>/dev/null || return 2
-  else
-    slh_git_z "$1" --literal-pathspecs ls-tree -z --name-only "$2" -- "$3" || return 2; o="${SLH_Z[0]-}"
-    [ -n "$o" ] || return 0
-    git -C "$1" show "$2:$3" 2>/dev/null || return 2
-  fi
+  slh_there "$1" "$2" "$3" || { [ "$?" -eq 2 ] && return 2; return 0; }
+  git -C "$1" show "$2:$3" 2>/dev/null || return 2
 }
 
 # The contents of every ```mermaid fence, in order, with the fences dropped. Two
@@ -2554,14 +2653,14 @@ slh_diagram_field_files() { # slh_diagram_field_files <field-line> -> one path p
 slh_diagram_touched() { # slh_diagram_touched <proj> <base-rev> <rev-new-or-""> <changed-files>
   # A version git could not read yields empty text, which DIFFERS from a present one and
   # counts the file as touched (the accusing direction); the status is 2
-  # when a read failed, which the caller of the hook library ignores and the trunk audit refuses on.
-  local proj="$1" base="$2" new="$3" changed="$4" old_b new_b st=0
-  printf '%s\n' "$changed" | grep -E '^docs/diagrams/' || true # fail-open-ok: grep exits 1 only when NOTHING under docs/diagrams/ changed, which is the true answer in that case; a match cannot be suppressed by the status, so this cannot turn a touched diagram into an untouched one
-  if grep -qx 'steering/structure.md' <<< "$changed"; then
+  # when a read failed, of git or of awk, and both callers refuse on it.
+  local proj="$1" base="$2" new="$3" changed="$4" old_b new_b st=0 f
+  while IFS= read -r f; do case "$f" in docs/diagrams/*) printf '%s\n' "$f" ;; esac; done <<< "$changed"
+  if [[ $'\n'"$changed"$'\n' == *$'\n'steering/structure.md$'\n'* ]]; then
     old_b="$(slh_diagram_blob "$proj" "$base" steering/structure.md)" || st=2
-    old_b="$(awk "$SLH_DIAGRAM_MERMAID_AWK" <<< "$old_b")"
+    old_b="$(awk "$SLH_DIAGRAM_MERMAID_AWK" <<< "$old_b")" || st=2
     new_b="$(slh_diagram_blob "$proj" "$new" steering/structure.md)" || st=2
-    new_b="$(awk "$SLH_DIAGRAM_MERMAID_AWK" <<< "$new_b")"
+    new_b="$(awk "$SLH_DIAGRAM_MERMAID_AWK" <<< "$new_b")" || st=2
     [ "$old_b" = "$new_b" ] || printf '%s\n' 'steering/structure.md'
   fi
   return "$st"
@@ -2586,15 +2685,7 @@ slh_diagram_outside() { # slh_diagram_outside <path> -> 0 when the path is absol
   return 1
 }
 
-slh_diagram_path_exists() { # slh_diagram_path_exists <proj> <rev-or-""> <path>: 0 exists, 1 absent, 2 a read that failed
-  local o
-  if [ -z "$2" ]; then
-    slh_git_z "$1" ls-files --cached -z -- "$3" || return 2; o="${SLH_Z[0]-}"
-  else
-    slh_git_z "$1" ls-tree -r -z --name-only "$2" -- "$3" || return 2; o="${SLH_Z[0]-}"
-  fi
-  [ -n "$o" ]
-}
+slh_diagram_path_exists() { slh_there "$@"; } # slh_diagram_path_exists <proj> <rev-or-""> <path>: 0 exists, 1 absent, 2 a read that failed
 
 # THE TWO FIELD CHECKS (contract item 2). Both read the diff of the closing commit
 # against the files the closer named, and neither runs unless the switch is on.
@@ -2658,8 +2749,8 @@ slh_diagram_check_nodes() { # slh_diagram_check_nodes <proj> <base> <rev-or-""> 
     slh_git_z "$proj" ls-files --cached -z -- 'docs/diagrams/*.md' 'steering/structure.md' || st=$SLH_Z_RC
     [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-files --cached -- docs/diagrams/*.md steering/structure.md" "the diagram files"; return 1; }
   else
-    slh_git_z "$proj" ls-tree -r -z --name-only "$rev" -- docs/diagrams/ steering/structure.md || st=$SLH_Z_RC
-    [ "$st" -eq 0 ] || { slh_git_failed "$st" "ls-tree -r --name-only $rev -- docs/diagrams/ steering/structure.md" "the diagram files"; return 1; }
+    slh_tree_files "$proj" "$rev" docs/diagrams/ steering/structure.md || st=$SLH_Z_RC
+    [ "$st" = 0 ] || { slh_git_failed "$st" "ls-tree -r --name-only $rev -- docs/diagrams/ steering/structure.md" "the diagram files"; return 1; }
   fi
   # Read through the reader family, so a name git quotes is the name it is;
   # copied, because the blob reads below use the family too. Markdown files only.
@@ -2706,22 +2797,20 @@ Each is named with what it is:" "$outside" "$([ "$outside" -gt 1 ] && printf 's'
 
 # THE GENERATED VIEW AS A LOCKFILE (contract item 3). Absent, this reader
 # returns before it reads anything and the instance is byte-identical to v1.14.
+slh_command_unread() { # slh_command_unread <which declared command>
+  slh_refuse "SLH-UNREADABLE-CONFIG" "jq did not read whether .claude/sdd.json declares a command for %t, so none was run and this hook judged nothing. Next: run jq . .claude/sdd.json and jq --version to see which fails." "$1"
+}
 slh_diagram_command_for() { # slh_diagram_command_for <proj> -> prints the command (maybe empty); 1 after refusing
   local proj="$1" raw
-  # fail-open-ok: a jq that cannot read the file yields empty, which is "no
-  # command declared", the same state as an instance that never opted in
-  if ! raw="$(jq -r 'if has("diagram_command") then (if ((.diagram_command // "") | type) == "string" then "ok " + (.diagram_command // "") else "shape" end) else "ok " end' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null)"; then
-    printf ''; return 0
-  fi
+  raw="$(jq -r 'if has("diagram_command") then (if ((.diagram_command // "") | type) == "string" then "ok " + (.diagram_command // "") else "shape" end) else "ok " end' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null)" || raw=""
   case "$raw" in
     # The marker is stripped from the whole string once: a per-line strip
     # changed every indented line of a multi-line command.
     "ok "*) printf '%s' "${raw#ok }" ;;
-    ok) printf '' ;;
     shape)
       slh_refuse "SLH-DIAGRAM-SHAPE" ".claude/sdd.json declares diagram_command and it is not a string, so the command that generates the committed view cannot be read. Refusing rather than guessing. Removing the key also clears it. Next: write it as \"diagram_command\": \"<the command that prints one Mermaid block>\"."
       return 1 ;;
-    *) printf '' ;;
+    *) slh_command_unread diagram_command; return 1 ;;
   esac
   return 0
 }
@@ -2734,7 +2823,7 @@ slh_diagram_check_lockfile() { # slh_diagram_check_lockfile <proj> <base> <rev-o
   [ -n "$cmd" ] || return 0
   out="$( ( cd "$proj" && bash -c "$cmd" ) 2>&1 )" && rc=0 || rc=$?
   if [ "$rc" != "0" ]; then
-    slh_refuse "SLH-DIAGRAM-SHAPE" "the declared diagram_command (%n) does not run here (exit %t), so the generated view cannot be compared to what is committed and this close proves nothing about it. Last output: %t Next: run %n from the repository root, fix what fails, then try again." "$cmd" "$rc" "$(printf '%s\n' "$out" | tail -3)" "$cmd"
+    slh_refuse "SLH-DIAGRAM-SHAPE" "the declared diagram_command does not run here (exit %t), so the generated view cannot be compared to what is committed and this close proves nothing about it. Last output: %t Next: run the value of diagram_command in .claude/sdd.json from the repository root, fix what fails, then try again." "$rc" "$(printf '%s\n' "$out" | tail -3)"
     return 1
   fi
   if [ -z "$(printf '%s\n' "$out" | awk "$SLH_DIAGRAM_MERMAID_AWK")" ]; then
@@ -2908,7 +2997,7 @@ slh_claim_trunk() { # slh_claim_trunk <proj> <remote> <trunk> <pushed-trunk-oid-
     return 0
   fi
   slh_claim_heads "$1" "$2" || return 1
-  sha="$(printf '%s\n' "$SLH_CLAIM_HEADS" | SLH_REF="refs/heads/$3" awk '$2 == ENVIRON["SLH_REF"] { print $1; exit }')"
+  sha="$(SLH_REF="refs/heads/$3" awk '$2 == ENVIRON["SLH_REF"] { print $1; exit }' <<< "$SLH_CLAIM_HEADS")"
   if [ -z "$sha" ]; then
     [ -z "$SLH_CLAIM_HEADS" ] || { slh_claim_trunk_missing "$2" "$3"; return 1; }
     return 0
@@ -2997,7 +3086,7 @@ slh_claim_number() { # slh_claim_number <proj> <remote> <trunk> <ref-name> <tip>
   st="$(slh_claim_stamp "$proj" "$tip")" || { SLH_REFUSED=1; return 1; }
   [ "$st" != "old" ] || return 0 # fail-open-ok: dated, as the flip arm is
   slh_claim_heads "$proj" "$remote" || return 1
-  rtrunk="$(printf '%s\n' "$SLH_CLAIM_HEADS" | SLH_REF="refs/heads/$trunk" awk '$2 == ENVIRON["SLH_REF"] { print $1; exit }')"
+  rtrunk="$(SLH_REF="refs/heads/$trunk" awk '$2 == ENVIRON["SLH_REF"] { print $1; exit }' <<< "$SLH_CLAIM_HEADS")"
   rfiles=""
   if [ -z "$rtrunk" ] && [ -z "$ptrunk" ] && [ -n "$SLH_CLAIM_HEADS" ]; then
     slh_claim_trunk_missing "$remote" "$trunk"
@@ -3181,7 +3270,7 @@ Part 3 of the edition shows the grammar, and only /setlist:checkpoint writes thi
       [ -n "$rp" ] || continue
       # A ROLE MAY NAME A FILE: a flat-root role such as "app.js" never set carries_code.
       # A literal prefix, as the audit reads a role, so both layers agree on what it covers.
-      if printf '%s\n' "$staged" | SLH_ROLE="$rp" awk 'index($0, ENVIRON["SLH_ROLE"] "/") == 1 || ($0 "") == (ENVIRON["SLH_ROLE"] "") { f = 1 } END { exit !f }'; then carries_code=1; break; fi
+      if slh_role_in "$staged" "$rp"; then carries_code=1; break; fi
     done <<EOF
 $role_paths
 EOF
@@ -3392,7 +3481,7 @@ $__cf"
       while IFS= read -r __rp2; do
         slh_role_norm_v "$__rp2"; __rp2="$SLH_ROLE_NORMED"
         [ -n "$__rp2" ] || continue
-        if printf '%s\n' "$__sf" | SLH_ROLE="$__rp2" awk 'index($0, ENVIRON["SLH_ROLE"] "/") == 1 || ($0 "") == (ENVIRON["SLH_ROLE"] "") { f = 1 } END { exit !f }'; then __is_role=1; break; fi
+        if slh_role_in "$__sf" "$__rp2"; then __is_role=1; break; fi
       done <<SLHOWNSROLES
 $role_paths
 SLHOWNSROLES
@@ -3432,28 +3521,23 @@ SLHOWNSDECL
 slh_gate_command_for() { # slh_gate_command_for <proj> <commit|close|push> -> prints the command (maybe empty); 1 after refusing
   local proj="$1" tier="$2" raw
   case "$tier" in commit|close|push) ;; *) slh_refuse "SLH-GATES-SHAPE" "an unknown gate tier \"%t\" was asked for; the tiers are commit, close and push. Next: run /setlist:upgrade to restore the hooks this plugin version ships, then try again." "$tier"; return 1 ;; esac
-  # fail-open-ok: the jq status is carried below; an unreadable file refuses
-  # through the scaffolded rule of the callers rather than skipping.
-  if ! raw="$(jq -r --arg t "$tier" '
+  # The query always prints a first word, so a failure and nothing printed are one answer: the tier was not read.
+  raw="$(jq -r --arg t "$tier" '
         (.gates // null) as $g
         | if ($g == null) then
             (if $t == "commit" then "" else (.gate_command // "") end | if type == "string" then "ok " + . else "shape" end)
           elif (($g | type) != "object") then "shape"
           elif ((($g[$t] // "") | type) != "string") then "shape"
-          else "ok " + ($g[$t] // "") end' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null)"; then
-    printf ''
-    return 0
-  fi
+          else "ok " + ($g[$t] // "") end' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null)" || raw=""
   case "$raw" in
     # The marker is stripped from the whole string once: a per-line strip
     # changed every indented line of a multi-line command.
     "ok "*) printf '%s' "${raw#ok }" ;;
-    ok) printf '' ;;
     shape)
       slh_refuse "SLH-GATES-SHAPE" ".claude/sdd.json has a \"gates\" block that is not an object of string tiers (commit, close, push), so which command runs at which event cannot be read. Refusing rather than guessing: an unreadable declaration is worse than none. \
 Removing the block reads the single gate_command as before. Next: write it as {\"commit\": \"\", \"close\": \"<the full gate>\", \"push\": \"<the full suite>\"}."
       return 1 ;;
-    *) printf '' ;;
+    *) slh_command_unread "the $tier gate"; return 1 ;;
   esac
   return 0
 }
@@ -3462,8 +3546,6 @@ slh_run_gate_command() { # slh_run_gate_command <proj> [commit|close|push]
   local proj="$1" tier="${2:-close}" cmd out rc last
   # AN EMPTY gate_command IS THE STAMPED DEFAULT, SO SKIPPING IT SILENTLY WAS A FAIL-OPEN IN THE DEFAULT STATE.
   # Before scaffolding the skip is still right, so the flag decides.
-  # fail-open-ok: a jq that cannot read the file yields empty, which the
-  # scaffolded test below turns into a refusal rather than a skip.
   # THE REFUSAL OF THE READER MUST SURVIVE THE SUBSTITUTION: a refusal recorded in `$(...)`
   # dies there and would print and allow, so the caller records it on the status.
   cmd="$(slh_gate_command_for "$proj" "$tier")" || { SLH_REFUSED=1; return 1; }
@@ -3475,7 +3557,7 @@ slh_run_gate_command() { # slh_run_gate_command <proj> [commit|close|push]
     local scaffolded
     scaffolded="$(jq -r '.scaffolded // false' "${SLH_SDD:-$proj/.claude/sdd.json}" 2>/dev/null || printf 'true')" # fail-open-ok: an unreadable file yields "true", which refuses rather than skips, and that is the safe direction here
     if [ "$scaffolded" = "true" ]; then
-      slh_refuse "SLH-NO-GATE-COMMAND" "this instance is scaffolded but records no gate_command, so no suite ran for this close. Next: record the command that runs the FULL suite as .gate_command in .claude/sdd.json, then merge again."
+      slh_refuse "SLH-NO-GATE-COMMAND" "this instance is scaffolded but records no gate_command, so no suite ran for this close. Next: record the command that runs the FULL suite as .gate_command in .claude/sdd.json, then try again."
       return 1
     fi
     return 0
@@ -3488,10 +3570,11 @@ slh_run_gate_command() { # slh_run_gate_command <proj> [commit|close|push]
   [ "$rc" = "0" ] && return 0
   last="$(printf '%s\n' "$out" | tail -3)"
   # 127 is "a command in the gate was not found", which is a DIFFERENT fact from "the suite failed":
+  case "$cmd" in *[!\ -~]*) cmd="gates.$tier or gate_command in .claude/sdd.json, not printable here" ;; esac
   if [ "$rc" = "127" ]; then
-    slh_refuse "SLH-GATE-COMMAND-FAILED" "the project gate command (%n) could not RUN here (exit 127, a command was not found), so it proves nothing about this work. Hooks run it in a bare shell. Last output: %t Next: put any virtualenv or version-manager activation inside gate_command itself, then try again." "$cmd" "$last"
+    slh_refuse "SLH-GATE-COMMAND-FAILED" "the project gate command could not RUN here (exit 127, a command was not found), so it proves nothing about this work. Hooks run it in a bare shell. Last output: %t Next: put any virtualenv or version-manager activation inside gate_command itself, then try again. The gate is: %t" "$last" "$cmd"
   else
-    slh_refuse "SLH-GATE-COMMAND-FAILED" "the project gate command (%n) does not pass (exit %t), so this work is not ready to reach the trunk. Last output: %t Next: run %n from the repository root, fix what fails, then try again." "$cmd" "$rc" "$last" "$cmd"
+    slh_refuse "SLH-GATE-COMMAND-FAILED" "the project gate command does not pass (exit %t), so this work is not ready to reach the trunk. Last output: %t Next: run the gate from the repository root, fix what fails, then try again. The gate is: %t" "$rc" "$last" "$cmd"
   fi
   return 1
 }

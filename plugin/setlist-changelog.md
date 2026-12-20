@@ -1,10 +1,41 @@
-**Edition v1.28 (the tiers edition)**
+**Edition v1.29 (the fail-closed edition)**
 
-This is the third of the edition's three files, the Changelog; `setlist.md` holds the core
-(Parts 1 to 6) and `setlist-operations.md` Parts 7 to 10 and Appendices A to D.
+This is the third of the edition's three files, the Changelog and, at its end, the per-edition
+upgrade deltas; `setlist.md` holds the core (Parts 1 to 6) and `setlist-operations.md` Parts 7
+to 10 and Appendices A to D.
 
 ## Changelog
 
+- **v1.29 (the fail-closed edition).** This delta list is authoritative for `/setlist:upgrade`. The
+  counters stay separate: this edition ships as plugin 2.21.0. v1.29 moves because a read that fails
+  is held to the rule on failed reads: where a finished read always prints something, one that prints
+  nothing or stops before its last line has failed, and the hooks, the audit, the forge check and the
+  scripts that stamp, refresh and remove refuse it by name or say what they could not read (Part 6), except four git reads of the commit and
+  merge-commit hooks, which Part 6 names.
+  Part 6 also says that a push deleting a branch the remote holds as a symbolic ref onto its trunk is
+  refused (`SLH-TRUNK-ALIAS-DELETE`), that with attestation required work under the role paths is
+  refused while a spec is REVISED (`SLH-ATTEST-REVISED`), that the session start names a hooks path
+  set by an included file or a worktree config, and the secret-scan shapes. Part 8b says the forge
+  check judges a change to the scan keys or the push gate under the base's as well, that a forge add
+  refuses a repository with no commit (`ST-FORGE-NOT-A-REPOSITORY`), that a forge refresh replaces a
+  check or library holding a release's bytes with no backup, and what the grow and the remove of a
+  forge add keep. Part 8c says a stamped file that holds the bytes a Setlist release delivered,
+  committed and unchanged since, is replaced with no backup, and that the per-edition deltas are in
+  this file's closing section, `## Upgrade deltas, v1.14 onward`, where they moved word for word. Part 8c's
+  own steps stay in Part 8c.
+  Appendix D lists one line for each code and each distinct Next line it prints, with the files that
+  print it and the first sentence of a message that prints that Next line; it went from 580 lines to
+  476 when the shape changed, and no code left it. Part 2's row H19 says that `best` serves the same
+  model as `opus` from 2.1.321, and row H31 is added (2.1.345). What v1.28's entry left out: Part 6's
+  secret-scan bullet locates the value it reads whole; row H26 records the manifest's `engines` range,
+  which Setlist's manifest does not carry; and a value the whole-value clause does not read as a
+  literal passes, where v2.15.0 refused every sixteen-character value on these keys: about 0.7 % of
+  random 40-letter values with no digit, 4.8 % of values made of two random 13-character parts behind
+  slashes, and 0.25 % of three such parts of 40 characters; `"profile"` decides what a stamp writes and a
+  refresh delivers, never what a hook decides, and the forge check's ownership sentences say so where the base
+  of a pull request carries no ownership file, with the same verdicts. Nothing in the instance's own files is
+  migrated. The refresh records `plugin.version` 2.21.0. The edition's three files are replaced as in
+  every upgrade.
 - **v1.28 (the tiers edition).** This delta list is authoritative for `/setlist:upgrade`. The
   counters stay separate: this edition ships as plugin 2.20.0. v1.28 moves because one key,
   `"profile"` in `.claude/sdd.json`, now decides what a stamp writes and a refresh delivers, and
@@ -1521,3 +1552,285 @@ This is the third of the edition's three files, the Changelog; `setlist.md` hold
   parking-lot pattern, dependency verification, structured-question cadence, three
   anti-patterns, routing table, Planner repo-access sharpening.
 - **v1.0.** Initial framework, distilled from the first project.
+
+## Upgrade deltas, v1.14 onward
+
+These are the per-edition upgrade deltas that Part 8c of `setlist-operations.md` carried through
+v1.28, moved here word for word in v1.29: each says what the refresh delivers to an instance that
+upgrades into that edition. Where a delta says "above", it means Part 8c, where it stood. The
+Changelog above stays the authoritative list of what each edition changed.
+
+- **The v1.14 delta: the forge side, the Stop hook and the `gates` block (new in v1.14).**
+  `refresh-instance.sh --apply` delivers the forge check beside the audit, under the audit's
+  backup discipline. It delivers the Stop hook with the other four, its `settings.json` entry
+  restored from the template, which the wiring check now enumerates on the Stop event. It
+  delivers the two wiring files, `.github/workflows/setlist-forge-check.yml` and
+  `.github/CODEOWNERS`, when ABSENT, the ownership file unless the profile leaves it out (the
+  solo set, above). The ownership file is not delivered where the project keeps
+  one at its root or in `docs/`, because the forge reads only the first of the three places; the
+  refresh names that file and the protected paths it does not yet put under an owner. When
+  either differs from its template it is LEFT AS IS,
+  and the divergence is reported BY FILE, in report mode and on `--apply`, because both are the
+  team's own (a runner label, a matrix; the `@OWNER` slot and the paths the team adds). An
+  ownership file that does not name the fourth protected path, `/.github/`, is told so by path.
+  The `gates` block IS migrated, the one exception to BL-005's precedent, because the
+  migration changes no verdict: `close` and `push` are written from the single `gate_command`
+  and `commit` is left empty, which is exactly what the reader returns for an absent block. A
+  present block is left alone. `forge` custody stops refusing on the day of the upgrade
+  wherever the stamped check is in the tree. Requiring the check on the trunk is the team's act
+  at the forge, and the check reports until they do.
+- **The v1.15 delta: the diagram half is DETECTED and MIGRATED NOT AT ALL (new in v1.15;
+  BL-005's precedent applied a fourth time).** An upgrade never creates `docs/diagrams/`, never
+  redraws the instance's one diagram, and never turns the close checks on. It only
+  reports, in one line, that the instance has a `structure.md` with a Mermaid section
+  and no `docs/diagrams/`, so it is drawing at one altitude while the edition now describes
+  three. Everything else waits for `chore/diagram-baseline` (Part 5b), a chore the human cuts,
+  because seeding the altitudes means SCANNING THE CODE AND DRAWING FRESH. A drawing produced
+  during a migration and never reviewed is the laundering the record's own rule was written
+  against. The bundled `specs/TEMPLATE.md` gains the Design sketch block through the ordinary
+  refresh of unmodified copies, and a spec written before the block existed is not rewritten to
+  have one. Until the chore lands, the instance's diagram field answers as it did, and
+  every reader behaves as in v1.14.
+- **The v1.16 delta: two session hooks LEAVE, and the upgrade REPORTS them and removes
+  nothing (new in v1.16).** The commit gate and the close
+  gate, the two Bash advisory gates, are no longer stamped. The bypass deny is stamped in their
+  place as the one PreToolUse refusal on Bash, and its `settings.json` entry is restored from
+  the template like any other. **A new instance gets the deletion, and an existing instance
+  gets a REPORT until its owner takes it.** `refresh-instance.sh` never removes a file from
+  someone's repository on its own authority, by the same precedent by which it chains another
+  hook manager and does not displace it (v1.19). In
+  report mode and under `--apply` alike, it names `.claude/hooks/commit-gate.sh` and
+  `.claude/hooks/close-gate.sh` where they are still present, names the `settings.json` entries
+  that still run them, and prints the exact edit that removes exactly those, which the owner
+  runs. The report changes no exit status, because a stale advisory gate permits and the git
+  hooks carry every refusal. Until the edit is taken, the two gates keep running on every Bash
+  call. A fork of a retired hook is reported and left alone. Record the edit, taken or
+  deferred, under the umbrella ADR.
+- **The v1.17 delta: two stamped hooks change byte for byte, and the upgrade REPORTS edition and
+  binding drift (new in v1.17).** Nothing is removed from an instance and no `settings.json`
+  entry moves, so this delta asks for no hand edit. Two hook files differ.
+  `scope-hook.sh` carries its reason in `additionalContext`, the PreToolUse field Claude Code
+  adds to the model's context and does not drop on `allow`, so the advisory reaches the agent
+  for the first time. `stop-hook.sh` is silent when the project root has no `.git` entry of any
+  type. Both arrive through the refresh's existing CHANGED arm ("bytes differ, would be
+  replaced"). **And the refresh now reads the instance's
+  own prose against this edition.** It reports every `edition v1.N` in `CLAUDE.md`, `AGENTS.md`
+  (since plugin 2.11.0), `RUNBOOK.md`, `specs/TEMPLATE.md` and the instance-owned skills that is
+  not this edition. It reports every sentence naming a model-ladder tier beside a model alias
+  that Part 2 binds to a different tier. Each is reported with its file, its line, the string
+  found and the value this document holds (`SLH-EDITION-DRIFT`, `SLH-BINDING-DRIFT`). The report
+  reads the edition from this file's own Edition header and the bindings from Part 2's table, so
+  it holds no copy of either. It names history by rule, never by judgement: it compares neither
+  a fenced block nor a blockquote, and it prints how many lines it passed over. And it REPORTS,
+  never rewriting a word and changing no exit status, because prose in somebody's repository is
+  theirs. **The migration chore does not close while a listed line stands.** This is the class
+  that let an instance upgraded to v1.14 keep a `CLAUDE.md` header naming v1.6: a stale edition
+  string in phase-2 prose is in no changelog delta, so no rewrite driven by a delta ever reaches
+  it, and until v1.17 nothing else looked. Since v1.19 the report's last line names Claude
+  Code's `/doctor prompt-audit` (the compatibility table, row H10), which reads the same kinds of file for
+  prompts written for older models and for stale paths. The two answer different questions,
+  and the report says which asks which.
+- **The v1.18 delta: the audit's baseline is RECORDED, the stamped hooks change, and one hand
+  edit is optional (new in v1.18).** When the refresh delivers the git hooks, or finds them
+  delivered earlier with no key, it records `audit.baseline` in `.claude/sdd.json`, in the same
+  write that records `plugin.version`, so the migration commit carries it. The baseline is the
+  commit that added `.githooks/pre-push` when the hooks were delivered before, or the trunk's
+  tip when they are delivered now. The refresh never overwrites a key already there, and it
+  reports the key beside `core.hooksPath` and `merge.ff`. **An instance whose history predates
+  its git hooks stops needing the per-push escape once the refresh records the baseline**, and
+  the migration commit is the one that carries it. The stamped hooks, the audit and the forge
+  check arrive through the refresh's existing CHANGED arm. The refresh leaves two things alone,
+  because each is the team's own file. It leaves `.claude/settings.json`'s `permissions`
+  alone, so an upgraded instance keeps `Read(.env.*)` and the earlier Bash entry until someone
+  narrows them by hand to the names Part 3 lists; the only cost of not doing so is that
+  `.env.example` stays unreadable to the session (to the Read tool, and since v1.22 to `cat`). And it leaves a trunk's protection alone, so under `forge` custody a team turns
+  on "Require review from Code Owners" before upgrading, or the check refuses its next closing
+  pull request (`FC-NO-CODE-OWNER-REVIEW`).
+- **The v1.19 delta: new rules dated by the version the refresh records, one agent and one
+  pointer stamped, and nothing judged backwards (new in v1.19).** The refresh records
+  `plugin.version` 2.11.0 in the migration commit, and that record is what puts the close
+  review, the overlap refusal and the merge-edit report in force. Each is dated by the plugin
+  version a close's own `.claude/sdd.json` records, so a close made before the upgrade is never
+  asked for a `close-review` block, never compared for an overlapping `Owns:` set, and never
+  reported for a merge edit. Read the verdict delta before `--apply`: it is the reading of the
+  instance's own last merges under both audits. The stamped hooks, the audit and the forge check
+  arrive through the CHANGED arm, and the new `scope-hook.sh` answers no permission prompt. From
+  the upgrade on, Claude Code's own edit prompt appears on the writes it watches, as the
+  session's permission mode decides. `.claude/agents/close-reviewer.md` and `AGENTS.md` arrive
+  where missing, and are reported by diff where the project has its own. Where another hook
+  manager holds `core.hooksPath`, the refresh chains it and records `hooks_chain` in
+  `.claude/sdd.json`, which the migration commit carries with the pass-throughs under
+  `.githooks/`.
+- **The v1.20 delta: a `verify` skill stamped, the audit's codes, and nothing by hand (new
+  in v1.20).** The refresh delivers the changed audit, the stamped hooks and the forge check
+  through its existing CHANGED arm. Since plugin 2.12.0 two template files arrive through the
+  same arm: the `verify` skill, new to every instance, and the close reviewer, whose tool list
+  moved. A copy that differs is replaced, and the previous one is kept beside it as
+  `.setlist-backup`; a backup an earlier refresh made is kept and never overwritten. The refresh records `plugin.version` 2.12.0, which dates no new rule, so
+  nothing in the instance's history is judged differently. Read the verdict delta before
+  `--apply`. Each refusal the old audit printed as a sentence alone now carries its code, and
+  the delta keys the old sentence by its new code, so an unchanged verdict reads as unchanged.
+  The model each phase served (`models` in `.claude/sdd.json`) is written only by a bootstrap
+  probe and never migrated, so `/setlist:validate` compares a phase's served model only where
+  one is recorded. The stamped deny and ask rules hold from the build in row H15 of the compatibility table, and validate
+  reports a CLI below that floor.
+- **The v1.21 delta: the delegated tier, the spec reader, the bypass deny blocking on failure,
+  and one offered edit (new in v1.21).** The refresh delivers three agent files through its
+  CHANGED arm: `qa-verifier`, now on the delegated tier (`model: haiku`), which the refresh never
+  delivered before, so a domain-adapted copy is kept as `.setlist-backup` beside the new one;
+  `close-reviewer`, which gains an `effort:` default and the effort line it writes; and
+  `spec-reader`, new, the pre-build reading at approval. It delivers the changed hook library
+  (the commit layer refuses a failed git call by name, and the close-review reader accepts the
+  effort line), the verify skill (its run delegated) and the audit through the same arm. The
+  bypass deny's `"onFailure": "block"` lives in `.claude/settings.json`, which the refresh never
+  edits, so its report prints the one `jq` edit where the entry lacks the key, and the upgrade
+  offers it as one edit the owner takes or declines; it needs the build in row H17, and an older
+  one ignores the key and runs the hook as before. The forge check now reads the forge's answers
+  only from the file its workflow writes, so a `.github/workflows/setlist-forge-check.yml` from
+  before v1.21 is reported STALE with the one edit that replaces it with the template's, which the
+  upgrade offers the same way; until it is replaced the check asks the forge nothing and refuses
+  under forge custody. The upgrade also offers golden rule 13 (Part
+  4), in the template's words, as one edit to the instance's `CLAUDE.md`. Part 2's table gains
+  the Delegated work row, and its Binding column names aliases and tiers only, so the drift
+  report reads the same aliases as before plus `haiku`. The refresh records `plugin.version`
+  2.13.0, which dates no new rule: the effort line is optional, so every close already in the
+  history reads as it did.
+- **The v1.22 delta: hooks and two agents through the refresh, two additive keys read when
+  present, one offered settings edit, and the design surface on `/design` (new in v1.22).** The
+  refresh delivers through its CHANGED arm the hook library and the three git hooks (a local replace
+  ref no longer substitutes a commit for any git read; a `symbolic-ref` git cannot answer is refused
+  by name at the merge hook and at `pre-commit`'s landing path; on an empty remote `pre-push` audits
+  the declared trunk alone and names every other pushed branch unaudited), the trunk audit, the
+  re-grounding hook (it names the remote's other spec branches from the last fetch, offline), and
+  the `close-reviewer` and `spec-reader` agents, which now read the assumption register; a differing
+  agent copy is kept as `.setlist-backup` beside the new one. Nothing in the instance's own files is
+  migrated. The `Driver:` line is written by the next ACTIVE flip and read where present; the
+  `Cites:` and `Contracts touched:` lines are optional and read by no hook; `system_spec` and
+  `stale_days` are additive keys in `.claude/sdd.json`, absent reading as before (`stale_days` as 7),
+  and the refresh keeps a recorded `system_spec` and names it; the Assumptions sections of
+  `product.md` and `tech.md` arrive with the next default written down. `specs/TEMPLATE.md` is
+  refreshed from Appendix C as in every upgrade, so it gains the `Driver:`, `Cites:` and `Contracts
+  touched:` lines, and its `Design contract:` line names the committed redline. The refresh never
+  edits `.claude/settings.json`, so the upgrade offers one edit the human takes or declines: the
+  earlier Bash entry for reading environment files replaced by the template's `Bash(cat <name>)`
+  entries for the seven names, which deny the same secret files and let the session read
+  `.env.example` from the shell; declining costs only that. A UI instance's design surface is
+  Claude Code's `/design` (Part 5c): the upgrade offers the stub `docs/design/INDEX.md` where it
+  is absent, and tells the human that a design locked on the standalone design site is committed
+  under `docs/design/` before that site closes (the compatibility table, row P1),
+  because its chats and comments do not move. The edition's three files are replaced as
+  in every upgrade. The refresh records `plugin.version` 2.14.0, which dates no new rule; read the
+  verdict delta before `--apply`.
+- **The v1.23 delta: the hooks through the refresh, two push refusals dated by the stamp, one
+  optional record key, nothing migrated (new in v1.23).** The refresh delivers through its CHANGED
+  arm the hook library, `pre-commit` and `pre-push` (the status record's shape check admits the
+  `driver` key; `pre-push` refuses a spec branch pushed before its flip is on the trunk and a spec
+  number the remote carries under another slug), the trunk audit (the same shape check), and the
+  re-grounding hook (a linked worktree on Git for Windows reads its repository's fetch age). Nothing
+  in the instance's own files is migrated: a record without `driver` reads as before, and the key
+  arrives with the next ACTIVE flip. The refresh records `plugin.version` 2.15.0, and that stamp is
+  what puts the two refusals in force: each is asked of a pushed commit whose own `.claude/sdd.json`,
+  or whose fork point from the trunk (since v1.25), stamps 2.15 or later, so a branch cut before the
+  upgrade is not asked until it merges the trunk,
+  and a branch cut before the upgrade refuses a record that carries the key as
+  `SLH-RECORD-MALFORMED` until it does (Part 3). An instance without `.claude/status.json` is not
+  asked by the flip refusal and is asked by the number refusal. The edition's three files are
+  replaced as in every upgrade; read the verdict delta before `--apply`.
+- **The v1.24 delta: the audit and the hooks through the refresh, the audit beside its library,
+  the agents and the verify skill, one rule offered, nothing migrated (new in v1.24).** The refresh
+  delivers through its CHANGED arm the hook library (staged names read NUL-separated, a control
+  character in a name refused as `SLH-PATH-CONTROL-CHAR` at every commit that stages it), `pre-merge-commit` (it
+  reports a stamp written down), `pre-push`, the trunk audit (the frame never at the tip, refused as
+  `SLH-BASELINE-AT-TIP` where no remote tip can be read; `SLH-VERSION-DOWN`; the pushed tip's own
+  configuration named on the report's `config:` line; the trunk matched by name and the live remote
+  HEAD), and the forge check (a pull request touching `.claude/sdd.json` reported by name). The
+  audit and the library are delivered together, because an audit beside a library of another
+  interface refuses as `SLH-AUDIT-LIBRARY` and audits nothing. The three agents and the verify skill
+  arrive as stamped files: the close reviewer reads the diff from `.git/setlist-close-review.diff`
+  and carries no Bash. The stamped `CLAUDE.md`'s delegation rule gains one sentence (where no
+  subagent can be started, the session runs the phase itself, once, and its journal line names the
+  model), offered for the human to take or decline. Nothing in the instance's own files is migrated.
+  The verdict delta may read the new frame refusal on a history merged in the adoption shape, as
+  information, so it is read before `--apply`. An instance stamped before 2.16.0, or upgraded to
+  it, carries no `.claude/stamp-record.json`: `scripts/unstamp.sh` there (`/setlist:remove` shows its
+  plan and hands over its command from v1.27) removes only the files
+  equal to the plugin's bytes and says it cannot know the two git settings' earlier values. The
+  refresh records `plugin.version` 2.16.0, which dates no new rule. The edition's three files are
+  replaced as in every upgrade.
+- **The v1.25 delta: the hook set as one, the em-dash switch, the PowerShell matcher, two rules
+  offered (new in v1.25).** The refresh delivers the three hooks, the library, the audit and the forge
+  check to every worktree as one set, a linked worktree and an instance below the top included, and sets
+  `core.hooksPath` and `merge.ff` only from the main worktree; it records the version only where all six
+  are this plugin's bytes, and otherwise keeps the version the instance records and names the files
+  (`SLH-VERSION-UNRECORDED`). It writes `"scans": {"emdash": true}` into an instance upgraded from below
+  2.17.0 that has no `scans` key, so the instance keeps the scan it had; a branch cut before the upgrade
+  commit reads the scan off until it carries the key. The template's bypass deny matches
+  `Bash|PowerShell`; the refresh never edits `.claude/settings.json`, so an instance stamped before reads
+  that entry `NOT WIRED IN A WAY THAT RUNS THEM` at exit 3 until its matcher is edited to the template's,
+  the one edit the upgrade offers, with the `_comment` that now points at Part 3 and the compatibility
+  table. The stamped `CLAUDE.md`'s golden rule 10 (the stops named) and rule 1 (following the switch)
+  are offered for the human to take or decline. Nothing in the instance's own files is migrated. The
+  refresh records `plugin.version` 2.17.0. The edition's three files are replaced as in every upgrade.
+- **The v1.26 delta: the refusal line, the audit record, the index (new in v1.26).** The refresh
+  delivers the hook set as one, as in v1.25: the library prints the refusal index's line last on a
+  refused commit, merge or push, and the audit keeps `.git/setlist/audit-record` in each clone, so the
+  first push after the upgrade walks the whole frame once (the audit's bytes are in the record's key).
+  The edition's three files are replaced as in every upgrade, so the project's own copy carries Appendix
+  D. The session hooks differ in comments and in message lines set on several lines that print the same
+  words, and are replaced with a backup, as every refresh does.
+  Nothing in the instance's own files is migrated, and no stamped settings entry changes. The stamped
+  `CLAUDE.md`'s golden rule 13 gains one sentence in the template ("Planning is never forked, phase 2
+  for each repository of a system included: a fork spends the parent session's model on a copy of the
+  parent's context."), which the upgrade offers and the user takes by hand, as every template rule
+  change. The refresh records `plugin.version` 2.18.0.
+- **The v1.27 delta: the Next line, the stamp's refusals (new in v1.27).** The refresh delivers the
+  hook set as one, as in v1.25: every git hook and session hook differs from 2.18.0 in comments and
+  in printed refusals, each refusal ending with its Next line, and is replaced with a backup, as
+  every refresh does. The edition's three files are replaced, so the project's own copy carries the
+  Next lines in Appendix D. No stamped settings entry changes and nothing in the instance's own
+  files is migrated. The refresh records `plugin.version` 2.19.0.
+- **The v1.28 delta: the hashed range outside a fence, the role that names nothing, the handle
+  asked, the solo set and the forge check alone (new in v1.28).** The refresh delivers the hook set
+  as one, as in v1.25: the hashed range ends at the first `## Closing report` line outside a fenced
+  block in the hooks, the audit and the hash script alike; a role that names no directory is refused
+  `SLH-ROLES-SHAPE`; an audit that crashes or ends without its count line is refused
+  `SLH-AUDIT-CRASHED` at push and at the forge check; the forge check reads `"profile"` from the
+  base and asks no spec question under `"forge"`; and every script refuses by code with one Next
+  line. The regrounding and scope hooks differ in comments and in bounding every outside value
+  they print, and are replaced with a backup. Before its first write the
+  refresh checks every directory it writes into and the two git settings as git will read them,
+  and refuses with nothing written. An instance stamped before has no `"profile"` key and reads as
+  the full set: nothing is left out and nothing is offered. The solo set and the forge check alone
+  are new stamps (the solo bullet above, and Part 8b); a stamp of either records 2.20.0, so a plugin
+  older than 2.20.0 refuses to refresh it as a move backwards. Three things can meet an upgrading
+  instance. An instance whose roles hold `""`, `.`, `./` or `/` is refused at its first commit
+  after the upgrade until that entry is replaced with the real code paths or removed. A spec
+  approved before the upgrade that quotes the Closing report heading in a fence, whether or not its
+  real heading follows, reads SPEC DRIFT and, with attestation on, is refused `SLH-ATTEST-STALE`
+  until it is re-approved.
+  An instance with no `identity.user_email` is asked for the Driver handle, with no value offered;
+  without it an unattended flip parks and names the edit that ends it. No stamped settings entry
+  changes and no file of the instance's own is migrated. The edition's three files are replaced
+  as in every upgrade. The refresh records `plugin.version` 2.20.0.
+- **The v1.29 delta: a read that fails does not pass, no backup of an unchanged file, the released
+  list, the rules from the base (new in v1.29).** The refresh delivers the hook set as one, as in
+  v1.25: the git hooks, the library, the trunk audit and the forge check refuse by name where a read
+  they depend on fails or prints nothing; a push deleting a symbolic ref onto the trunk is refused
+  `SLH-TRUNK-ALIAS-DELETE`; with attestation required, work under the role paths is refused while a
+  spec is REVISED (`SLH-ATTEST-REVISED`); the forge check judges a change to the scan exclusions, the
+  push gate or the signers file under the base's as well; and the secret scan reads more shapes. The
+  session hooks differ in what they print and are replaced. A hook, skill, agent or workflow that holds
+  the bytes a Setlist release delivered at that path, committed and unchanged, is replaced with no
+  backup, read from `scripts/setlist-released-blobs.txt`, which this plugin ships; a hook, skill or
+  agent that differs is replaced with the previous file kept beside it, a second backup under a
+  numbered name, and a workflow that differs is left as it is. The
+  refresh names in `.claude/stamp-record.json` the bytes it writes over a file unchanged since the
+  stamp, so a later `/setlist:remove` takes them; an instance stamped by 2.16.0 to 2.20.0 and refreshed
+  by one of them keeps record entries those refreshes did not move, and the remove leaves those files,
+  named. Three things can meet an upgrading instance. A spec left REVISED with attestation on refuses
+  work under the role paths until it is ACTIVE again. A pull request that changes the scan exclusions,
+  the push gate or the signers file is judged under the trunk's, so such a change lands alone, and a
+  renamed gate is two pull requests. An answers file line the stamp passed over (`Trunk=`, `trunk:`,
+  `export trunk=`) is now refused at the next stamp. No stamped settings entry changes and no file of
+  the instance's own is migrated. The edition's three files are replaced as in every upgrade. The
+  refresh records `plugin.version` 2.21.0.

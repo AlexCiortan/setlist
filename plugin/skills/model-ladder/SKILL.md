@@ -19,7 +19,10 @@ held in one table the edition's Changelog updates per edition.
 - Default binding: `opusplan`. The planning tier runs in plan mode (deep
   reasoning, read-only), the execution tier in execution mode. Plan mode is
   read-only, so the planner decides and the executor types; that is fine,
-  because the quality that matters in planning is the deciding. The reasoning
+  because the quality that matters in planning is the deciding. From Claude
+  Code 2.1.345 the client suggests plan mode only when the right approach is
+  unclear, so a Planner session enters it with Shift+Tab and does not wait to
+  be offered it. The reasoning
   does not make the trip: thinking is tied to the model that produced it, and
   the execution model reads none of the planning model's, so the executor
   receives the written plan and nothing else, and a session escalated from
@@ -76,7 +79,8 @@ reading of what each alias served and the verification method): planning tier
 Opus via `opusplan` plan mode, which plans on `opus`; execution tier Sonnet via
 `opusplan` execution mode, which builds on `sonnet`; escalation tier Claude
 Fable, alias `fable`, reached with `/model` (`best` is the same model as `opus`,
-so without Fable access the tier runs on `opus`);
+so a user without Fable access has no rung above `opus`, and escalating to
+`best` changes nothing);
 delegated tier Haiku, alias `haiku`, for the subagents named above. The
 binding is the ALIAS and the tier, never a version: what an alias served on a
 date, and on which provider, is a reading kept in the table's verification

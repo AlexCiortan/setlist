@@ -438,7 +438,8 @@ fi; shard_region_end
 # refuse, so a site that moves takes its entry with it. WHAT IT CANNOT SEE (D2): it is a fixed-string
 # scan of logical lines (a backslash continuation, a string or a $( ) spanning lines joined, a
 # comment and quoted text blanked), not a shell parser; a reader spelled through a variable or eval
-# is not a site to it, and a logical line over 400 lines is refused as unparsed rather than read.
+# is not a site to it, and a logical line over 1000 lines is refused as unparsed rather than read (400 until the list
+# of known hook blobs in the delivery library, one string, reached 400 lines in 2.21.0).
 # The plants are the red cases: each is a reader the lint must refuse, in a scratch copy of the tree.
 # =============================================================================
 # >>> SHARD-BEGIN reader-lint-0224 cost=1
@@ -501,7 +502,7 @@ FNR == 1 { flush(); fn = "(top)"; fam = 0; buf = ""; hd = "" }
   if (line ~ /\\$/ && hd == "") { buf = buf substr(line, 1, length(line) - 1) " "; next }
   buf = buf line
   codeview(buf)
-  if (cvopen && nphys < 400) { buf = buf "\n"; next }
+  if (cvopen && nphys < 1000) { buf = buf "\n"; next }
   if (cvopen) emit("unparsed")
   flush()
 }
@@ -519,21 +520,35 @@ scripts/forge-check.sh|fc_private_copy|awk-v-text|1|outside M1's named files, pl
 scripts/part.sh|run_awk|awk-v-text|1|outside M1's named files, placed for 0228 by name (E3)
 scripts/spec-hash.sh|(top)|awk-v-text|1|outside M1's named files, placed for 0228 by name (E3)
 scripts/spec-hash.sh|(top)|name-no-z|1|outside M1's named files, placed for 0228 by name (E3)
-templates/hooks/regrounding-hook.sh|armed_val|read-no-d|1|for-each-ref refnames, git's own format: a refname carries no newline, so a line reader reads each whole (spec 0228, D2)
+scripts/spec-hash.sh|cut_range|awk-v-text|1|the flag q is the caller's own 0 or 1, never repository text (spec 0259, 0257-L1-F5)
+templates/hooks/regrounding-hook.sh|armed_from|read-no-d|1|for-each-ref refnames, git's own format: a refname carries no newline, so a line reader reads each whole (spec 0228, D2)
 templates/hooks/scope-hook.sh|(top)|read-no-d|2|outside M1's named files, placed for 0228 by name (E3)
 scripts/refresh-instance.sh|(top)|awk-v-text|1|the plugin's own text: the edition's version and Part 2's binding table, read from the plugin, never from the instance
-scripts/refresh-instance.sh|(top)|read-no-d|8|verdict lines and report rows the refresh and the audit compute; the drift program's report rows, where a skill file whose name carries a tab shifts that one report line and refuses nothing; the event, key and if rule of a stamped hook entry, read from jq @tsv, which escapes a tab or a newline in a value
+scripts/refresh-instance.sh|(top)|read-no-d|13|verdict lines and report rows the refresh and the audit compute; the drift program's report rows, where a skill file whose name carries a tab shifts that one report line and refuses nothing; the event, key and if rule of a stamped hook entry, read from jq @tsv, which escapes a tab or a newline in a value; the paths the refresh delivered and the directories it made for them, which the record takes (the refresh's own fixed destinations, spec 0260), the same destinations asked before a write, and one comparison with the state word read (spec 0261); and the fixed list of paths this run wrote (spec 0266)
 scripts/refresh-instance.sh|obs_refusals|read-no-d|1|the audit's own VIOLATION lines, bounded by the audit's printer
 scripts/refresh-instance.sh|ours_spellings|read-no-d|1|JSON lines from jq -c, one value per line by JSON's own escaping
 scripts/refresh-instance.sh|outside_line|read-no-d|1|a work-tree directory listing printed in a report line through a control-byte strip; a name carrying a newline prints as two and decides nothing (E10)
 scripts/refresh-instance.sh|verdict_delta|read-no-d|3|the delta's own rows: a verdict line, and comm output of rows built from the audits' report lines
 scripts/stamp.sh|(top)|read-no-d|3|the stamp's own plan directories and its validated roles; the plan's destinations folded to one case, and their directories sorted, both the stamp's own fixed names
+scripts/stamp.sh|answered|read-no-d|1|the answers file, one key=value a line by its own format, written by the interview (spec 0263)
 scripts/stamp.sh|role_unclean|read-no-d|1|a role split on / by design, to refuse its unclean segments
-scripts/unstamp.sh|(top)|read-no-d|9|JSON lines (jq -c); the stamp's own path table; plan rows whose values ctrl_in keeps free of control bytes; paths path_unsafe refuses with a control byte or backslash; the record's dirs (jq -r): a newline reads as two, each through path_unsafe, removed only when empty and holding a stamp file; a terminal answer
+scripts/refresh-instance.sh|record_gone|name-no-z|1|whether git lists one literal path, the stamp record: an answer or none, and the name printed is the literal (spec 0261)
+scripts/refresh-instance.sh|rf_strays|read-no-d|1|the rows setlist_strays composes: a fixed directory and a name of fixed letters, digits and one prefix (spec 0261)
+scripts/setlist-delivery-lib.sh|setlist_blobs_read|read-no-d|1|blob ids, one per file asked and in that order: each line is held to hex and the count to the files, no name is printed or read (spec 0266)
+scripts/setlist-delivery-lib.sh|setlist_head_line|name-no-z|1|the tree line of one literal path, for the function that reads its mode, type and blob (spec 0266, moved from the caller)
+scripts/setlist-delivery-lib.sh|setlist_heads_read|name-no-z|1|the same lines for a fixed list of literal paths: a line is taken by its whole name, and a name git quotes matches none (spec 0266)
+scripts/setlist-delivery-lib.sh|setlist_released_converted|name-no-z|1|the index line of one literal path, compared whole with the path and its blob: a name git quotes never matches, so nothing is taken by it (spec 0260, moved to the library by 0261)
+scripts/setlist-delivery-lib.sh|setlist_released_converted|read-no-d|1|the word read is the state of the list of released bytes, compared, not a reader (spec 0260, moved to the library by 0261)
+scripts/setlist-delivery-lib.sh|setlist_released_first|read-no-d|1|the word read is the state of the list of released bytes, compared, not a reader (spec 0260, moved to the library by 0261)
+scripts/setlist-delivery-lib.sh|setlist_strays|read-no-d|1|the same word read, compared (spec 0261)
+scripts/unstamp.sh|(top)|read-no-d|15|JSON lines (jq -c); the stamp's own path table, and its first column counted against it; plan rows whose values ctrl_in keeps free of control bytes; paths path_unsafe refuses with a control byte or backslash; the record's dirs (jq -r): a newline reads as two, each through path_unsafe, removed only when empty and holding a stamp file; a terminal answer; the remove's own lists: the files it plans to remove and their parent directories (paths path_unsafe and ctrl_in passed), the settings rows of a linked worktree, and the directories it removes or found holding work after the apply (spec 0260)
+scripts/unstamp.sh|print_lists|read-no-d|3|the word read is the state of the list of released bytes, compared, not a reader (spec 0260); and the result reads the plan list and its shown lines in step, both strings this script built, to name as removed only what is gone (spec 0266)
 templates/git-hooks/pre-commit|(top)|read-no-d|2|staged names from slh_staged_files, which reads NUL-separated and refuses a name carrying a control character (SLH-PATH-CONTROL-CHAR); role paths
 templates/git-hooks/pre-push|(top)|read-no-d|5|git's own ref lines on pre-push's stdin, read once into arrays (spec 0226), and the two lists of them the configuration guard composes: oids and refnames, free of whitespace by git check-ref-format; and the ls-remote lines and the claim heads built from them, split on a tab, a refname carrying no newline by the same rule (spec 0250)
+templates/git-hooks/pre-push|pp_carries|name-no-z|1|whether a tree lists one literal path: an answer or none, the name never read (spec 0263)
 templates/git-hooks/pre-push|pp_alias_of_trunk|read-no-d|1|the remote's symbolic refs, one alias and its target a line split on a tab, refnames that carry no newline by git check-ref-format (spec 0250)
 scripts/trunk-audit.sh|(top)|read-no-d|5|role paths, glob-refused; the frame's verdict line; the commit list, oids from rev-list; the audit's own role table, rows built from the glob-refused roles, read once into arrays (spec 0233)
+scripts/trunk-audit.sh|audit_changed|name-no-z|1|the words of the refusal, naming the command slh_changed runs NUL-separated; nothing is read here (spec 0263)
 scripts/trunk-audit.sh|audit_diagram_nodes|read-no-d|1|the node parser's own rows, each from one line of a diagram, the label the last field
 scripts/trunk-audit.sh|audit_diagram_tokens|read-no-d|1|the files a spec's diagram field names, parsed from that one line
 scripts/trunk-audit.sh|audit_owns_overlap|read-no-d|5|oids; spec numbers matched by sed or read from the record; Owns: declarations, one per line by their grammar, and the arm's own rows of them
@@ -547,6 +562,7 @@ templates/git-hooks/setlist-hook-lib.sh|slh_chores_completed|read-no-d|1|CHORE i
 templates/git-hooks/setlist-hook-lib.sh|slh_claim_number|read-no-d|1|the claim composition's own rows, every name in them recoded by slh_claim_specs so none carries a tab or a newline
 templates/git-hooks/setlist-hook-lib.sh|slh_diagram_check_field|read-no-d|1|the files a spec's diagram field names, parsed from that one line
 templates/git-hooks/setlist-hook-lib.sh|slh_diagram_check_nodes|read-no-d|1|the node parser's own rows, each from one line of a diagram, the label the last field
+templates/git-hooks/setlist-hook-lib.sh|slh_diagram_touched|read-no-d|1|the changed names its callers hand it, one a line: a name carrying a control character is refused or recoded before it (spec 0263)
 templates/git-hooks/setlist-hook-lib.sh|slh_diagram_outside|read-no-d|1|a drawn label, one line of a diagram, split on / by design
 templates/git-hooks/setlist-hook-lib.sh|slh_lifecycle_added|read-no-d|1|lines compared line by line by design: the lifecycle words against a diff's added lines
 templates/git-hooks/setlist-hook-lib.sh|slh_path_excluded|read-no-d|1|the exclusion globs, each refused by the reader's charset check before it lands here

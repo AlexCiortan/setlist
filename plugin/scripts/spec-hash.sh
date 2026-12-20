@@ -114,12 +114,12 @@ fi
 # THE CUT: every line before the first line opening "## Closing report" that is not inside a closed
 # fence. The lines are kept and the cut is made at the end, because only a later line can say whether
 # a fence closes; a fence never closed hides nothing, so its first heading ends the range.
-cut_range() { # the lines the range keeps, from stdin, the field line still in
-  awk '{ L[NR] = $0; l = $0; sub(/\r$/, "", l); t = l; sub(/^[[:space:]]*/, "", t); c = substr(t, 1, 1); f = 0
+cut_range() { # the lines the range keeps, from stdin, the field line still in; with 1, only whether the range ended inside a fence never closed
+  awk -v q="${1:-0}" '{ L[NR] = $0; l = $0; sub(/\r$/, "", l); t = l; sub(/^[[:space:]]*/, "", t); c = substr(t, 1, 1); f = 0
          if ((c == "`" || c == "~") && l ~ /^ ? ? ?[`~]/) { m = 0; while (substr(t, m + 1, 1) == c) m++; w = substr(t, m + 1); r = w; gsub(/[[:space:]]/, "", r); if (m >= 3 && !(c == "`" && index(w, "`"))) f = 1 }
          if (f) { if (!o) { o = 1; fc = c; fl = m; h = 0; next } if (c == fc && m >= fl && r == "") { o = 0; h = 0; next } }
          if (!e && $0 ~ /^##[[:space:]]*Closing report/) { if (!o) e = NR; else if (!h) h = NR } }
-       END { if (!e && o && h) e = h; n = e ? e - 1 : NR; for (i = 1; i <= n; i++) print L[i] }'
+       END { if (!e && o && h) { e = h; fo = 1 } if (q) { print fo + 0; exit } n = e ? e - 1 : NR; for (i = 1; i <= n; i++) print L[i] }'
 }
 hashed_range() { # the bytes the digest covers, from stdin
   cut_range | grep -v '^[-*+[:space:]]*Spec-hash:'
@@ -129,15 +129,12 @@ nlines() { awk 'END { print NR }'; } # nlines: the number of lines on stdin
 # THE TWO WARNINGS, read from the bytes the digest was taken over. Each goes through the one printer with
 # its code and one Next line; neither refuses, and the digest is printed before them.
 range_notes() { # range_notes <spec-file>
-  local f="$1" total kept closed first top cfg rec this order shown
-  total="$(nlines < "$f")"; kept="$(cut_range < "$f" | nlines)"
+  local f="$1" kept first top cfg rec this order shown
+  kept="$(cut_range < "$f" | nlines)"
   shown="$(basename "$f")"
-  # A fence never closed: a closing line of each kind, appended, closes it, and the range then moves.
-  # Read only when the range ends before the last line; the skew below is read either way, since the
-  # quoted heading may be the only one.
-  closed="$kept"
-  [ "$kept" -lt "$total" ] && closed="$({ cat "$f"; printf '\n%s\n%s\n' "$(printf '%200s' '' | tr ' ' '`')" "$(printf '%200s' '' | tr ' ' '~')"; } | cut_range | nlines)"
-  if [ "$closed" != "$kept" ]; then
+  # A fence never closed: the cut says itself whether its range ended at a heading inside one, so a fence of any
+  # length is read; the skew below is read either way, since the quoted heading may be the only one.
+  if [ "$(cut_range 1 < "$f")" = 1 ]; then
     if [ "$(type -t slh_say)" = function ]; then
       slh_say 2 "spec-hash.sh: WARNING" "[ST-SPEC-FENCE-OPEN] the hashed range of %t ends at a Closing report heading inside a fence opened above it and never closed, so a fence line written later in the Closing report (a pasted report has one) would close it and move the end of the range, and the hash would read as drifted at the close. Next: close the fence above the Closing report heading, then run the command again, before the spec is signed; once it is signed, the change goes through REVISED." "$shown"
     else
@@ -197,6 +194,7 @@ WORKING_HASH="$(hashed_range < "$SPEC" | HASHER | cut -d' ' -f1)"
 __body_moved=0
 cmp -s <(hashed_range < "$W/committed" | grep -v -E '^(Owns:|[-*+[:space:]]*Spec-hash:)') <(hashed_range < "$SPEC" | grep -v -E '^(Owns:|[-*+[:space:]]*Spec-hash:)') || __body_moved=1
 [[ "$COMMITTED_HASH" == "$OLD" || "$COMMITTED_HASH" != "$COMMITTED_OLD" || "$WORKING_HASH" != "$OLD" || "$__body_moved" -eq 1 ]] || refuse "[ST-SPEC-UNCOMMITTED] the working copy of $SPEC_SHOWN carries a Spec-hash written since its last commit ($(sh_text "$OLD" 120); the committed spec records $COMMITTED_OLD and reads in step with it), so an earlier append is not committed yet." "commit the spec as it stands (or restore it with git restore), then run the command again."
+[[ "$COMMITTED_HASH" == "$OLD" || "$COMMITTED_HASH" != "$COMMITTED_OLD" ]] || refuse "[ST-SPEC-DRIFTED] the working copy of $SPEC_SHOWN was edited by hand: its Spec-hash is not the one the committed spec records and reads in step with." "run git restore on the spec to drop the edit, or keep it through REVISED with Planner sign-off, re-approved with /setlist:checkpoint."
 [[ "$COMMITTED_HASH" == "$OLD" ]] || refuse "[ST-SPEC-DRIFTED] the committed spec already reads drifted from its recorded Spec-hash ($(sh_text "$OLD" 120) against $COMMITTED_HASH), so this is not a refresh after Owns: appends." "set the spec to REVISED with Planner sign-off, then re-approve it with /setlist:checkpoint on its return to ACTIVE."
 hashed_range < "$W/committed" > "$W/before"
 hashed_range < "$SPEC" > "$W/after"
@@ -249,6 +247,10 @@ if ! grep -q '^>' "$W/changed"; then
   printf 'spec-hash.sh: nothing to refresh: no Owns: line was appended since the last commit, and the recorded Spec-hash %s is current.\n' "$OLD"
   exit 0
 fi
+# THE ONE GRAMMAR reads the refreshed spec, as it reads an append: a line it refuses is not signed.
+__tok="$(awk "$SLH_OWNS_AWK" < "$SPEC" | grep '^!' | head -n1)" || true # fail-open-ok: no refused line is the grep exit 1, read as empty below
+[[ "$__tok" != "!lite-oversized" ]] || refuse "[ST-LITE-OVERSIZED] $SPEC_SHOWN is declared Tier: lite and would declare more than five files under Owns:, and the close refuses a lite spec over five files." "drop the Tier: lite line through /setlist:checkpoint, or split the work, then declare the file."
+[[ -z "$__tok" ]] || refuse "[ST-OWNS-SHAPE] $SPEC_SHOWN already carries an Owns: line the ownership reader refuses ($(sh_text "$__tok" 40)), so a declaration added beside it would still be refused at the close." "rewrite that Owns: line through /setlist:checkpoint, one repo-relative file per line, then run the command again."
 NEW="$(HASHER < "$W/after" | cut -d' ' -f1)"
 awk -v old="$OLD" -v new="$NEW" '!done && /^[-*+[:space:]]*Spec-hash:/ { sub(old, new); done = 1 } { print }' "$SPEC" > "$W/spec" \
   && cat "$W/spec" > "$SPEC" || refuse "[ST-WRITE-FAILED] the new digest could not be written into $SPEC_SHOWN." "check that the spec file is writable (ls -l on it), then run the refresh again."

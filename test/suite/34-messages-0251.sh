@@ -31,6 +31,8 @@ s34_coded() { # s34_coded <text>: rc 0 when a line carries a bracketed code and 
 }
 S34_FILES_CMD='ls scripts/*.sh templates/git-hooks/pre-commit templates/git-hooks/pre-merge-commit templates/git-hooks/pre-push templates/git-hooks/setlist-hook-lib.sh templates/git-hooks/setlist-chain-passthrough'
 s34_files() { (cd "$1" && eval "$S34_FILES_CMD" 2>/dev/null | sort); }
+# The raw-print lint reads the session hooks as well; the whole-tree refusal reader keeps its own list.
+s34_lint_files() { (cd "$1" && eval "$S34_FILES_CMD templates/hooks/*.sh" 2>/dev/null | sort); }
 
 # THE WHOLE-TREE READER. Every call of a refusing printer (die in the scripts that define it, refuse in spec-hash.sh,
 # cant in board.sh, could_not_run in forge-check.sh) and every block of stderr prints (printf, echo, cat, or an
@@ -155,6 +157,7 @@ function scanq(s, i,   c) { i++
     if (c == "\\") { i += 2; continue }
     if (c == "\"") return i + 1
     if (c == "$" && substr(s, i + 1, 1) == "(") { i = scanp(s, i + 1); if (i < 0) return -1; continue }
+    if (c == "$" && substr(s, i + 1, 1) == "{") { i = scanb(s, i + 1); if (i < 0) return -1; continue }
     i++ }
   return -1 }
 function scanp(s, i,   c, d) { d = 0
@@ -166,6 +169,35 @@ function scanp(s, i,   c, d) { d = 0
     if (c == ")") { d--; if (d == 0) return i + 1 }
     i++ }
   return -1 }
+function scanb(s, i,   c, d) { d = 0 # from the { of a ${ } to the index after its matching }
+  while (i <= length(s)) { c = substr(s, i, 1)
+    if (c == "\\") { i += 2; continue }
+    if (c == "\"") { i = scanq(s, i); if (i < 0) return -1; continue }
+    if (c == "{") d++
+    if (c == "}") { d--; if (d == 0) return i + 1 }
+    i++ }
+  return -1 }
+function firstop(s,   i, c, j) { # sets OPPOS and OPTYPE: the first ; & && | || outside quotes, $( ) and ${ }
+  OPPOS = 0; OPTYPE = ""; i = 1
+  while (i <= length(s)) { c = substr(s, i, 1)
+    if (c == "\\") { i += 2; continue }
+    if (c == "'") { j = index(substr(s, i + 1), "'"); if (j == 0) return; i += j + 1; continue }
+    if (c == "\"") { i = scanq(s, i); if (i < 0) return; continue }
+    if (c == "$" && substr(s, i + 1, 1) == "(") { i = scanp(s, i + 1); if (i < 0) return; continue }
+    if (c == "$" && substr(s, i + 1, 1) == "{") { i = scanb(s, i + 1); if (i < 0) return; continue }
+    if (c == ";") { OPPOS = i; OPTYPE = ";"; return }
+    if (c == "&" && substr(s, i - 1, 1) != ">" && substr(s, i + 1, 1) !~ /[0-9>]/) { OPPOS = i; OPTYPE = (substr(s, i + 1, 1) == "&") ? "&&" : "&"; return }
+    if (c == "|") { OPPOS = i; OPTYPE = (substr(s, i + 1, 1) == "|") ? "||" : "|"; return }
+    i++ }
+}
+function unq(s,   i, c, j, out) { # the text with every quoted span read away, so a redirect is read only where it is code
+  out = ""; i = 1
+  while (i <= length(s)) { c = substr(s, i, 1)
+    if (c == "\\") { out = out substr(s, i, 2); i += 2; continue }
+    if (c == "'") { j = index(substr(s, i + 1), "'"); if (j == 0) return out; i += j + 1; out = out "Q"; continue }
+    if (c == "\"") { j = scanq(s, i); if (j < 0) return out; i = j; out = out "Q"; continue }
+    out = out c; i++ }
+  return out }
 function unbound(s,   i, j, w, out) { # the text with every known bound read away
   out = ""
   while ((i = index(s, "$(")) > 0) {
@@ -193,70 +225,79 @@ FNR == 1 { infn = ""; cur = "(top)"; cont = ""; hd = 0; F = FILENAME; sub(/^\.\/
   if (FNR == 1) { lg = 0; lgn = 0 }
   if (line ~ /^[ \t]*\{[ \t]*$/) { lg = 1; lgn = 0; next }
   if (lg && line ~ /^[ \t]*\}/) { st = (line ~ /^[ \t]*\}[ \t]*>&2/); for (i = 1; i <= lgn; i++) { x = LGB[i]; if (st) sub(/\tstdout\t/, "\tstderr\t", x); print x }; lg = 0; lgn = 0; next }
-  if (match(line, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)[ \t]*\{/)) { n = line; sub(/^[ \t]*(function[ \t]+)?/, "", n); sub(/[ \t]*\(.*/, "", n); cur = n; if (n in PR) { infn = n; if (line ~ /\}[ \t]*(#.*)?$/) infn = "" } ; if (line ~ /\}[ \t]*(#.*)?$/) cur = "(top)" }
+  endcur = 0
+  if (match(line, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)[ \t]*\{/)) { n = line; sub(/^[ \t]*(function[ \t]+)?/, "", n); sub(/[ \t]*\(.*/, "", n); cur = n; if (n in PR) { infn = n; if (line ~ /\}[ \t]*(#.*)?$/) infn = "" } ; if (line ~ /\}[ \t]*(#.*)?$/) endcur = 1 }
   else if (line ~ /^\}/) { infn = ""; cur = "(top)"; next }
   if (infn != "") next
   s = line; off = 0
-  while (match(s, /(^|[;&|{()]|then|else|do)[ \t]*(printf|echo|cat[ \t]*<<)/)) {
+  while (match(s, /(^|[;&|{()]|then|else|do)[ \t]*([0-9]?>&2[ \t]+)?(printf|echo|cat[ \t]*<<)/)) {
+    pre2 = (substr(s, RSTART, RLENGTH) ~ />&2/)
     pos = off + RSTART + RLENGTH; s2 = substr(line, pos)
     s = substr(s, RSTART + RLENGTH); off = pos - 1
     if (depth_at(line, pos) > 0) continue
-    seg = s2; sub(/(;|&&|\|\||[^|]\|[^|]).*/, "", seg)
-    if (s2 ~ /^[^;&]*[^|]\|[^|]/ && s2 !~ /^[^;]*>&2/) { if (match(s2, /[^|]\|[^|]/)) { pre = substr(s2, 1, RSTART); if (pre !~ /;/) continue } }
-    if (seg ~ /[^&0-9]>>?[ \t]*["$\/A-Za-z]/ && seg !~ />[ \t]*\/dev\/(stderr|tty)/) continue
-    if (seg ~ /2>&1 >\/dev\/null|>\/dev\/null/) continue
+    firstop(s2); seg = (OPPOS > 0) ? substr(s2, 1, OPPOS - 1) : s2; useg = unq(seg)
+    ptail = (OPTYPE == "|" && unq(substr(s2, OPPOS)) ~ /^[^;]*>&2/)
+    if (OPTYPE == "|" && useg !~ />&2/ && !ptail) continue
+    if (useg ~ /[^&0-9]>>?[ \t]*[Q$\/A-Za-z]/ && useg !~ />[ \t]*\/dev\/(stderr|tty)/) continue
+    if (useg ~ /2>&1 >\/dev\/null|>\/dev\/null/) continue
     if (seg ~ /^[ \t]+-v[ \t]/) continue
     if (line ~ /cat[ \t]*<</ && match(line, /<<-?[ \t]*'?"?[A-Za-z_]+/)) { hdtag = substr(line, RSTART, RLENGTH); gsub(/[<'"\- \t]/, "", hdtag); hd = 1; continue }
-    stream = (seg ~ />&2/ || (substr(line, 1, pos) ~ /\{[^}]*$/ && substr(line, pos) ~ /\}[ \t]*>&2/)) ? "stderr" : "stdout"
+    stream = (pre2 || ptail || useg ~ />&2/ || useg ~ />[ \t]*\/dev\/stderr/ || (substr(line, 1, pos) ~ /\{[^}]*$/ && substr(line, pos) ~ /\}[ \t]*>&2/)) ? "stderr" : "stdout"
     u = unbound(seg)
     if (u !~ /\$/) continue
     row = sprintf("%s\t%s\t%s\t%s:%d\t%s", F, cur, stream, F, start, substr(u, 1, 160))
     if (lg) LGB[++lgn] = row; else print row
   }
+  if (endcur) cur = "(top)"
 }
 S34RAWEOF
 s34_raw_prints() { # s34_raw_prints <root>: file, function, stream, site, text of every unbounded terminal print
   local r="$1" subst
-  subst="$(cd "$r" && s34_files . | tr '\n' '\0' | xargs -0 cat | grep -oE '\$\([[:space:]]*[A-Za-z_][A-Za-z0-9_]*' | sed -E 's/^\$\([[:space:]]*//' | sort -u | tr '\n' ' ')"
-  (cd "$r" && s34_files . | tr '\n' '\0' | xargs -0 awk -f "$S34_RAW_AWK") | awk -F'\t' -v S=" $subst" 'index(S, " " $2 " ") == 0 || $3 == "stderr"'
+  subst="$(cd "$r" && s34_lint_files . | tr '\n' '\0' | xargs -0 cat | grep -oE '\$\([[:space:]]*[A-Za-z_][A-Za-z0-9_]*' | sed -E 's/^\$\([[:space:]]*//' | sort -u | tr '\n' ' ')"
+  (cd "$r" && s34_lint_files . | tr '\n' '\0' | xargs -0 awk -f "$S34_RAW_AWK") | awk -F'\t' -v S=" $subst" 'index(S, " " $2 " ") == 0 || $3 == "stderr"'
 }
 # THE NAMES TRUSTED BY THEIR ENDING: the lint reads a value named *_SHOWN or *_SAFE as bounded by its name alone, so
 # their number is held under a ceiling that may only shrink (a name added must be bounded where it is assigned and
 # raise this figure in the same commit, which a reader of the diff sees).
-S34_TRUSTED_MAX=17
-s34_trusted() { (cd "$1" && s34_files . | tr '\n' '\0' | xargs -0 grep -ohE '\$\{?[A-Z0-9_]*_(SHOWN|SAFE)' | sed -E 's/^\$\{?//' | sort -u | wc -l | tr -d ' '); }
+S34_TRUSTED_MAX=20
+s34_trusted() { (cd "$1" && s34_lint_files . | tr '\n' '\0' | xargs -0 grep -ohE '\$\{?[A-Z0-9_]*_(SHOWN|SAFE)' | sed -E 's/^\$\{?//' | sort -u | wc -l | tr -d ' '); }
 # THE ALLOW-LIST: file|function|stream|count|reason. It may only shrink: a group's measured count must EQUAL its
 # entry (a lower count lowers the entry), an entry no print matches is stale, an entry needs a reason, and the
 # number of entries and their total count stay under the two ceilings below. The forge's own message text is never
 # allowed raw, whatever the list says.
-S34_ALLOW_MAX_ENTRIES=26
-S34_ALLOW_MAX_PRINTS=114
-S34_ALLOW='scripts/board.sh|(top)|stdout|8|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+S34_ALLOW_MAX_ENTRIES=31
+S34_ALLOW_MAX_PRINTS=136
+S34_ALLOW='scripts/board.sh|(top)|stdout|9|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/board.sh|age_words|stdout|3|an age phrase from arithmetic and a fixed suffix
-scripts/forge-check.sh|fc_print|stderr|2|the one degraded path, run only on a hook library older than the check (no slh_say): the head a literal of this script, the text and the Next text cut by fc_ascii
 scripts/forge-check.sh|(top)|stdout|1|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
-scripts/model-probe.sh|probe_phase|stdout|5|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/forge-check.sh|fc_print|stderr|2|the one degraded path, run only on a hook library older than the check (no slh_say): the head a literal of this script, the text and the Next text cut by fc_ascii
+scripts/forge-check.sh|fc_verify_custody_forge|stderr|1|the custody line: the spec number, digits from the attestation walk, and the trunk as shown
+scripts/model-probe.sh|probe_phase|stdout|7|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/part.sh|(top)|stdout|2|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
 scripts/plugin-skew.sh|(top)|stdout|7|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/plugin-version.sh|(top)|stdout|1|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
-scripts/refresh-instance.sh|(top)|stdout|44|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/refresh-instance.sh|(top)|stdout|54|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/refresh-instance.sh|obs_range_line|stdout|1|a value a function hands back to its caller, not a terminal line
 scripts/refresh-instance.sh|set_failed|stderr|1|the hook-set names of this plugin, fixed file names
+scripts/refresh-instance.sh|verdict_delta|stdout|7|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/setlist-delivery-lib.sh|__pr_read|stdout|4|a value a function hands back to its caller, not a terminal line
 scripts/setlist-delivery-lib.sh|setlist_active_hooks_dir|stdout|1|a value a function hands back to its caller, not a terminal line
 scripts/setlist-delivery-lib.sh|setlist_deliver_hook_set|stdout|1|a value a function hands back to its caller, not a terminal line
-scripts/setlist-delivery-lib.sh|setlist_preflight_refusal|stderr|1|the script name and a fixed sentence
-scripts/setlist-delivery-lib.sh|setlist_preflight_refusal|stdout|3|the coded pre-flight refusal on stderr: the script name, hits whose values setlist_shown bounds where they are composed, fixed Next text
+scripts/setlist-delivery-lib.sh|setlist_preflight_refusal|stderr|4|the script name and a fixed sentence
 scripts/spec-attest.sh|(top)|stdout|4|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
 scripts/spec-hash.sh|(top)|stdout|2|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
-scripts/stamp.sh|(top)|stdout|12|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
-scripts/trunk-audit.sh|(top)|stdout|3|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
-scripts/trunk-audit.sh|tool_died|stdout|1|the name of a tool of the audit toolchain
+scripts/stamp.sh|(top)|stdout|9|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/trunk-audit.sh|(top)|stdout|1|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/trunk-audit.sh|audit_said|stdout|1|a report line the audit prints through its own one-line wrapper, the format and the values given by its caller
+scripts/trunk-audit.sh|tool_died|stderr|1|the coded toolchain refusal: the name of a tool of the audit toolchain and the probe this script composes for it
 scripts/unstamp.sh|(top)|stdout|2|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/unstamp.sh|print_lists|stdout|4|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/unstamp.sh|section|stdout|1|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
-templates/git-hooks/setlist-hook-lib.sh|(top)|stdout|2|a value a function hands back to its caller, not a terminal line
 templates/git-hooks/setlist-hook-lib.sh|slh_attest_say|stdout|1|a value a function hands back to its caller, not a terminal line
-templates/git-hooks/setlist-hook-lib.sh|slh_git_z|stdout|1|the reader sentinel written into its own process substitution'
+templates/git-hooks/setlist-hook-lib.sh|slh_git_z|stdout|1|the reader sentinel written into its own process substitution
+templates/git-hooks/setlist-hook-lib.sh|slh_sdd|stdout|1|a value a function hands back to its caller, not a terminal line
+templates/hooks/regrounding-hook.sh|(top)|stdout|1|the JSON answer of the hook on stdout, which the harness reads; its context text is bounded where it is composed
+templates/hooks/scope-hook.sh|(top)|stdout|1|a value composed inside a command substitution opened on the line above, not a terminal line'
 s34_lint() { # s34_lint <root> [<allow-list>] [<max entries>] [<max prints>]: one finding a line; nothing when clean
   local r="$1" al="${2-$S34_ALLOW}" me="${3-$S34_ALLOW_MAX_ENTRIES}" mp="${4-$S34_ALLOW_MAX_PRINTS}"
   s34_raw_prints "$r" | S34_AL="$al" awk -F'\t' -v ME="$me" -v MP="$mp" '
@@ -268,8 +309,8 @@ s34_lint() { # s34_lint <root> [<allow-list>] [<max entries>] [<max prints>]: on
           if (ne > ME) print "entries " ne " above the ceiling " ME; if (np > MP) print "prints " np " above the ceiling " MP }'
 }
 s34_plant() { # s34_plant <file> <line>: S34_P, a fresh copy of the shipped shell with the line appended to <file>
-  S34_P="$(mktemp -d "$WORK/s34-plant.XXXXXX")"; mkdir -p "$S34_P/scripts" "$S34_P/templates/git-hooks"
-  cp "$ROOT"/scripts/*.sh "$S34_P/scripts/"; cp "$ROOT"/templates/git-hooks/* "$S34_P/templates/git-hooks/"
+  S34_P="$(mktemp -d "$WORK/s34-plant.XXXXXX")"; mkdir -p "$S34_P/scripts" "$S34_P/templates/git-hooks" "$S34_P/templates/hooks"
+  cp "$ROOT"/scripts/*.sh "$S34_P/scripts/"; cp "$ROOT"/templates/git-hooks/* "$S34_P/templates/git-hooks/"; cp "$ROOT"/templates/hooks/*.sh "$S34_P/templates/hooks/"
   [[ -z "$1" ]] || printf '%s\n' "$2" >> "$S34_P/$1"
 }
 
@@ -320,6 +361,24 @@ s34_plant scripts/part.sh $'p0252() {\n  { printf \'value %s\\n\' "$1"; } >&2\n}
 s34_lint_case "h (a braces block to fd 2 inside such a function)" "not on the allow-list: scripts/part.sh	p0252	stderr" "$(s34_lint "$S34_P")"
 s34_plant scripts/part.sh $'p0253() {\n  {\n    printf \'value %s\\n\' "$1"\n  } >&2\n}\nP0253="$(p0253 x)"'
 s34_lint_case "h2 (a braces block to fd 2 on lines of its own, inside such a function)" "not on the allow-list: scripts/part.sh	p0253	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh $'p0254() { printf \'value %s\\n\' "$1" >&2; }'
+s34_lint_case "j (a function written on one line keeps its name)" "not on the allow-list: scripts/part.sh	p0254	stderr" "$(s34_lint "$S34_P")"
+s34_plant templates/hooks/scope-hook.sh "printf 'value %s\n' \"\$1\" >&2"
+s34_lint_case "k (a session hook is read)" "not on the allow-list: templates/hooks/scope-hook.sh	(top)	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh $'printf \'a first half, \'\\\n\'then a second; with a value %s\\n\' "$1" >&2'
+s34_lint_case "l (a print continued after a quote seam, a semicolon inside its text)" "not on the allow-list: scripts/part.sh	(top)	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh ">&2 printf 'value %s\n' \"\$1\""
+s34_lint_case "m (a redirect written before the command)" "not on the allow-list: scripts/part.sh	(top)	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh $'p0255() {\n  printf \'value %s\\n\' "$1" > /dev/stderr\n}\nP0255="$(p0255 x)"'
+s34_lint_case "n (a write to /dev/stderr inside a function read through a substitution)" "not on the allow-list: scripts/part.sh	p0255	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh "printf '%s\n' \"\$1\" | sed 's/a/b/' >&2"
+s34_lint_case "o (a print piped into a filter that writes to fd 2)" "not on the allow-list: scripts/part.sh	(top)	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh 'echo "value $1 | piped > file" >&2'
+s34_lint_case "p (a quoted redirect inside the message)" "not on the allow-list: scripts/part.sh	(top)	stderr" "$(s34_lint "$S34_P")"
+s34_plant scripts/part.sh "printf '%s\n' \"\$1\" &>/dev/null"
+S34_LQ="$(s34_lint "$S34_P")"
+if [[ -z "$S34_LQ" ]]; then ok "0251 lint plant q (a print sent to /dev/null with &>): not read as a terminal print"
+else bad "0251 lint plant q (a print sent to /dev/null with &>): not read as a terminal print" "$(printf '%s' "$S34_LQ" | head -2 | cut -c1-200)"; fi
 S34_TN="$(s34_trusted "$ROOT")"
 if [[ "$S34_TN" -eq "$S34_TRUSTED_MAX" ]]; then ok "0251 lint: the names trusted by their ending, $S34_TN, equal their shrink-only ceiling"
 else bad "0251 lint: the names trusted by their ending, $S34_TN, equal their shrink-only ceiling" "$S34_TN against $S34_TRUSTED_MAX: lower the ceiling to the count, or bound a new name where it is assigned and raise it in the same commit"; fi

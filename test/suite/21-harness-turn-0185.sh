@@ -55,7 +55,7 @@ fi
 # A PATH with no jq: wrapper scripts, never links (spec 0168: Windows cannot run a linked MSYS executable).
 mkdir -p "$VS/nojq"
 for t in mktemp tail rm; do
-  printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$(command -v "$t")" > "$VS/nojq/$t"; chmod +x "$VS/nojq/$t"
+  setlist_wrap_bin "$(command -v "$t")" "$VS/nojq/$t"
 done
 VS_BASH="$(command -v bash)"
 VS_OUT="$(cd "$VS/inst" && PATH="$VS/nojq" "$VS_BASH" -c "$VS_BLOCK" 2>&1)"; VS_RC=$?
@@ -109,12 +109,15 @@ else
 fi
 # j (spec 0189 fix round 1, the 2.12.0 leg's F11): a second differing refresh keeps the FIRST
 # backup; the user's original survives any number of refreshes, and the report says so first.
+# Since spec 0261 the second edit is kept too, under the next numbered name.
 printf '\nA second edit.\n' >> "$VS_I/$VS_REL"
+cp "$VS_I/$VS_REL" "$VS/edited2"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$VS_I"
 VS_REPORT="$SCRIPT_OUT"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$VS_I"
 if [[ "$SCRIPT_RC" -eq 0 ]] && cmp -s "$VS/edited" "$VS_I/$VS_REL.setlist-backup" && cmp -s "$VS_TPL" "$VS_I/$VS_REL" \
-   && [[ "$VS_REPORT" == *"is already there and is kept"*"$VS_REL"* ]] && [[ "$SCRIPT_OUT" == *"was not overwritten"* ]]; then
+   && [[ "$VS_REPORT" == *"is already there and is kept"*"$VS_REL"* ]] \
+   && cmp -s "$VS/edited2" "$VS_I/$VS_REL.2.setlist-backup" && [[ "$SCRIPT_OUT" == *"the previous file is kept at $VS_REL.2.setlist-backup"* ]]; then
   ok "0189 verify j: a second differing refresh keeps the first .setlist-backup, named in the report and in the apply"
 else
   bad "0189 verify j: a second differing refresh keeps the first .setlist-backup, named in the report and in the apply" "report: $VS_REPORT; apply rc $SCRIPT_RC: $SCRIPT_OUT"

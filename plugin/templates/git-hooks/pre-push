@@ -69,7 +69,7 @@ setlist_chain_on_exit() {
   # A library without the chain runner (a mixed generation the atomic refresh
   # delivery never produces) leaves the status of the hook itself in charge.
   declare -F slh_chain_displaced >/dev/null || exit "$rc"
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit "$rc"
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$top" ]] || top=.
   slh_chain_displaced "$top" "${0##*/}" "$rc" ${SETLIST_HOOK_ARGS[@]+"${SETLIST_HOOK_ARGS[@]}"}
   exit $?
 }
@@ -121,11 +121,25 @@ while read -r _l _lo _r _ro; do
   PP_LO+=("$_lo"); PP_R+=("$_r"); PP_RO+=("${_ro:-}")
 done <<< "$PUSH_LINES"
 PP_N=${#PP_R[@]}
+# Does that commit carry the configuration: 0 yes, 1 no, 2 git could not say. The listing gives the status, an empty one
+# is believed only when git names the path missing, and an object that holds no tree (a tagged blob) carries nothing.
+pp_carries() {
+  local o st=0
+  if o="$(git -C "$REPO" ls-tree --name-only "$1" -- .claude/sdd.json 2>/dev/null)"; then
+    [[ -z "$o" ]] || return 0
+    [[ "$(git -C "$REPO" cat-file --batch-check <<< "$1:.claude/sdd.json" 2>/dev/null)" == *" missing" ]] && return 1
+    return 2
+  fi
+  o="$(git -C "$REPO" cat-file -t "$1^{}" 2>/dev/null)" || st=$?
+  [[ "$st" -eq 0 && "$o" == blob ]] && return 1
+  return 2
+}
 CFG_FROM=""
 if [[ ! -f "$REPO/.claude/sdd.json" ]]; then
   for ((i = 0; i < PP_N; i++)); do
     case "${PP_LO[i]}" in *[!0]*) ;; *) continue ;; esac
-    if git -C "$REPO" cat-file -e "${PP_LO[i]}:.claude/sdd.json" 2>/dev/null; then CFG_FROM="${PP_LO[i]}"; break; fi
+    # A tip git could not read is taken as governed: the readers below then refuse it by name.
+    pp_carries "${PP_LO[i]}" || [[ $? -eq 2 ]] && { CFG_FROM="${PP_LO[i]}"; break; }
   done
   # A PUSH THAT REMOVES THE CONFIGURATION FROM A GOVERNED BRANCH IS NOT UNRELATED WORK.
   # Without this, a plain git rm .claude/sdd.json, a commit and a push would reach the exit below as
@@ -147,8 +161,9 @@ if [[ ! -f "$REPO/.claude/sdd.json" ]]; then
       case "$_ro" in *[!0]*) ;; *) continue ;; esac
       if ! git -C "$REPO" cat-file -e "$_ro^{commit}" 2>/dev/null; then
         CFG_UNHELD="$CFG_UNHELD$_r $_ro"$'\n'
-      elif git -C "$REPO" cat-file -e "$_ro:.claude/sdd.json" 2>/dev/null; then
-        CFG_REMOVED="$CFG_REMOVED$_r $_ro $_lo"$'\n'
+      else
+        pp_carries "$_ro" && _st=0 || _st=$?
+        case "$_st" in 0) CFG_REMOVED="$CFG_REMOVED$_r $_ro $_lo"$'\n' ;; 1) ;; *) CFG_UNHELD="$CFG_UNHELD$_r $_ro"$'\n' ;; esac
       fi
     done
   fi
@@ -185,18 +200,18 @@ fi
 
 # THE CONFIGURATION REMOVED, decided above and said here, through the library.
 # THE ROW LINE: the rows of scripts/trunk-table.md this push resolved to, one line per push.
-pp_say() { slh_say 2 "setlist pre-push" "rows %t (the rows of the plugin's scripts/trunk-table.md)" "$1"; }
+pp_say() { slh_say 2 "setlist pre-push" "rows %t (named in scripts/trunk-table.md of the Setlist plugin: github.com/AlexCiortan/setlist)" "$1"; }
 if [[ -z "$CFG_FROM" && ( -n "${CFG_REMOVED:-}" || -n "${CFG_UNHELD:-}" ) ]]; then
   if [[ -n "${CFG_REMOVED:-}" && -n "${CFG_UNHELD:-}" ]]; then pp_say A5; elif [[ -n "${CFG_REMOVED:-}" ]]; then pp_say A3; else pp_say A4; fi
   while read -r _r _ro _lo; do
     [[ -n "${_r:-}" ]] || continue
     slh_refuse "SLH-CONFIG-REMOVED" "this push would take %t out of governance: its remote tip carries .claude/sdd.json and the pushed tip does not (remote tip %t, pushed tip %t). A push that deletes the instance's configuration disarms every hook and the audit for the work after it. \
-To take Setlist out of the repository, run /setlist:remove, which hands over the removal command; the removal restores core.hooksPath first, so the commit that removes the files runs no hook. \
+To take Setlist out of the repository, run /setlist:remove and follow the plan it prints. \
 Next: restore .claude/sdd.json in a commit on this branch, then push again." "$_r" "$(git -C "$REPO" rev-parse --short "$_ro" 2>/dev/null || printf '%s' "${_ro:0:12}")" "$(git -C "$REPO" rev-parse --short "$_lo" 2>/dev/null || printf '%s' "${_lo:0:12}")"
   done <<< "${CFG_REMOVED:-}"
   while read -r _r _ro; do
     [[ -n "${_r:-}" ]] || continue
-    slh_refuse "SLH-CONFIG-UNREAD" "the remote's tip %t of %t is not held here, so whether it carries .claude/sdd.json could not be read, and this push carries none: a check that could not read has not passed. Next: run git fetch %t %t, then push again." "${_ro:0:12}" "$_r" "${1:-origin}" "${_r#refs/heads/}"
+    slh_refuse "SLH-CONFIG-UNREAD" "the remote's tip %t of %t is not held here, so whether it carries .claude/sdd.json could not be read, and this push carries none: a check that could not read has not passed. Next: run git fetch %n %n, then push again." "${_ro:0:12}" "$_r" "${1:-origin}" "${_r#refs/heads/}"
   done <<< "${CFG_UNHELD:-}"
   # Every row of either list refused above: a remote tip carrying the file, or one that could not be read.
   printf '\nsetlist pre-push: refusing this push.\nNext: do what the Next line of each refusal above names, then push again.\n' >&2
@@ -353,10 +368,10 @@ pp_audit() { # pp_audit <audit args...>: the audit with its report shown as it r
   # A CRASH IS NEVER A VERDICT. Exit 1 is a violation and 2 a refusal the audit printed with its own Next line;
   # any other exit (a signal, an interpreter that died) read nothing it could report, so it is named a crash.
   if [[ "$rc" -ge 3 ]]; then
-    printf 'setlist pre-push [SLH-AUDIT-CRASHED]: the trunk audit ended at exit %s without a verdict (a signal or a crash), so it read nothing it could report; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$rc" >&2
+    slh_say 2 "setlist pre-push [SLH-AUDIT-CRASHED]" "the trunk audit ended at exit %t without a verdict (a signal or a crash), so it read nothing it could report; a check that could not run has not passed. Next: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again." "$rc"
     rc=2
   elif [[ "$rc" -le 1 ]] && ! grep -qE '^audited [0-9]+ commits on ' "$f" 2>/dev/null; then
-    printf 'setlist pre-push [SLH-AUDIT-CRASHED]: the trunk audit ended at exit %s without the line that counts what it audited, so it did not finish reading; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$rc" >&2
+    slh_say 2 "setlist pre-push [SLH-AUDIT-CRASHED]" "the trunk audit ended at exit %t without the line that counts what it audited, so it did not finish reading; a check that could not run has not passed. Next: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again." "$rc"
     rc=2
   fi
   return "$rc"
@@ -365,7 +380,7 @@ pp_alias_of_trunk() { # pp_alias_of_trunk <branch> <the own trunk of the tip>: 0
   local al tg
   while IFS="$PP_TAB" read -r al tg; do
     [[ -n "$al" && "$al" == "$1" ]] || continue
-    [[ "$tg" == "$TRUNK_NAME" || ( -n "$2" && "$tg" == "$2" ) || "$tg" == "$CLAIM_TRUNK" || ( -n "$REMOTE_TRUNK" && "$tg" == "$REMOTE_TRUNK" ) ]] && return 0
+    [[ "$tg" == "$TRUNK_NAME" || ( -n "$2" && "$tg" == "$2" ) || "$tg" == "$CLAIM_TRUNK" || ( -n "$REMOTE_TRUNK" && "$tg" == "$REMOTE_TRUNK" ) ]] && { PP_ALIAS_TG="$tg"; return 0; }
   done <<PPALIASES
 $REMOTE_ALIASES
 PPALIASES
@@ -379,7 +394,8 @@ pp_rows() { # pp_rows <i>: PP_B, PP_C, PP_D and the facts they read (PP_OWN, PP_
   PP_B=""; PP_C=""; PP_D=""; PP_DA=""; PP_OWN=""; PP_TIP=""; PP_RT="${PP_RO[$1]}"; t=""; SLH_SCAN_EXCLUSIONS_STATE=""
   PP_SCFG="${SLH_SDD:-$REPO/.claude/sdd.json}"; SLH_SCAN_CFG_SAID="$_decl_said"
   PP_OWN_SAID="carries no .claude/sdd.json of its own"
-  case "$lo" in *[!0]*) ;; *) PP_B=B1; return 0 ;; esac
+  # A DELETION through a branch the remote holds as a symbolic ref onto its trunk deletes the trunk itself (B8).
+  case "$lo" in *[!0]*) ;; *) PP_B=B1; [[ "$r" != refs/heads/?* ]] || ! pp_alias_of_trunk "$n" "" || PP_B=B8; return 0 ;; esac
   case "$r" in
     # A tag may be annotated, so it is peeled to the commit it names; one that does not peel is B3.
     refs/tags/*) PP_TIP="$(git -C "$REPO" rev-list -n1 "$lo" 2>/dev/null || true)"; PP_B=B3; [[ -z "$PP_TIP" ]] || PP_B=B2; return 0 ;; # fail-open-ok: empty is B3, which refuses
@@ -458,6 +474,8 @@ for ((i = 0; i < PP_N; i++)); do
   pp_note "$rref" "$PP_B${PP_C:+ $PP_C}${PP_D:+ $PP_D}"
   case "$PP_B" in
     B1) continue ;; # a deletion: no history arrives, so nothing is scanned or audited
+    B8) slh_refuse "SLH-TRUNK-ALIAS-DELETE" "this push deletes %t on the remote, which the remote holds as a symbolic ref onto its trunk %t, so the remote would delete the trunk itself. Next: remove the symbolic ref in the remote repository itself (git symbolic-ref --delete refs/heads/%t there), never by a push through it." "${rref#refs/heads/}" "$PP_ALIAS_TG" "${rref#refs/heads/}"
+      continue ;;
     B3) slh_refuse "SLH-TAG-UNSCANNABLE" "tag %t does not resolve to a commit here, so what it publishes cannot be read. Refusing rather than pushing unscanned history. Next: run git cat-file -t %t here to see what the tag names." "${rref#refs/tags/}" "${rref#refs/tags/}"
       continue ;;
     B2) # A TAG PUSH CARRIES HISTORY AND IS SCANNED, because a tag can name a commit no branch reaches.
@@ -590,7 +608,7 @@ fi
 # Only exit 1 is a history violation; any other status is refused as a crash, never read as one.
 [[ "$RC" -ne 2 ]] || exit 1
 if [[ "$RC" -ne 1 ]]; then
-  printf 'setlist pre-push [SLH-AUDIT-CRASHED]: the trunk audit ended at exit %s without a verdict (a signal or a crash), so it read nothing it could report; a check that could not run has not passed.\nNext: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again.\n' "$RC" >&2
+  slh_say 2 "setlist pre-push [SLH-AUDIT-CRASHED]" "the trunk audit ended at exit %t without a verdict (a signal or a crash), so it read nothing it could report; a check that could not run has not passed. Next: run the trunk audit by hand (bash .claude/hooks/trunk-audit.sh) to see where it stops, then push again." "$RC"
   exit 1
 fi
 printf '\nsetlist pre-push: the trunk carries work that did not arrive through a closed spec.\nNext: do what the Next line of each violation the audit printed above names, then push again.\n' >&2

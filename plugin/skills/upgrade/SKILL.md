@@ -112,7 +112,7 @@ When the instance predates this plugin, also:
   deletes its unfilled `.github/CODEOWNERS` by hand, in one commit through a spec
   or chore (both are protected paths). **A forge add** (`"profile": "forge"`,
   the forge check alone, Part 8b): the refresh refreshes the check and its
-  library and records the version over them; it delivers a missing workflow and nothing else, writes
+  library and records the version over them; it delivers a missing or unedited older workflow only, writes
   no git setting and arms nothing, and the files above (session hooks, git
   hooks, settings, the ownership file) are not this instance's. Its grow to
   solo is one step, Part 8b's: `/setlist:retrofit` with the solo answer on a
@@ -133,15 +133,17 @@ When the instance predates this plugin, also:
   bypass-deny) are copied byte for byte, the trunk audit and the forge check
   beside them, the git-hook boundary is delivered (`.githooks/` plus
   `core.hooksPath` and `merge.ff`, see the boundary bullet below; in a linked
-  worktree or below the worktree top the hook files arrive and the two settings
-  are left to the main worktree; a linked worktree refreshed on a branch cut
+  worktree the hook files arrive and the two settings are left to the main
+  worktree; below the top of a repository the files arrive and run nothing until
+  the instance is its own repository; a linked worktree refreshed on a branch cut
   before the main worktree's migration records its own `audit.baseline`, so
   merging that branch conflicts on `.claude/sdd.json`, and either value is
   sound), the two
   wiring files (`.github/workflows/setlist-forge-check.yml`,
   `.github/CODEOWNERS`) are delivered when ABSENT (the ownership file not on an
   instance whose `.claude/sdd.json` records `"profile": "solo"`, where the
-  report's profile line says what it found) and otherwise reported by
+  report's profile line says what it found), the workflow also where it holds an
+  older release's bytes, unchanged, and otherwise reported by
   file and left as is (they are the team's; an ownership file that does not
   name `/.github/` is told so by path), the `gates` block is written on an
   instance that lacks it (see the v1.14 bullet below), and the plugin
@@ -155,14 +157,13 @@ When the instance predates this plugin, also:
   exit status. Show the human the report and let them run the printed edit, then
   re-run the refresh; a fork of a retired hook is reported and left alone.
   **Exit code 3 means the refresh applied INCOMPLETELY**: the git settings are
-  not armed here (arm from the main worktree), the version was not recorded
+  not armed here (the note says why), the version was not recorded
   (`SLH-VERSION-UNRECORDED`), or the hook bytes and the
   version record are current but `.claude/settings.json` still needs an edit the
   script named and deliberately did not make (that file carries the instance's own
   permissions and model settings, so it is never machine-rewritten). Make the named
   edits by hand and re-run until it exits 0. Do not report the upgrade as done on a
-  3: part of what the version promises is not in force, and the whole point of the
-  exit code is that it cannot be read past. Wire the hooks in
+  3: part of what the version promises is not in force. Wire the hooks in
   `.claude/settings.json` exactly as
   `${CLAUDE_PLUGIN_ROOT}/templates/claude/settings.json.tmpl` shows (scope
   hook on Write|Edit|MultiEdit|NotebookEdit and bypass deny on Bash|PowerShell, both
@@ -175,8 +176,7 @@ When the instance predates this plugin, also:
   the `fallbackModel` chain (`["default"]`, v1.6); add the line when the
   instance's settings.json lacks it. Create
   `.claude/sdd.json` from its template if missing, before running the refresh
-  (the script refuses without it, since that file is where the version record
-  lives), with this repo's real src
+  (the script refuses without it), with this repo's real src
   and tests role paths, the full-suite gate_command, and scaffolded=true (the
   project exists; the gates should bind now). Whether created or already
   present, sdd.json must carry the `trunk` field: detect the trunk branch
@@ -242,18 +242,18 @@ When the instance predates this plugin, also:
   under the configuration it would read at the next push (the new side with the
   baseline the refresh would record), in a private clone, and prints both frames,
   what the new edition would refuse that the old allowed, and the reverse. It
-  refuses nothing and writes nothing. Walk the human through each listed commit:
+  refuses nothing and writes nothing. Below the top of a repository it says that
+  nothing was compared: report that, never a clean delta. Walk the human through each listed commit:
   a line in the first list is a push the upgrade will refuse, so it is settled
   (a close record completed, a chore recorded) or accepted as a known refusal in
   the umbrella ADR before the upgrade lands; a line in the second list is history
-  the new frame stops judging, which is the purpose of the baseline and worth
-  saying. The same auto-mode fact the retrofit skill's observe step records holds
-  here: the stamped ask rules still prompt when a session starts in auto mode.
+  the new frame stops judging, which the baseline is for. As in the retrofit's
+  observe step, the stamped ask rules still prompt in auto mode.
 - Refresh `specs/TEMPLATE.md` from the new edition:
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" appendix-c` (the template body
   inside the fences). Existing specs are historical text and are not
-  retrofitted. **Refresh applies to unmodified stamped copies only** (Part
-  8c): a template the instance deliberately domain-adapted is a fork to
+  retrofitted. **A template you adapted is left** (Part
+  8c): one the instance deliberately domain-adapted is a fork to
   surface, kept as is and recorded under the umbrella ADR's accepted
   deviations, with the new edition's delta folded in by hand where it matters.
 - The qa-verifier and spec-reader agents are delivered by the refresh: it copies
@@ -274,9 +274,8 @@ When the instance predates this plugin, also:
   `.claude/skills/verify/SKILL.md` (Claude Code asks for a
   skill of that name before a commit; it runs the gate command and reports).
   A copy that differs is REPLACED, the previous one kept as
-  `.setlist-backup` beside it (a backup an earlier refresh made is kept and
-  never overwritten), because the reviewer's tool list moved in that
-  release. Quote the refresh's lines for both, and surface a backup it wrote
+  `.setlist-backup` beside it (numbered where an earlier one stands), or with no backup where it is a release's own bytes,
+  committed. Quote the refresh's lines for both, and surface a backup it wrote
   as a hand edit to carry forward or drop.
 - Stamp `AGENTS.md` if missing, as the qa-verifier above: copy
   `${CLAUDE_PLUGIN_ROOT}/templates/root/AGENTS.md` to `AGENTS.md` at the root
@@ -285,12 +284,12 @@ When the instance predates this plugin, also:
   `AGENTS.md` exists, it is the project's: surface the diff instead of
   overwriting, and tell the human that Claude Code reads `CLAUDE.md` where both
   exist.
-- **Every dated addition and every edition's delta, v1.7 to v1.28**: read
+- **Every dated addition and every edition's delta, v1.7 to v1.29**: read
   `${CLAUDE_PLUGIN_ROOT}/skills/upgrade/references/deltas.md` and walk each entry whose edition or plugin
   version lies after the instance's recorded one, in order. It holds the
   `release` block, the git hooks and their config, the per-push escape, the git
   identity, the `Spec-hash:` field, the attestation block, the diagram half, the
-  status record, and the v1.14 to v1.28 deltas, each with the edits it offers and
+  status record, and the v1.14 to v1.29 deltas, each with the edits it offers and
   what it migrates (most migrate nothing). An entry you skip is an edit the
   instance never receives.
 

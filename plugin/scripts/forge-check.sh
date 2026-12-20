@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # forge-check.sh - the forge check.
 # Stamped to .claude/hooks/forge-check.sh
-# beside the trunk audit; run by the CI of a pull request as a REQUIRED status check.
+# beside the trunk audit, or without one where it is added alone; run by the CI
+# of a pull request as a REQUIRED status check.
 #
 # Usage:
 #   forge-check.sh --base <ref-or-sha> --head <sha> [--instance <dir>]
@@ -154,7 +155,10 @@ could_not_run() { # could_not_run <reason> <next>: the reason, then the one act 
   fc_cleanup; exit 2; }
 
 FC_TMP=""
-fc_cleanup() { [[ -n "$FC_TMP" ]] && rm -rf "$FC_TMP"; FC_TMP=""; return 0; }
+fc_cleanup() { # a gate may leave a directory that refuses deletion: the scratch copy belongs to this check, so its directories are opened first
+  [[ -z "$FC_TMP" ]] || rm -rf "$FC_TMP" 2>/dev/null || { find "$FC_TMP" -type d ! -perm -u+rwx -exec chmod u+rwx {} \; 2>/dev/null; rm -rf "$FC_TMP"; }
+  FC_TMP=""; return 0
+}
 
 # refuse: one token on stdout, exit 1, after every reason has been printed.
 # The custody verifier runs inside the command substitution of the library (a
@@ -191,6 +195,8 @@ done
 # A missing audit is decided where the profile is known (step 2): the forge profile runs no audit and
 # stamps none, and every other profile refuses there with these words, before the trunk is resolved.
 fc_audit_missing() {
+  # A forge config over a larger set: the upgrade refuses that shape, so the step is the one its refusal gives.
+  [[ -z "${FC_OVER_SET:-}" ]] || could_not_run "[SLH-AUDIT-MISSING] cannot find trunk-audit.sh on this branch, and every question of the full set needs it: the .claude/sdd.json this pull request is judged by records the forge check alone over more than that set ($FC_MORE).$FC_MORE_BASE A check that cannot find its own tool has not run." "on this branch remove \"profile\" from .claude/sdd.json for the full set, or set it to \"solo\", take .claude/stamp-record.json out where it is the forge add's, and run /setlist:upgrade, which delivers .claude/hooks/trunk-audit.sh; commit the result, then re-run the check."
   could_not_run "[SLH-AUDIT-MISSING] cannot find trunk-audit.sh (looked in CLAUDE_PLUGIN_ROOT/scripts/, $REPO/.claude/hooks/ and beside this script). A check that cannot find its own tool has not run." "run /setlist:upgrade in the instance to deliver .claude/hooks/trunk-audit.sh, then re-run the check."
 }
 LIB=""
@@ -251,7 +257,18 @@ BASE_NAME=""; BASE_SHA=""
 case "$FC_BASE" in
   *[!0-9a-f]*|"") BASE_NAME="${FC_BASE#refs/heads/}"; BASE_NAME="${BASE_NAME#refs/remotes/origin/}"; BASE_NAME="${BASE_NAME#origin/}" ;;
 esac
-if ! git -C "$REPO" cat-file -e "$HEAD_SHA:.claude/sdd.json" 2>/dev/null; then
+# IS THE FILE IN THAT COMMIT, ONE READER (slh_there of the library). A commit git cannot read is not a commit without the
+# file: taken so, the rules would be read from the head, which the author of the pull request wrote. It stops the check, so
+# it is never called inside a substitution, where an exit ends only the substitution.
+fc_has() { # fc_has <sha> <path>: 0 there, 1 not there
+  local st=0; slh_there "$REPO" "$1" "$2" || st=$?
+  [[ "$st" -ne 2 ]] || fc_unread "$1" "$2"
+  return "$st"
+}
+fc_unread() { # fc_unread <sha> <path>
+  could_not_run "[FC-APPROVAL-BLOCK-UNREAD] could not read $(slh_bound name "$2") at $1, whose rules judge this pull request" "set fetch-depth: 0 on the workflow's checkout step so the checkout holds the whole base, then re-run the check."
+}
+if ! fc_has "$HEAD_SHA" .claude/sdd.json; then
   fc_say "[FC-NOT-AN-INSTANCE]" "the head carries no .claude/sdd.json, so this is not a Setlist instance at this commit and the check has nothing it can read; a pull request that REMOVES or REDIRECTS the instance's config is refused rather than waved through." "merge the trunk into this branch, or restore .claude/sdd.json on it, then push it."
   refuse NOT-AN-INSTANCE
 fi
@@ -275,26 +292,32 @@ esac
 [[ -n "$BASE_SHA" ]] || could_not_run "[FC-REF-UNRESOLVED] the base $(slh_bound text "$FC_BASE") does not resolve to a commit in $REPO (tried the remote's branch, a local branch, and the value itself)" "set fetch-depth: 0 on the workflow's checkout step, then re-run the check."
 
 # Two helpers (the leg trigger reads them as entry points).
-fc_recorded_trunk() { # fc_recorded_trunk <sha> -> the trunk string the config of that commit records ("main" when the key is absent; "" when the file or the value is unusable)
+fc_recorded_trunk() { # fc_recorded_trunk <sha> -> the trunk string the config of that commit records ("main" when the key is absent; "" when the file or the value is unusable; 9 when git did not give the file)
+  local p
   git -C "$REPO" show "$1:.claude/sdd.json" 2>/dev/null | jq -r 'if (.trunk == null) then "main" elif ((.trunk | type) == "string") then .trunk else "" end' 2>/dev/null
+  p=("${PIPESTATUS[@]}"); case "${p[0]}" in 0|141) return "${p[1]}" ;; esac; return 9 # 141: jq had read enough to say no
 }
 fc_resolve_ref() { # fc_resolve_ref <name> -> the full ref git resolves it to, in the pre-push order; "" when it resolves to nothing
-  local v="$1" short cand full
+  local v="$1" short cand full st
   [[ -n "$v" ]] || return 0
   short="${v#refs/heads/}"; short="${short#refs/remotes/origin/}"; short="${short#origin/}"
   for cand in "refs/remotes/origin/$short" "refs/heads/$short" "$v"; do
-    full="$(git -C "$REPO" rev-parse --symbolic-full-name --verify --quiet "$cand" 2>/dev/null)" || full=""
-    [[ -n "$full" ]] && { printf '%s' "$full"; return 0; }
+    full="$(git -C "$REPO" rev-parse --symbolic-full-name --verify --quiet "$cand" 2>/dev/null)"; st=$?
+    # git answers 1 in silence for a name it does not hold. Any other status, or nothing at status 0, is no answer.
+    [[ "$st" -ne 0 || -z "$full" ]] || { printf '%s' "$full"; return 0; }
+    [[ "$st" -eq 1 ]] || return 2
   done
   return 0
 }
+fc_ref_unread() { could_not_run "[FC-REF-UNRESOLVED] git could not say which branch $(slh_bound name "$1") is in $REPO, so whether this is a pull request onto the trunk is not known" "run git fsck in the checkout, or check it out again with fetch-depth: 0, then re-run the check."; }
 # The recorded trunk is text by the pull request author until git resolves it,
 # and jq -r prints a newline in it raw into a CI log the forge parses for
 # workflow commands (a line beginning "::"), so every sentence below prints it
 # through slh_bound in the library.
-HEAD_TRUNK_RAW="$(fc_recorded_trunk "$HEAD_SHA")" || HEAD_TRUNK_RAW=""
-if git -C "$REPO" cat-file -e "$BASE_SHA:.claude/sdd.json" 2>/dev/null; then
-  TRUNK_RAW="$(fc_recorded_trunk "$BASE_SHA")" || TRUNK_RAW=""
+HEAD_TRUNK_RAW="$(fc_recorded_trunk "$HEAD_SHA")" || { [[ $? -ne 9 ]] || fc_unread "$HEAD_SHA" .claude/sdd.json; HEAD_TRUNK_RAW=""; }
+FC_BASED=0; ! fc_has "$BASE_SHA" .claude/sdd.json || FC_BASED=1
+if [[ "$FC_BASED" -eq 1 ]]; then
+  TRUNK_RAW="$(fc_recorded_trunk "$BASE_SHA")" || { [[ $? -ne 9 ]] || fc_unread "$BASE_SHA" .claude/sdd.json; TRUNK_RAW=""; }
   if [[ "$HEAD_TRUNK_RAW" != "$TRUNK_RAW" ]]; then
     fc_say "[FC-NOT-AN-INSTANCE]" "the head records trunk $(slh_bound name "$HEAD_TRUNK_RAW") where the base records $(slh_bound name "$TRUNK_RAW"): a pull request that REDIRECTS the instance's trunk is refused rather than judged under the config it rewrote. The trunk's own tip says which branch is protected; change it there, through a person, not through a pull request the change would exempt." \
 "set trunk in .claude/sdd.json on this branch back to $(slh_bound name "$TRUNK_RAW")."
@@ -315,9 +338,8 @@ fi
 # library decides them, so the refresh, the remove and this check read one verdict from one config.
 FC_PROFILES="solo forge"
 fc_recorded_profile() { # fc_recorded_profile <sha> -> "full" when the key is absent (in every document), the known value, "?" for a value read
-  # that is not a known one, "!" for a config that cannot be read as one JSON object; "" when there is no config
+  # that is not a known one, "!" for a config that cannot be read as one JSON object; asked only of a commit that has one
   local v
-  git -C "$REPO" cat-file -e "$1:.claude/sdd.json" 2>/dev/null || return 0
   v="$(git -C "$REPO" show "$1:.claude/sdd.json" 2>/dev/null | jq -r --arg known "$FC_PROFILES" 'if (type != "object") or (has("profile") | not) then "A" else .profile as $p
       | if (($p | type) == "string") and any(($known | split(" "))[]; . == $p) then "K" + $p else "U" end end' 2>/dev/null)" || { printf '!'; return 0; }
   case "$v" in
@@ -331,7 +353,7 @@ fc_recorded_profile() { # fc_recorded_profile <sha> -> "full" when the key is ab
 }
 HEAD_PROFILE="$(fc_recorded_profile "$HEAD_SHA")" || HEAD_PROFILE=""
 FC_PROFILE_SHA="$BASE_SHA" # the tree the profile is read from, and the tree the forge set is read in below
-if git -C "$REPO" cat-file -e "$BASE_SHA:.claude/sdd.json" 2>/dev/null; then
+if [[ "$FC_BASED" -eq 1 ]]; then
   FC_PROFILE="$(fc_recorded_profile "$BASE_SHA")" || FC_PROFILE=""
   if [[ "$HEAD_PROFILE" == "forge" && "$FC_PROFILE" != "forge" ]]; then
     case "$FC_PROFILE" in
@@ -350,23 +372,25 @@ fi
 # profile came from, the base or on an adoption the head, where no git setting can be read): forge is honoured only
 # where that tree carries no stamp record of another mode and none of the paths below. Where it does, every question is asked, as for the full set, and a report says so.
 FC_FORGE_MORE_PATHS=".githooks/pre-push .claude/hooks/trunk-audit.sh"
-fc_base_carries_more() { # fc_base_carries_more -> prints every finding of what the tree of the profile carries beyond the forge set, and 0; 1 when nothing
+fc_base_carries_more() { # fc_base_carries_more -> FC_MORE, every finding of what the tree of the profile carries beyond the forge set, and 0; 1 when nothing
   local p out=""
-  if git -C "$REPO" cat-file -e "$FC_PROFILE_SHA:.claude/stamp-record.json" 2>/dev/null; then
+  if fc_has "$FC_PROFILE_SHA" .claude/stamp-record.json; then
     git -C "$REPO" show "$FC_PROFILE_SHA:.claude/stamp-record.json" 2>/dev/null | jq -e -s 'length == 1 and (.[0] | type == "object") and .[0].mode == "forge"' >/dev/null 2>&1 \
-      || out=".claude/stamp-record.json records a stamp that is not the forge check alone"
+      || out=".claude/stamp-record.json does not record the mode \"forge\" as the add writes it"
   fi
   for p in $FC_FORGE_MORE_PATHS; do
-    ! git -C "$REPO" cat-file -e "$FC_PROFILE_SHA:$p" 2>/dev/null || out="${out:+$out; }$p is present"
+    ! fc_has "$FC_PROFILE_SHA" "$p" || out="${out:+$out; }$p is present"
   done
-  [[ -n "$out" ]] || return 1
-  printf '%s' "$out"
+  FC_MORE="$out"; [[ -n "$out" ]]
 }
 FC_LIGHT=0
 case "$FC_PROFILE" in
   forge)
-    if FC_MORE="$(fc_base_carries_more)"; then
+    if fc_base_carries_more; then
       fc_report "[FC-PROFILE-FORGE-OVER-SET]" ".claude/sdd.json records profile \"forge\", the forge check alone, and the tree that records it carries more than that set ($FC_MORE), so every question is asked, as for the full set."
+      FC_OVER_SET=1
+      FC_MORE_BASE=" That is read from this branch, so where the forge check alone is meant, mending it here is enough."
+      [[ "$FC_PROFILE_SHA" != "$BASE_SHA" ]] || FC_MORE_BASE=" That is read from the trunk, so a branch that mends it and keeps the forge check alone stops here as well."
     else
       FC_LIGHT=1
     fi ;;
@@ -374,7 +398,7 @@ case "$FC_PROFILE" in
   *) fc_report "[FC-PROFILE-UNKNOWN]" ".claude/sdd.json records a profile this check does not know, so every question is asked, as for the full set." ;;
 esac
 [[ -n "$AUDIT" || "$FC_LIGHT" -eq 1 ]] || fc_audit_missing
-TRUNK_FULL="$(fc_resolve_ref "$TRUNK_RAW")"
+TRUNK_FULL="$(fc_resolve_ref "$TRUNK_RAW")" || fc_ref_unread "$TRUNK_RAW"
 if [[ -z "$TRUNK_FULL" ]]; then
   fc_say "[SLH-TRUNK-NOT-A-BRANCH]" ".claude/sdd.json records trunk $(slh_bound name "$TRUNK_RAW"), which does not resolve to a branch in this checkout, so the trunk this project protects cannot be established and this check would otherwise pass on nothing. \
 A ref path such as refs/remotes/origin/main, a case variant or stray whitespace is not a branch here." "have a person set trunk in .claude/sdd.json on the trunk to the plain branch name, for example \"main\"."
@@ -390,7 +414,7 @@ esac
 # up, so a bidi override or a C1 byte in the trunk would otherwise reach the job log raw.
 TRUNK_SHOWN="$(slh_bound text "$TRUNK_NAME")"
 if [[ -n "$BASE_NAME" ]]; then
-  BASE_FULL="$(fc_resolve_ref "$BASE_NAME")"
+  BASE_FULL="$(fc_resolve_ref "$BASE_NAME")" || fc_ref_unread "$BASE_NAME"
   if [[ "$BASE_FULL" != "$TRUNK_FULL" ]]; then
     # Both names folded in the shell (the one fold of the library), so a tool that dies mid-read cannot make them equal.
     slh_fold "$BASE_FULL"; FC_BASE_FOLD="$SLH_FOLD"; slh_fold "$TRUNK_FULL"
@@ -461,6 +485,8 @@ fc_private_copy() { # fc_private_copy -> the copy at $FC_CLONE, or status 1
   fi
 }
 FC_TMP="$(mktemp -d "${TMPDIR:-/tmp}/setlist-forge-check.XXXXXX" 2>/dev/null)" || could_not_run "[FC-SCRATCH-FAILED] could not create a scratch directory" "point TMPDIR at a writable directory with free space on the runner, then re-run the check."
+# A relative TMPDIR gives a relative name, and git run from another directory would read it from there.
+[[ "$FC_TMP" == /* ]] || FC_TMP="$(CDPATH="" cd -- "$FC_TMP" && pwd)" || could_not_run "[FC-SCRATCH-FAILED] could not read the scratch directory by its whole path" "point TMPDIR at a writable directory with free space on the runner, then re-run the check."
 FC_CLONE="$FC_TMP/merge"
 fc_private_copy >/dev/null 2>&1 || could_not_run "[FC-SCRATCH-FAILED] could not copy the checkout privately into a scratch directory" "point TMPDIR at a writable directory with free space on the runner, then re-run the check."
 git -C "$FC_CLONE" config user.email "forge-check@setlist.invalid"
@@ -471,11 +497,16 @@ git -C "$FC_CLONE" config merge.ff false
 export GIT_AUTHOR_NAME="setlist-forge-check" GIT_AUTHOR_EMAIL="forge-check@setlist.invalid"
 export GIT_COMMITTER_NAME="setlist-forge-check" GIT_COMMITTER_EMAIL="forge-check@setlist.invalid"
 git -C "$FC_CLONE" checkout -q -B "$TRUNK_NAME" "$BASE_SHA" >/dev/null 2>&1 || could_not_run "[FC-SCRATCH-FAILED] could not check out the base $BASE_SHA as $TRUNK_SHOWN in the scratch clone" "set fetch-depth: 0 on the workflow's checkout step, then re-run the check."
-if ! git -C "$FC_CLONE" merge --no-ff --no-commit "$HEAD_SHA" >/dev/null 2>&1; then
+FC_MRC=0; git -C "$FC_CLONE" merge --no-ff --no-commit "$HEAD_SHA" >/dev/null 2>&1 || FC_MRC=$?
+if [[ "$FC_MRC" -ne 0 ]]; then
   git -C "$FC_CLONE" merge --abort >/dev/null 2>&1 || true # fail-open-ok: the refusal is decided on the next line regardless; the abort only tidies the scratch clone that is about to be removed
-  fc_say "[FC-NOT-MERGEABLE]" "the head does not merge onto $TRUNK_SHOWN without conflicts, so there is no merge to verify." "merge $TRUNK_SHOWN into the branch, resolve the conflicts, and push."
+  if [[ "$FC_MRC" -ne 1 ]]; then fc_say "[FC-NOT-MERGEABLE]" "git stopped (exit $FC_MRC) before it merged the head onto $TRUNK_SHOWN, so there is no merge to verify; this is not a conflict." "run git fsck in this checkout to name a missing or damaged object, or set fetch-depth: 0 on the checkout step, then re-run the check."
+  else fc_say "[FC-NOT-MERGEABLE]" "the head does not merge onto $TRUNK_SHOWN without conflicts, so there is no merge to verify." "merge $TRUNK_SHOWN into the branch, resolve the conflicts, and push."; fi
   refuse NOT-MERGEABLE
 fi
+# The merge is asked for, not taken from the status: with none made, everything below would judge the base. A head the base holds makes none.
+[[ "$(git -C "$FC_CLONE" rev-parse --verify --quiet MERGE_HEAD 2>/dev/null)" == "$HEAD_SHA" ]] || git -C "$FC_CLONE" merge-base --is-ancestor "$HEAD_SHA" "$BASE_SHA" 2>/dev/null \
+  || could_not_run "[FC-SCRATCH-FAILED] git made no merge of the head onto $TRUNK_SHOWN in the scratch clone, so there is nothing to judge" "point TMPDIR at a writable directory with free space on the runner, then re-run the check."
 # From here every library question is asked of the SCRATCH CLONE, where the
 # trunk is a local branch at the base and the index holds the merge.
 SLH_REFUSED=0
@@ -486,6 +517,49 @@ FC_CO_BASE=""
 for FC_CO_P in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
   if [[ "$(git -C "$FC_CLONE" cat-file -t "$BASE_SHA:$FC_CO_P" 2>/dev/null)" == blob ]]; then FC_CO_BASE="$FC_CO_P"; break; fi
 done
+
+# --- 3a. the rules of the base ------------------------------------------------
+# A CHANGE TO THE RULES LANDS ALONE AND TAKES EFFECT FROM THE NEXT PULL REQUEST. A pull request is judged by the
+# merged .claude/sdd.json, and where that file loosens a scan key or changes the push gate, by the one of the base
+# as well: the scan runs a second time under the keys of the base (step 6), and the push gate of the base runs
+# beside the merged one (step 7). A pull request that changes the config and nothing else is not asked the gate of
+# the base, so a gate that is red or cannot run can always be replaced. Keys of the base that are not whole judge
+# nothing, so a pull request that repairs them passes.
+#
+# fc_base_file <path> <dest>: 0 with the bytes the base holds at <dest>, 1 where the base lists no such path. A read
+# that fails is neither: the check stops, because a rule nobody could read is not a rule that is absent.
+fc_base_file() {
+  fc_has "$BASE_SHA" "$1" || return 1
+  git -C "$REPO" show "$BASE_SHA:$1" > "$2" 2>/dev/null && [[ -s "$2" ]] && return 0
+  could_not_run "[FC-APPROVAL-BLOCK-UNREAD] could not read $(slh_bound name "$1") at the base $BASE_SHA, whose rules judge this pull request" "set fetch-depth: 0 on the workflow's checkout step so the checkout holds the whole base, then re-run the check."
+}
+fc_rules_unread() { could_not_run "[FC-APPROVAL-BLOCK-UNREAD] jq could not read the scan keys and the push gate of .claude/sdd.json at the base $BASE_SHA, whose rules judge this pull request" "run jq --version on the runner to see the failure, then re-run the check."; }
+unset SLH_SDD
+FC_MERGED_CONFIG="$FC_CLONE/.claude/sdd.json"; FC_BASE_CONFIG=""; FC_SCAN_BASE=""; FC_GATE_BASE=""; FC_RULES=""; FC_ALONE=0
+if [[ -f "$FC_MERGED_CONFIG" ]] && fc_base_file .claude/sdd.json "$FC_TMP/base-sdd.json"; then
+  FC_BASE_CONFIG="$FC_TMP/base-sdd.json"
+  # the scan keys the pull request loosens, in words; empty where it loosens none or either side is not whole
+  # A config that is not whole is refused under its shape; one jq did not read is neither whole nor not, and stops the check.
+  if FC_SAID="$(SLH_SDD="$FC_BASE_CONFIG"; SLH_SCAN_EXCLUSIONS_STATE=""; slh_scan_exclusions_load "$FC_CLONE" 2>&1)"; then
+    FC_SCAN_BASE="$(jq -r --slurpfile b "$FC_BASE_CONFIG" '
+      [ (((.scan_exclusions // []) - ($b[0].scan_exclusions // [])) | if length > 0 then "excludes " + (map(tojson) | join(", ")) + " from the scan" else empty end),
+        (if $b[0].scans.emdash == true and .scans.emdash != true then "turns the em-dash scan off" else empty end) ] | join(" and ") + "."' "$FC_MERGED_CONFIG" 2>/dev/null)" && [[ "$FC_SCAN_BASE" == *. ]] \
+      || { FC_SCAN_BASE=""; ! ( SLH_SCAN_EXCLUSIONS_STATE=""; slh_scan_exclusions_load "$FC_CLONE" ) >/dev/null 2>&1 || fc_rules_unread; } # keys of the merged file that are not whole are refused by the scan itself at step 6
+    FC_SCAN_BASE="${FC_SCAN_BASE%.}"
+  else [[ "$FC_SAID" != *SLH-UNREADABLE-CONFIG* ]] || fc_rules_unread; fi
+  [[ -z "$FC_SCAN_BASE" ]] || FC_RULES="the scan keys"
+  if slh_git_z "$FC_CLONE" diff --cached --ignore-submodules=none --no-renames --name-only -z "$BASE_SHA" && [[ ${#SLH_Z[@]} -eq 1 && "${SLH_Z[0]}" == .claude/sdd.json ]]; then FC_ALONE=1; fi
+  FC_GATE_BASE="$(SLH_SDD="$FC_BASE_CONFIG"; slh_gate_command_for "$FC_CLONE" push 2>"$FC_TMP/gate.said")" \
+    || { FC_GATE_BASE=""; [[ "$(<"$FC_TMP/gate.said")" != *SLH-UNREADABLE-CONFIG* ]] || fc_rules_unread; } # a gate of the base that is not whole names no command, and the merged one is asked at step 7
+  if [[ -n "$FC_GATE_BASE" ]]; then
+    FC_GATE_MERGED="$(slh_gate_command_for "$FC_CLONE" push 2>/dev/null)" || FC_GATE_MERGED="" # fail-open-ok: step 7 refuses a merged gate that is not whole
+    if [[ "$FC_GATE_BASE" == "$FC_GATE_MERGED" ]]; then FC_GATE_BASE=""
+    else
+      FC_RULES="$FC_RULES${FC_RULES:+ and }the push gate"
+      [[ "$FC_ALONE" -eq 0 ]] || FC_GATE_BASE=""
+    fi
+  fi
+fi
 
 # --- 3b. the enforcement-path report ----------
 #
@@ -503,11 +577,15 @@ done
 # read NUL-separated, so a name is its own bytes rather than the git
 # quoting of them; a newline or carriage return inside one is shown as ?, and the
 # path set below replaces every other byte outside it.
-FC_ENF=""
+# The ownership file in its three places and the signers file either config names are listed with them: the first
+# says whose review an edit needs, the second whose signature approves a spec.
+FC_ENF=""; FC_SIGN_B=""; FC_SIGN_M=""
+[[ -z "$FC_BASE_CONFIG" ]] || FC_SIGN_B="$(jq -r '.attestation.verify_with? // empty | strings' "$FC_BASE_CONFIG" 2>/dev/null)" || FC_SIGN_B="" # fail-open-ok: this step is a report; a block that cannot be read is refused at step 4
+FC_SIGN_M="$(jq -r '.attestation.verify_with? // empty | strings' "$FC_MERGED_CONFIG" 2>/dev/null)" || FC_SIGN_M="" # fail-open-ok: as above
 while IFS= read -r -d '' FC_PATH; do
-  [[ "$FC_PATH" =~ ^\.(githooks|claude/hooks|github/workflows)/|^\.claude/sdd\.json$ ]] || continue
+  [[ "$FC_PATH" =~ ^\.(githooks|claude/hooks|github/workflows)/|^\.claude/sdd\.json$|^(\.github/|docs/)?CODEOWNERS$ || "$FC_PATH" == "${FC_SIGN_B#./}" || "$FC_PATH" == "${FC_SIGN_M#./}" ]] || continue
   FC_ENF="$FC_ENF${FC_ENF:+$'\n'}${FC_PATH//[$'\n\r']/?}"
-done < <(git -C "$FC_CLONE" diff --cached --ignore-submodules=none -z --name-only "$BASE_SHA" 2>/dev/null || true) # fail-open-ok: an unreadable diff yields no paths and no report; this step is a report, and every predicate below still judges the merge
+done < <(git -C "$FC_CLONE" diff --cached --ignore-submodules=none --no-renames -z --name-only "$BASE_SHA" 2>/dev/null || true) # fail-open-ok: an unreadable diff yields no paths and no report; this step is a report, and every predicate below still judges the merge
 if [[ -n "$FC_ENF" ]]; then
   FC_ENF_N="$(printf '%s\n' "$FC_ENF" | wc -l | tr -d ' ')"
   # THE PATHS ARE TEXT BY THE PULL REQUEST AUTHOR: a filename shaped as
@@ -521,15 +599,18 @@ if [[ -n "$FC_ENF" ]]; then
   FC_ENF_LIST="$(printf '%s\n' "$FC_ENF_SAFE" | head -n 20 | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
   [[ "$FC_ENF_EDITED" -eq 0 ]] || FC_ENF_LIST="$FC_ENF_LIST (characters outside a path set replaced with ?)"
   [[ "$FC_ENF_N" -gt 20 ]] && FC_ENF_LIST="$FC_ENF_LIST and $((FC_ENF_N - 20)) more"
+  FC_RULES_SAID=""
+  [[ -z "$FC_RULES" ]] || FC_RULES_SAID="It changes $FC_RULES of .claude/sdd.json. A change to the rules lands alone and takes effect from the next pull request: land it in a pull request that changes .claude/sdd.json and nothing else. "
+  [[ -z "$FC_RULES" || "$FC_ALONE" -eq 0 ]] || FC_RULES_SAID="It changes $FC_RULES of .claude/sdd.json and no other file, which is how a change to the rules lands; it takes effect from the next pull request. "
   if [[ "$FC_LIGHT" -eq 1 ]]; then
     fc_report "[FC-ENFORCEMENT-PATH-TOUCHED]" "this pull request changes the enforcement layer ($FC_ENF_LIST). The check that judged it is the pull request's own copy of the check and the workflow, and the forge profile stamps no ownership file, so what makes this edit a reviewed change is a required approving review on the trunk, not this check. \
-Review these paths as the code that judges the pull request."
+${FC_RULES_SAID}Review these paths as the code that judges the pull request."
   elif [[ -n "$FC_CO_BASE" ]]; then
     fc_report "[FC-ENFORCEMENT-PATH-TOUCHED]" "this pull request changes the enforcement layer ($FC_ENF_LIST). The check that judged it is the pull request's own copy of the check, the hooks and the workflow, so what makes this edit a reviewed change is the forge's \"Require review from Code Owners\" setting over the stamped CODEOWNERS, not this check. \
-Review these paths as the code that judges the pull request."
+${FC_RULES_SAID}Review these paths as the code that judges the pull request."
   else
     fc_report "[FC-ENFORCEMENT-PATH-TOUCHED]" "this pull request changes the enforcement layer ($FC_ENF_LIST). The check that judged it is the pull request's own copy of the check, the hooks and the workflow, and the base of this pull request carries no ownership file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS), so no review by a named code owner can be required for this edit: that takes an ownership file naming a reviewer for these paths and the forge's \"Require review from Code Owners\" setting. \
-Review these paths as the code that judges the pull request."
+${FC_RULES_SAID}Review these paths as the code that judges the pull request."
   fi
 fi
 
@@ -843,11 +924,7 @@ SLH_CODEOWNERS_MODE=""
 # whole, an unknown custody) leaves the merged file read as it stands, so a block a pull request adds, switches on or
 # repairs applies to that pull request. The reader is asked in a subshell, its state reset and its own refusal text
 # not printed, so its conditions are written once. Only this key is taken from the base.
-unset SLH_SDD
-FC_MERGED_CONFIG="$FC_CLONE/.claude/sdd.json"
-if [[ -f "$FC_MERGED_CONFIG" ]] && git -C "$REPO" cat-file -e "$BASE_SHA:.claude/sdd.json" 2>/dev/null; then
-  git -C "$REPO" show "$BASE_SHA:.claude/sdd.json" > "$FC_TMP/base-sdd.json" 2>/dev/null \
-    || could_not_run "[FC-APPROVAL-BLOCK-UNREAD] could not read the base's .claude/sdd.json, whose approval block judges this pull request" "run git show $BASE_SHA:.claude/sdd.json in the checkout to see the error, then re-run the check."
+if [[ -n "$FC_BASE_CONFIG" ]]; then
   FC_BASE_ATTEST="$(SLH_SDD="$FC_TMP/base-sdd.json"; SLH_ATTEST_STATE=""; slh_attest_load "$FC_CLONE" >/dev/null 2>&1; printf '%s' "$SLH_ATTEST_STATE")"
   FC_BLOCK_SAME="no"
   if [[ "$FC_BASE_ATTEST" == "on" ]]; then
@@ -867,29 +944,120 @@ if [[ -f "$FC_MERGED_CONFIG" ]] && git -C "$REPO" cat-file -e "$BASE_SHA:.claude
     SLH_SDD="$FC_TMP/judged-sdd.json"
   fi
 fi
+
+# --- 4b. the signers file, read from the base --------------------------------
+# Where the block of the base judges and its custody is a key, the signatures are verified against the signers file
+# THE BASE HOLDS, so a pull request cannot enrol the key that signs its own approval. The library reads that file
+# from the merged tree at the close and from the tip at the walk. The close is handed the bytes of the base beside the
+# scratch clone, and the walk a commit of the scratch clone that is the tip with that one file in place. A base that
+# names a file it does not hold is judged as before, or the pull request that adds the first key could never pass.
+FC_VW=""; FC_VW_SAID=""; FC_WALK_TIP="$HEAD_SHA"; FC_VW_CLOSE=""; FC_DS=//; FC_S1=/
+# fc_followed <repository> <tree> <path> -> "blob <id>" of the file there, a link inside the tree followed as the close
+# follows it in a checkout; another word where the tree holds no such file; status 1 where git did not answer
+fc_followed() { printf '%s\n' "$2:$3" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' --follow-symlinks 2>/dev/null; }
+fc_signers_unread() {
+  could_not_run "[FC-APPROVAL-BLOCK-UNREAD] could not read the signers file $(slh_bound name "$FC_VW") at the base $BASE_SHA, whose keys judge this pull request" "set fetch-depth: 0 on the workflow's checkout step so the checkout holds the whole base, then re-run the check."
+}
+if [[ -n "$FC_BASE_CONFIG" && "$FC_BASE_ATTEST" == "on" ]] && slh_attest_load "$FC_CLONE" && [[ "$SLH_ATTEST_CUSTODY" == signer || "$SLH_ATTEST_CUSTODY" == ci-secret ]]; then
+  FC_VW="$SLH_ATTEST_VERIFY_WITH"
+  while [[ "$FC_VW" == ./* || "$FC_VW" == *//* ]]; do FC_VW="${FC_VW#./}"; FC_VW="${FC_VW//$FC_DS/$FC_S1}"; done
+  case "/$FC_VW/" in //*|*/../*|*/./*|*$'\n'*) FC_VW="" ;; esac # no path of a tree: read as before
+fi
+if [[ -n "$FC_VW" ]]; then
+  FC_B_ID="$(fc_followed "$REPO" "$BASE_SHA" "$FC_VW")" || fc_signers_unread
+  if [[ "$FC_B_ID" == "blob "* ]]; then
+    FC_B_ID="${FC_B_ID#blob }"
+    FC_T_ID="$(git -C "$REPO" rev-parse -q --verify "$HEAD_SHA:$FC_VW" 2>/dev/null)" || FC_T_ID="" # fail-open-ok: no answer differs from the base, and the file of the base is then put in place
+    FC_M_ID="$(git -C "$FC_CLONE" rev-parse -q --verify ":$FC_VW" 2>/dev/null)" || FC_M_ID="" # fail-open-ok: as above
+    # The close reads a working file, and nothing this pull request holds may say which: another name can stand in its
+    # place on a file system that ignores case, and its .gitattributes can make two files hash to one blob. So the close
+    # is always handed the file of the base, decoded as the attributes of the base say, from an empty directory, so a
+    # filter that names a script of the tree by a relative path finds none; a runner whose own git settings point into
+    # the checkout by a whole path is served what they name. A git too old to take the attributes of a commit, or a filter
+    # that fails, leaves the bytes as they are stored.
+    mkdir -p "$(dirname "$FC_TMP/base/$FC_VW")" && git -C "$REPO" cat-file blob "$FC_B_ID" > "$FC_TMP/base/$FC_VW" 2>/dev/null || fc_signers_unread
+    if mkdir -p "$FC_TMP/empty" && FC_GD="$(git -C "$REPO" rev-parse --absolute-git-dir 2>/dev/null)" \
+      && git -C "$FC_TMP/empty" --git-dir="$FC_GD" --work-tree=. --attr-source="$BASE_SHA" cat-file --filters --path="$FC_VW" "$FC_B_ID" > "$FC_TMP/signers.read" 2>/dev/null; then
+      mv -f -- "$FC_TMP/signers.read" "$FC_TMP/base/$FC_VW" || fc_signers_unread
+    fi
+    FC_VW_CLOSE="../base/$FC_VW"
+    if [[ "$FC_T_ID" != "$FC_B_ID" || "$FC_M_ID" != "$FC_B_ID" ]]; then
+      FC_WALK_TIP="$(export GIT_INDEX_FILE="$FC_TMP/walk.index"; git -C "$FC_CLONE" read-tree "$HEAD_SHA" 2>/dev/null \
+        && git -C "$FC_CLONE" update-index --add --replace --cacheinfo "100644,$FC_B_ID,$FC_VW" 2>/dev/null \
+        && t="$(git -C "$FC_CLONE" write-tree 2>/dev/null)" && git -C "$FC_CLONE" commit-tree -p "$HEAD_SHA" -m "the tip, with the signers file of the base" "$t" 2>/dev/null)" && [[ -n "$FC_WALK_TIP" ]] \
+        || could_not_run "[FC-SCRATCH-FAILED] could not put the signers file of the base in the scratch copy the approval walk reads" "point TMPDIR at a writable directory with free space on the runner, then re-run the check."
+    fi
+    if [[ "$(fc_followed "$FC_CLONE" "$(git -C "$FC_CLONE" write-tree 2>/dev/null)" "$FC_VW")" != "blob $FC_B_ID" ]]; then
+      slh_line %p "$FC_VW"; FC_VW_SAID="$SLH_LINE"
+      fc_report "[FC-ATTESTATION-FROM-BASE]" "this pull request changes the signers file $FC_VW_SAID, and the approval signatures are verified against the one its base holds; the change applies from the next pull request. Where this one touches a role path, land the signers change first, in a pull request that touches none."
+    fi
+  else
+    # absent, or a link that leads out of the tree: as before. Listed as a file and not readable is neither.
+    slh_git_z "$REPO" --literal-pathspecs ls-tree -z "$BASE_SHA" -- "$FC_VW" || fc_signers_unread
+    [[ "${SLH_Z[0]-}" != 100* ]] || fc_signers_unread
+  fi
+fi
+# fc_signed <command...>: one approval step, its lines kept where the signers file moved, so that a signature only
+# the signers file of the base refuses is followed by the line that says so.
+fc_signed() {
+  if [[ -z "$FC_VW_CLOSE" ]]; then "$@" || true; return 0; fi # fail-open-ok: recorded in SLH_REFUSED and decided by the caller
+  "$@" 2>"$FC_TMP/signed.err" || true # fail-open-ok: as above
+  sed 's|\.\./base/||g' "$FC_TMP/signed.err" >&2 # the copy of the base is named as the file it is a copy of
+  [[ -n "$FC_VW_SAID" ]] && grep -q 'SLH-ATTEST-UNSIGNED' "$FC_TMP/signed.err" 2>/dev/null || return 0
+  fc_say "[FC-ATTESTATION-FROM-BASE]" "approval signatures are verified here against the $FC_VW_SAID the base holds. This pull request changes that file: the change is its own and takes effect from the next pull request, not from this one, so a key it adds signs nothing here." "land the change to the signers file first, in a pull request that touches no role path; then bring the trunk into this branch and push, or have a key the base lists sign the approval."
+}
 fc_clear_verdict
 # The close verification re-verifies the approval of the closing spec over its FINAL
 # bytes, so under custody C the forge is asked here first; a forge refusal
 # inside it carries its own token (FORGE-UNREACHABLE, FORGE-UNPROTECTED,
 # CHECK-NOT-REQUIRED, ATTEST-REFUSED) rather than that of the close.
-slh_verify_close "$FC_CLONE" "$TRUNK_NAME" "the forge check" || true # fail-open-ok: the refusal is recorded in SLH_REFUSED and decided on the next line, so every reason prints before the one token
+[[ -z "$FC_VW_CLOSE" ]] || SLH_ATTEST_VERIFY_WITH="$FC_VW_CLOSE"
+fc_signed slh_verify_close "$FC_CLONE" "$TRUNK_NAME" "the forge check" # the refusal is recorded in SLH_REFUSED and decided on the next line, so every reason prints before the one token
+[[ -z "$FC_VW_CLOSE" ]] || SLH_ATTEST_VERIFY_WITH="$FC_VW"
 FC_T="$(fc_verdict)"; [[ "$SLH_REFUSED" -eq 0 ]] || refuse "${FC_T:-CLOSE-REFUSED}"
 
 # --- 5. the attestation walk over the range -----------------------------------
 fc_clear_verdict
-slh_attest_walk "$FC_CLONE" "the history this pull request adds to $TRUNK_SHOWN" "$HEAD_SHA" "$BASE_SHA..$HEAD_SHA" || true # fail-open-ok: recorded in SLH_REFUSED and decided on the next line
+fc_signed slh_attest_walk "$FC_CLONE" "the history this pull request adds to $TRUNK_SHOWN" "$FC_WALK_TIP" "$BASE_SHA..$HEAD_SHA" # recorded in SLH_REFUSED and decided on the next line
 FC_T="$(fc_verdict)"; [[ "$SLH_REFUSED" -eq 0 ]] || refuse "${FC_T:-ATTEST-REFUSED}"
 fi
 
 # --- 6. the content scan over the range ---------------------------------------
 slh_scan_walk "$FC_CLONE" "the history this pull request adds to $TRUNK_SHOWN" "$BASE_SHA..$HEAD_SHA" || true # fail-open-ok: recorded in SLH_REFUSED and decided on the next line
 [[ "$SLH_REFUSED" -eq 0 ]] || refuse SCAN-REFUSED
+if [[ -n "$FC_SCAN_BASE" ]]; then
+  # The same range under the keys of the base. What refuses here passed above, so it is in what this pull request takes out of the scan.
+  FC_KEPT="${SLH_SDD:-}"; SLH_SDD="$FC_BASE_CONFIG"
+  # shellcheck disable=SC2034  # both are read by the scan of the sourced library
+  { SLH_SCAN_EXCLUSIONS_STATE=""; SLH_SCAN_CFG_SAID="the .claude/sdd.json of the base"; }
+  slh_scan_walk "$FC_CLONE" "the history this pull request adds to $TRUNK_SHOWN, under the scan keys of the base" "$BASE_SHA..$HEAD_SHA" || true # fail-open-ok: recorded in SLH_REFUSED and decided on the next line
+  if [[ "$SLH_REFUSED" -ne 0 ]]; then
+    fc_say "[SLH-SCAN-EXCLUDED]" "only the scan keys of the base refuse the finding above. This pull request $FC_SCAN_BASE, which its base does not: that change is its own and takes effect from the next pull request, not from this one." "land the change to .claude/sdd.json first, in a pull request that changes that file and nothing else; then bring the trunk into this branch and push."
+    refuse SCAN-REFUSED
+  fi
+  SLH_SDD="$FC_KEPT"; [[ -n "$FC_KEPT" ]] || unset SLH_SDD
+fi
 
 # --- 7. the third gate tier, in the merged worktree ---------------------------
+# The gate of the base, where it runs, has a copy of the merged tree of its own, taken before either gate runs: what
+# one gate writes or removes is not in the tree the other one judges.
+if [[ -n "$FC_GATE_BASE" ]]; then
+  cp -Rp "$FC_CLONE" "$FC_TMP/base-gate" 2>/dev/null || could_not_run "[FC-SCRATCH-FAILED] could not copy the merged tree for the push gate of the base" "point TMPDIR at a writable directory with free space on the runner, then re-run the check."
+  # The copied files are new to the copied index: refreshed, so a gate that asks git what changed is answered as in the clone.
+  git -C "$FC_TMP/base-gate" update-index -q --refresh >/dev/null 2>&1 || true # fail-open-ok: an entry it cannot refresh reads as changed, and a gate that asks refuses
+fi
 if ! slh_run_gate_command "$FC_CLONE" push; then
   refuse GATE-RED
 fi
 [[ "$SLH_REFUSED" -eq 0 ]] || refuse GATE-RED
+# Read for the pass line while the merged tree stands: the gate of the merged config, or the one of the base below.
+FC_RAN="$(slh_gate_command_for "$FC_CLONE" push 2>/dev/null)$FC_GATE_BASE" || FC_RAN="$FC_GATE_BASE" # fail-open-ok: a gate that is not whole was refused above
+if [[ -n "$FC_GATE_BASE" ]]; then
+  if ! ( SLH_SDD="$FC_BASE_CONFIG"; slh_run_gate_command "$FC_TMP/base-gate" push ); then
+    fc_say "[SLH-GATE-COMMAND-FAILED]" "the command above is the push gate of the base, $(slh_bound name "$FC_GATE_BASE"). $(if [[ -n "$FC_GATE_MERGED" ]]; then printf 'The one this pull request writes, %s, passed' "$(slh_bound name "$FC_GATE_MERGED")"; else printf 'This pull request writes none'; fi); that change is its own and takes effect from the next pull request, not from this one." "land the change of the gate first, in a pull request that changes .claude/sdd.json and nothing else, as a command that passes both before and after the rest of this work; then bring the trunk into this branch and push."
+    refuse GATE-RED
+  fi
+fi
 
 # --- 8. the merge committed, and the trunk audit over it ----------------------
 if ! git -C "$FC_CLONE" diff --cached --ignore-submodules=none --quiet 2>/dev/null; then
@@ -1051,6 +1219,8 @@ FC_CUSTODY="none declared"
 [[ "$FC_LIGHT" -eq 1 ]] || slh_attest_load "$FC_CLONE" >/dev/null 2>&1 || true # fail-open-ok: only the custody NAME for the pass line is read here; the refusals of the load itself already decided steps 4 and 5
 [[ "$FC_LIGHT" -eq 0 && "$SLH_ATTEST_STATE" == "on" ]] && FC_CUSTODY="$SLH_ATTEST_CUSTODY"
 unset SLH_SDD # the custody named is the one the approval steps judged under; nothing after reads the copy
+# The forge check alone asks no custody, so its reports name none.
+FC_UNDER="Under custody \"$FC_CUSTODY\" the"; [[ "$FC_LIGHT" -eq 0 ]] || FC_UNDER="The"
 if [[ "$FC_FORGE" == "github" ]]; then
   fc_query_rules
   if [[ "$FC_RULES_STATE" == "ok" ]]; then
@@ -1059,13 +1229,13 @@ if [[ "$FC_FORGE" == "github" ]]; then
       # trunk protection is not part of any claim this instance makes, so the
       # fact is reported and the verdict rests on the predicates above.
       if [[ "$FC_PROTECTED" != "1" ]]; then
-        fc_report "[FC-FORGE-UNPROTECTED]" "$TRUNK_SHOWN is not protected on this forge: nothing requires a review or this check to land on it. Under custody \"$FC_CUSTODY\" the verdict above stands; the merge button enforces it only where this check is required."
+        fc_report "[FC-FORGE-UNPROTECTED]" "$TRUNK_SHOWN is not protected on this forge: nothing requires a review or this check to land on it. $FC_UNDER verdict above stands; the merge button enforces it only where this check is required."
       else
-        [[ "${FC_REVIEWS:-0}" -ge 1 ]] || fc_report "[FC-NO-REVIEW-REQUIRED]" "$TRUNK_SHOWN requires no approving review. Under custody \"$FC_CUSTODY\" the verdict above stands."
+        [[ "${FC_REVIEWS:-0}" -ge 1 ]] || fc_report "[FC-NO-REVIEW-REQUIRED]" "$TRUNK_SHOWN requires no approving review. $FC_UNDER verdict above stands."
         [[ "$FC_CHECK_REQUIRED" == "1" ]] || fc_report "[FC-CHECK-NOT-REQUIRED]" "$TRUNK_SHOWN is protected but does not require the check named \"setlist forge check\", so the merge button does not enforce what this check verifies. Add it to the required status checks; a required check that is not required is a report."
         # The report half of TE4, beside the review count. Same root-cause rule as
         # the refusing arm: silent while the check is not required at all.
-        [[ "$FC_CHECK_REQUIRED" != "1" || "$FC_STRICT" == "1" ]] || fc_report "[FC-STRICT-NOT-REQUIRED]" "$TRUNK_SHOWN requires this check but does not require branches to be up to date before merging, so two pull requests can both be green against a stale base. Under custody \"$FC_CUSTODY\" the verdict above stands; turn the setting on where this check is the notary."
+        [[ "$FC_CHECK_REQUIRED" != "1" || "$FC_STRICT" == "1" ]] || fc_report "[FC-STRICT-NOT-REQUIRED]" "$TRUNK_SHOWN requires this check but does not require branches to be up to date before merging, so two pull requests can both be green against a stale base. $FC_UNDER verdict above stands; turn the setting on where this check is the notary."
       fi
     fi
     # The report half of the code-owner review refusal, under EVERY custody (under
@@ -1086,13 +1256,18 @@ if [[ "$FC_FORGE" == "github" ]]; then
       fc_report "[FC-REBASE-MERGE-ENABLED]" "this repository allows rebase merges; a rebase merge lands every commit of this branch on $TRUNK_SHOWN as direct feature code and the next check will refuse the trunk. Disable rebase merging, or merge with a merge commit."
     fi
   elif [[ "$FC_CUSTODY" != "forge" ]]; then
-    fc_print "setlist forge check report" "the forge did not answer the protection query (${FC_RULES_DETAIL:-$FC_RULES_STATE}); under custody \"$FC_CUSTODY\" nothing above depends on it."
+    fc_print "setlist forge check report" "the forge did not answer the protection query (${FC_RULES_DETAIL:-$FC_RULES_STATE}). $FC_UNDER verdict above does not depend on it."
   fi
 fi
 
 # --- 10. PASS ---------------------------------------------------------------
 fc_cleanup
-if [[ "$FC_LIGHT" -eq 1 ]]; then printf "PASS (profile: forge; no spec question asked)\n"; exit 0; fi
+if [[ "$FC_LIGHT" -eq 1 ]]; then
+  # A green with no push gate ran no test of the project, so the line says which of the two it was (read at step 7).
+  if [[ -n "$FC_RAN" ]]; then printf 'PASS (profile: forge; no spec question asked; the push gate ran)\n'
+  else printf 'PASS (profile: forge; no spec question asked; no push gate named)\n'; fi
+  exit 0
+fi
 case "$FC_CUSTODY" in
   forge) printf 'PASS (custody: forge, verified at the forge)\n' ;;
   "none declared") printf 'PASS (custody: none declared)\n' ;;

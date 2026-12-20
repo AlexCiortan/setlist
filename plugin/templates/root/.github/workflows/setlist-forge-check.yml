@@ -2,13 +2,16 @@
 # Setlist: the forge check, run as a REQUIRED status check on every pull request.
 #
 # This workflow carries NO mechanism byte. It runs the check your instance
-# already carries at .claude/hooks/forge-check.sh (stamped beside the trunk
-# audit by scripts/stamp.sh and refreshed by refresh-instance.sh), which reads
+# already carries at .claude/hooks/forge-check.sh (stamped by scripts/stamp.sh
+# and refreshed by refresh-instance.sh). In the full and the solo set it reads
 # the same stamped copies pre-push reads (.githooks/setlist-hook-lib.sh and
 # .claude/hooks/trunk-audit.sh) and asks the same questions of the merge this
 # pull request would make: the close verification, the attestation walk, the
-# content scan, the third gate tier and the trunk audit. One token on stdout;
-# anything that is not PASS refuses.
+# content scan, the third gate tier and the trunk audit. Where the repository
+# carries the forge check alone there is no trunk audit, and it asks no spec
+# question: it runs the content scan, the push gate and the diagram parse, and
+# reports how the trunk is protected. One token on stdout; anything that is not
+# PASS refuses.
 #
 # WHAT TO REQUIRE, AND WHERE. Branch protection requires status checks BY NAME,
 # and a renamed job silently stops being required. The job below is named
@@ -24,10 +27,12 @@
 # pull request's OWN copy of the check, the hooks and this file, so an edit to
 # any of them is a reviewed change only where the trunk requires review from
 # Code Owners. Under "forge" custody the check verifies that all three are
-# required and refuses when they are not.
+# required and refuses when they are not. The solo set and the forge check alone
+# stamp no CODEOWNERS: there the one approving review is what reads such an edit,
+# unless the repository has an ownership file of its own.
 #
 # There is no escape variable. To skip the check, edit this file, which the
-# stamped .github/CODEOWNERS makes a reviewed change under that setting.
+# review the trunk requires is there to read.
 name: setlist forge check
 
 on:

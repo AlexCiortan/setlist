@@ -214,7 +214,7 @@ if [[ "$S33_RC" -eq 1 ]] && s33_has 'SLH-ATTEST-MISSING' && s33_has '[FC-ATTESTA
   ok "0250 0241-b: an unapproved close that deletes the approval block is judged under the base's block and refused (SLH-ATTEST-MISSING, the report said)"
 else bad "0250 0241-b: an unapproved close that deletes the approval block is refused" "$(s33_why)"; fi
 # A jq that dies while the base block is read: the check could not run (exit 2), never the merged file read instead.
-s33_shim "$WORK/s33-jqdie" jq 'slurpfile'
+s33_shim "$WORK/s33-jqdie" jq 'differs'
 S33_OUT="$(cd "$S33_F" && s33 env PATH="$WORK/s33-jqdie:$PATH" FC_STUB_MODE=ok bash "$S33_F/.claude/hooks/forge-check.sh" --instance "$S33_F" --base main --head spec/0003-free --forge github --repo o/r --forge-query "$FC_STUB" 2>&1)"; S33_RC=$?
 if [[ "$S33_RC" -eq 2 ]] && s33_has 'could not run: [FC-APPROVAL-BLOCK-UNREAD] jq could not read the approval block' && ! s33_has 'PASS'; then
   ok "0250 0241-b: a jq that dies while the base block is read leaves the check could not run (exit 2), never the merged block read"
@@ -355,9 +355,20 @@ if s33_copy symref; then
   if [[ "$S33_RC" -eq 0 ]] && grep -E 'setlist pre-push: rows ' <<< "$S33_OUT" | grep -q 'D8' && s33_has 'audited'; then
     ok "0250 row 5: a forced rewrite through the alias is audited as a forced rewrite of the trunk by name is"
   else bad "0250 row 5: a forced rewrite through the alias is audited as the trunk" "$(s33_why)"; fi
-  s33_push --dry-run origin :master
-  if grep -E 'setlist pre-push: rows ' <<< "$S33_OUT" | grep -q 'master B1'; then ok "0250 row 5: a deletion through the alias is read as B1 reads a deletion of the trunk by name"
-  else bad "0250 row 5: a deletion through the alias is read as B1" "$(s33_why)"; fi
+  # A deletion through the alias deletes the trunk itself on the remote (intake row 38): refused as B8, the remote's main kept.
+  s33_push origin :master
+  if [[ "$S33_RC" -ne 0 ]] && s33_has '[SLH-TRUNK-ALIAS-DELETE]' && grep -E 'setlist pre-push: rows ' <<< "$S33_OUT" | grep -q 'master B8' \
+     && s33 git --git-dir="$S33_D.git" rev-parse -q --verify refs/heads/main >/dev/null; then
+    ok "0250 row 38: a deletion through the remote's symbolic ref onto main is refused (B8) and the remote's main is kept"
+  else bad "0250 row 38: a deletion through the alias onto the trunk is refused as B8" "$(s33_why)"; fi
+  s33_push --dry-run origin :side
+  if [[ "$S33_RC" -eq 0 ]] && grep -E 'setlist pre-push: rows ' <<< "$S33_OUT" | grep -q 'side B1' && ! s33_has 'SLH-TRUNK-ALIAS-DELETE'; then
+    ok "0250 row 38 control: a deletion of a symbolic ref onto a branch that is not the trunk stays B1"
+  else bad "0250 row 38 control: a deletion of an alias onto another branch stays B1" "$(s33_why)"; fi
+  s33_push --dry-run origin :main
+  if grep -E 'setlist pre-push: rows ' <<< "$S33_OUT" | grep -q 'main B1' && ! s33_has 'SLH-TRUNK-ALIAS-DELETE'; then
+    ok "0250 row 38 control: a deletion of the trunk by name stays B1, left to the remote"
+  else bad "0250 row 38 control: a deletion of the trunk by name stays B1" "$(s33_why)"; fi
 fi
 fi; shard_region_end
 # <<< SHARD-END symref-0250
@@ -500,17 +511,38 @@ for S33_PRE in '<!-- | 0000 | Example | ACTIVE | x | -->\n' '<!--\n| 0000 | Exam
   else bad "0250 row 14: an example row hidden from the rendered page is not the active spec" "$(printf '%s' "$S33_OUT" | head -c 200)"; fi
 done
 # PARITY: the hook reads no library, so its reading of live text is held to the library's by the same pages.
-S33_HOOK_AWK="$(awk '/^SPEC_NUM="\$\(awk \047$/ { f = 1; next } f && /^\047 "\$PROJ\/specs\/STATUS.md"/ { exit } f' "$ROOT/templates/hooks/regrounding-hook.sh")"
+# The hook carries the library's live-text program as a copy (intake row 40): the two are held byte-equal, and the
+# hook's row reader runs over that copy's output, as the library's ACTIVE reader runs over its own.
+S33_HOOK_LIVE="$(grep -m1 "^RG_LIVE_TEXT_AWK='" "$ROOT/templates/hooks/regrounding-hook.sh" | sed -e "s/^RG_LIVE_TEXT_AWK='//" -e "s/'\$//")"
+S33_LIB_LIVE="$(grep -m1 "^SLH_LIVE_TEXT_AWK='" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^SLH_LIVE_TEXT_AWK='//" -e "s/'\$//")"
+if [[ -n "$S33_HOOK_LIVE" && "$S33_HOOK_LIVE" == "$S33_LIB_LIVE" ]]; then ok "0259 row 40: the session start's copy of the live-text program is byte-equal to the library's"
+else bad "0259 row 40: the session start's copy of the live-text program is byte-equal to the library's" "hook ${#S33_HOOK_LIVE} bytes, library ${#S33_LIB_LIVE} bytes"; fi
+S33_HOOK_ROW="$(awk '/^SPEC_NUM="\$\(awk "\$RG_LIVE_TEXT_AWK"/ { f = 1; next } f && /^\047 2>\/dev\/null \|\| true\)"$/ { exit } f' "$ROOT/templates/hooks/regrounding-hook.sh")"
 S33_LIB_AWK="$( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1; printf '%s' "$SLH_LIVE_TEXT_AWK" )"
 S33_PAR_BAD=""; S33_PAR_N=0
 for S33_PRE in '' '<!-- | 0000 | E | ACTIVE | x | -->\n' '<!--\n| 0000 | E | ACTIVE | x |\n-->\n' 'text <!-- open\n| 0000 | E | ACTIVE | x |\nstill -->\n' '```\n| 0000 | E | ACTIVE | x |\n```\n' '~~~\n| 0000 | E | ACTIVE | x |\n~~~\n' '````\n```\n| 0000 | E | ACTIVE | x |\n````\n' '```\n| 0000 | E | ACTIVE | x |\n' '| 0001 | First | ACTIVE | x |\n' '# Status\n\nThe fence opener on its own, indented as code:\n\n    ```\n' '# Status\n\n- an example of a fence:\n\n      ```sh\n' '```\n| 0000 | E | ACTIVE | x |\n    ```\n' '\t```\n'; do
   S33_PAR_N=$((S33_PAR_N + 1)); printf '%b\n%b' "$S33_PRE" "$S33_ROW" > "$WORK/s33-page.md"
-  S33_H1="$(awk "$S33_HOOK_AWK" "$WORK/s33-page.md" 2>/dev/null)"
+  S33_H1="$(awk "$S33_HOOK_LIVE" "$WORK/s33-page.md" 2>/dev/null | awk "$S33_HOOK_ROW" 2>/dev/null)"
   S33_L1="$(awk "$S33_LIB_AWK" "$WORK/s33-page.md" | awk -F'|' 'function t(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x } NF >= 4 && toupper(t($4)) == "ACTIVE" { print t($2); exit }')"
   [[ "$S33_H1" == "$S33_L1" ]] || S33_PAR_BAD="$S33_PAR_BAD [page $S33_PAR_N: hook=$S33_H1 library=$S33_L1]"
 done
-if [[ -n "$S33_HOOK_AWK" && -z "$S33_PAR_BAD" ]]; then ok "0250 row 14 parity: the hook's active row and the library's live text agree on $S33_PAR_N pages (comments, fences, an unclosed fence, the real row, fence characters indented four spaces or under a list item or after a tab, a closing line indented four spaces)"
+if [[ -n "$S33_HOOK_ROW" && -z "$S33_PAR_BAD" ]]; then ok "0250 row 14 parity: the hook's active row and the library's live text agree on $S33_PAR_N pages (comments, fences, an unclosed fence, the real row, fence characters indented four spaces or under a list item or after a tab, a closing line indented four spaces)"
 else bad "0250 row 14 parity: the hook's active row and the library's live text agree" "${S33_PAR_BAD:- no program found in the hook}"; fi
+# Row 40: the pages where the two readers differed. A four-space fence line inside a list item hides the row after
+# it, and the session start named it; now both read through one program. The library's program is a frozen reader
+# (shard 14), so the two pages it hides that a rendered page shows, a quote's fence and a four-space line in a
+# paragraph, are read alike by both and carried; this case holds the agreement. Red first: the session start named
+# the row on all three.
+S33_R40_BAD=""
+for S33_P in '- an item\n\n    ```\n    | 0002 | Two | ACTIVE | x |\n' '> ```\n> quoted\n\n    ```\n| 0002 | Two | ACTIVE | x |\n' 'a paragraph\n    ```\n| 0002 | Two | ACTIVE | x |\n'; do
+  printf '%b' "$S33_P" > "$WORK/s33-r40.md"
+  S33_H1="$(awk "$S33_HOOK_LIVE" "$WORK/s33-r40.md" 2>/dev/null | awk "$S33_HOOK_ROW" 2>/dev/null)"
+  S33_L1="$(awk "$S33_LIB_AWK" "$WORK/s33-r40.md" | awk -F'|' 'function t(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x } NF >= 4 && toupper(t($4)) == "ACTIVE" { print t($2); exit }')"
+  [[ "$S33_H1" == "$S33_L1" ]] || S33_R40_BAD="$S33_R40_BAD [hook=${S33_H1:-none} library=${S33_L1:-none}]"
+  case "$S33_P" in -*) [[ -z "$S33_H1" ]] || S33_R40_BAD="$S33_R40_BAD [list item: hook=$S33_H1]" ;; esac
+done
+if [[ -n "$S33_HOOK_ROW" && -z "$S33_R40_BAD" ]]; then ok "0259 row 40: the session start and the library read the three pages alike, and a list item's four-space fence hides its row"
+else bad "0259 row 40: the session start and the library read the three pages alike" "${S33_R40_BAD:- no row reader found in the hook}"; fi
 fi; shard_region_end
 # <<< SHARD-END status-active-0250
 

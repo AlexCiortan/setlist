@@ -1,7 +1,8 @@
 # The secret scan's corpus (spec 0228, M15), read by test/suite/28-sweep-0228.sh in one loop.
 # One entry a line, tab-separated: "pass<TAB><line>" must draw no class; "refuse<TAB><class><TAB><line>"
 # must draw that class; "crlf<TAB>pass<TAB><line>" and "crlf<TAB>refuse<TAB><class><TAB><line>" are read with a
-# carriage return appended (spec 0248), since a raw one in this file would not survive core.autocrlf. The loop
+# carriage return appended (spec 0248), since a raw one in this file would not survive core.autocrlf. "@NL@" in a
+# line is a line break (in a crlf line, a carriage return and a line break). The loop
 # removes the marker ~~ from every line: a refusing line is stored
 # split so no file in this tree carries a key-shaped literal (spec 0193), and a passing line naming a
 # variable is split so the file never pairs a credential-named variable with a remote host, which the
@@ -285,3 +286,84 @@ refuse	a high-entropy value on a secret-named key	api_key = /T3WaFxqP+SZbc~~/r7k
 refuse	a high-entropy value on a secret-named key	password = /T3WaFxqP+SZbc~~/r7kylRFQTddtu
 pass	api_key = "/opt/x509/v1/ImportPaBundle.json"
 pass	token = "/usr/lib/x86_64/libssl3/certs2.pem"
+# The guards of intake rows 30, 35, 36, 37 and 171, the nearest secret shapes to the names those rows would pass: each refused.
+refuse	a high-entropy value on a secret-named key	token = Xk9~~vQ2mLp7RtZ4wNb8cAa1
+refuse	a high-entropy value on a secret-named key	api_key = 3f8a~~1c9e0b7d4f2a6c5e8b1d0a9f7c3e
+refuse	a high-entropy value on a secret-named key	token = q7v_k2m9x~~p4w_z8n3b6
+refuse	a high-entropy value on a secret-named key	password = "QwErTyUiOp~~AsDfGhJkLzXcVbNmPlOkIjUh"
+refuse	a high-entropy value on a secret-named key	password = aB3dE5fG.~~hI7jK9lM.nO1pQ2rS
+refuse	a high-entropy value on a secret-named key	password = aB3dE5fG/~~hI7jK9lM/nO1pQ2rS/tU4vW6xY
+refuse	a high-entropy value on a secret-named key	api_key = "ABCD1234_~~EFGH5678_IJKL9012"
+refuse	a high-entropy value on a secret-named key	api_key = "AB12_CD34_~~EF56_GH78_IJ90"
+refuse	a high-entropy value on a secret-named key	api_key = "QK7Z~~R2M9XW4T8VB3NJ6P5H"
+refuse	a high-entropy value on a secret-named key	token = k2mxpwzrn~~bvq_tlhdgfs
+refuse	a high-entropy value on a secret-named key	api_key = "QK7ZR2~~M9XW4T8_V2"
+refuse	a high-entropy value on a secret-named key	password = bjoi5Scd.~~YGS4dVlw.OSJSOpHI
+refuse	a high-entropy value on a secret-named key	password = "QWErTYUiOP~~ASdFGHjKLZxCV"
+# Read since intake rows 31 to 34, 169, 170 and 0257-L1-F1 and F6: each refused, and each guard beside it passes.
+refuse	a Slack token	refresh = "xo~~xe-1-Ab3dE5fG7hJ9kL2mN4pQ6rS8tU0vW"
+refuse	a Slack webhook address	URL = "https://hooks.sl~~ack.com/services/T0~~0000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+refuse	a Slack webhook address	webhook: https://hooks.sl~~ack.com/services/T0~~1A2B3C4/B5D6E7F8/abcdefghijklmnopqrstu
+refuse	a high-entropy value on a secret-named key	let api_key: &'static str = "Xk9~~vQ2mLp7RtZ4wNb8c";
+refuse	a high-entropy value on a secret-named key	static API_KEY: &'static str = "Xk9~~vQ2mLp7RtZ4wNb8c";
+refuse	a high-entropy value on a secret-named key	os.environ.setdefault("API_KEY", "Xk9~~vQ2mLp7RtZ4wNb8c")
+pass	assert.Equal(t, "token", "e3b0c44298fc1c149afbf4c8996fb924")
+pass	["token", "TokenTypeV2Bearer"],
+refuse	a high-entropy value on a secret-named key	Map.of("api_key", "Xk9~~vQ2mLp7RtZ4wNb8c")
+refuse	a high-entropy value on a secret-named key	config.set("api_key", "Xk9~~vQ2mLp7RtZ4wNb8c")
+# Blanks between a quoted name and its comma (leg 1 of 2.21.0, F3): read as the unspaced call is.
+refuse	a high-entropy value on a secret-named key	config.set("api_key" , "Xk9~~vQ2mLp7RtZ4wNb8c")
+refuse	a high-entropy value on a secret-named key	set('password'   , 'Zq8~~xK2mP9vL4nR7tW3yB')
+pass	set("password" , "x")
+refuse	a high-entropy value on a secret-named key	token: Record<string, string> = "Xk9~~vQ2mLp7RtZ4wNb8c"
+refuse	a high-entropy value on a secret-named key	var apiKey, region string = "Xk9~~vQ2mLp7RtZ4wNb8c", "eu"
+pass	public Client(string apiKey, string fingerprint = "9f86d081884c7d65")
+pass	void init(const char *secret, int mode = 0x1a2b3c4d5e6f7a8b9c)
+refuse	a high-entropy value on a secret-named key	export API_TOKEN="Ab3Cd5Ef~~7Gh9Jk2Lm4" OTHER= \
+refuse	a high-entropy value on a secret-named key	api_key = """Xk9~~vQ2mLp7RtZ4wNb8c"""
+refuse	a high-entropy value on a secret-named key	API_KEY_PROD=Xk9~~vQ2mLp7RtZ4wNb8c
+refuse	a high-entropy value on a secret-named key	API_KEY_PRODUCTION=Xk9~~vQ2mLp7RtZ4wNb8c
+refuse	a high-entropy value on a secret-named key	$config{api_key} = "Xk9~~vQ2mLp7RtZ4wNb8c";
+refuse	a high-entropy value on a secret-named key	public string ApiKey { get; set; } = "Xk9~~vQ2mLp7RtZ4wNb8c";
+refuse	a high-entropy value on a secret-named key	char password[] = "Xk9~~vQ2mLp7RtZ4wNb8c";
+refuse	a high-entropy value on a secret-named key	char password[64] = "Xk9~~vQ2mLp7RtZ4wNb8c";
+refuse	a high-entropy value on a secret-named key	const char api_key[] = "Xk9~~vQ2mLp7RtZ4wNb8c";
+pass	os.getenv("API_KEY", "default")
+pass	headers.get("token", "")
+pass	function f(token: string, retries = 3)
+pass	token_count = 4096
+pass	password_hint = "the usual"
+pass	def f(token, x=5):
+pass	user, password = get()
+pass	int count = 42;
+# The webhook host in any letter case, with a port, and with each slash escaped by a backslash as JSON writes it
+# (leg 2 of 2.21.0, F4): each refused as the plain address is. A JSON address on another host and a placeholder pass.
+refuse	a Slack webhook address	{"url": "https:\/\/hooks.sl~~ack.com\/services\/T0~~1234567\/B01234567\/aB3xK9mQ2zL7pR4tW8vY1cN6"}
+refuse	a Slack webhook address	url = "https://HOOKS.SL~~ACK.COM/services/T0~~1234567/B01234567/aB3xK9mQ2zL7pR4tW8vY1cN6"
+refuse	a Slack webhook address	url = "https://hooks.sl~~ack.com:443/services/T0~~1234567/B01234567/aB3xK9mQ2zL7pR4tW8vY1cN6"
+pass	{"url": "https:\/\/example.com\/services\/ok"}
+pass	see https://hooks.sl~~ack.com/services/YOUR/WEBHOOK/URL
+# An environment suffix in camel case (leg 2 of 2.21.0, F10): read as token_prod is. A word that starts with token passes.
+refuse	a high-entropy value on a secret-named key	tokenProd = "aB3xK9mQ2zL7~~pR4tW8vY1cN6"
+refuse	a high-entropy value on a secret-named key	const apiKeyProd = "aB3xK9mQ2zL7~~pR4tW8vY1cN6";
+pass	tokenizer = "abc"
+pass	tokenProd = "abc"
+# A blank before the bracket of an array size, and blanks inside it (leg 1 of 2.21.0, F8): read as password[32] is.
+refuse	a high-entropy value on a secret-named key	password [32] = "Zq8xK2mP~~9vL4nR7tW3yB"
+refuse	a high-entropy value on a secret-named key	char token [32] = "Zq8xK2mP~~9vL4nR7tW3yB";
+refuse	a high-entropy value on a secret-named key	password[ 32 ] = "Zq8xK2mP~~9vL4nR7tW3yB"
+pass	token [link]: "see the notes"
+# A Go list of names in the := and const forms (leg 2 of 2.21.0, F5): the first name reads the first value. A list
+# assigned from a lookup passes.
+refuse	a high-entropy value on a secret-named key	apiKey, other := "aB3xK9mQ2zL7~~pR4tW8vY1cN6", "x"
+refuse	a high-entropy value on a secret-named key	const apiKey, other = "aB3xK9mQ2zL7~~pR4tW8vY1cN6", "x"
+pass	apiKey, err := os.LookupEnv("API_KEY")
+pass	const apiKey, other = os.Getenv("API_KEY"), "x"
+# The keyed line continued by a backslash, through a commit as through the reader (the 2.21.0 scoped leg, F2 to F4).
+# "@NL@" is a line break; a "crlf" line has CR LF ends.
+refuse	a high-entropy value on a secret-named key	api_key = \@NL@    "Xk9~~vQ2mLp7RtZ4wNb8c"
+refuse	a high-entropy value on a secret-named key	password: \@NL@  Zq8xK2~~mP9vL4nR7tW3yB
+crlf	refuse	a high-entropy value on a secret-named key	api_key = \@NL@    "Xk9~~vQ2mLp7RtZ4wNb8c"
+crlf	refuse	a high-entropy value on a secret-named key	password: \@NL@  Zq8xK2~~mP9vL4nR7tW3yB
+pass	region = \@NL@    "Xk9~~vQ2mLp7RtZ4wNb8c"
+crlf	pass	region = \@NL@    "Xk9~~vQ2mLp7RtZ4wNb8c"

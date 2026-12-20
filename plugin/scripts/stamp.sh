@@ -15,14 +15,16 @@
 #             in an older answers file, the legacy opusplan_verified=yes|no
 #   Optional: src_role (default src), tests_role (default tests),
 #             trunk=<the local branch this project merges onto> (absent,
-#             the stamp reads origin/HEAD, then the branch HEAD names),
+#             the stamp reads origin/HEAD, then the branch HEAD names,
+#             and refuses where that one may be a feature branch),
 #             mode=new|retrofit (default new), and system_spec=<path or URL>
 #             (the system spec of a system of repositories,
 #             recorded in .claude/sdd.json as given; absent or empty writes
 #             no key), and emdash_scan=yes|no (default no: the
 #             em-dash scan, written to .claude/sdd.json as scans.emdash either way), and
 #             user_email=<handle> (the driver handle the interview asked for, written as
-#             identity.user_email; absent or empty writes no key)
+#             identity.user_email; absent or empty writes no key), and profile=<name> (absent,
+#             the full set of files; the names and what each holds are in Part 8b)
 #
 # Substitution runs ONLY on templates named *.tmpl (suffix stripped at the
 # destination). Everything else, notably templates/hooks/ and templates/git-hooks/,
@@ -60,8 +62,27 @@ SLH_READERS_ONLY=$$
 die() { # die <message> [<next>]: the message, then the Next text, when given, on its own line
   if [ "$(type -t slh_say)" = function ]; then slh_say 2 "stamp.sh" "%t Next: %t" "$1" "${2:-}"
   else printf '%s\n' "stamp.sh: [ST-PLUGIN-TREE-INCOMPLETE] the hook library of the plugin tree did not load, so this refusal is not printed." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; fi
-  exit 1
+  STAMP_SAID=1; exit 1
 }
+# A COMMAND THAT FAILS WHERE NO LINE ANSWERS FOR IT ends this script by errexit: the way out names it, never silence.
+# The older bash ends at 0 on an unset value under an exit trap, so a 0 counts only once the last line set STAMP_SAID.
+STAMP_SAID=0; STAMP_SIG=""; STAMP_T=""; CONFIG_BUILD_DIR=""; STAMP_REC_DUE=0
+stamp_cleanup() {
+  local rc=$? cmd="${BASH_COMMAND%%[[:space:]]*}"
+  if [[ -n "$CONFIG_BUILD_DIR" ]]; then rm -f -- "$CONFIG_BUILD_DIR/sdd.json"; rmdir -- "$CONFIG_BUILD_DIR" 2>/dev/null || true; fi # fail-open-ok: a directory something else filled is left, which is what it holds
+  [[ -z "$STAMP_T" ]] || rm -f -- "$STAMP_T"
+  [[ "$STAMP_REC_DUE" -eq 0 ]] || ( STAMP_REC_DUE=0; stamp_record ) || true # fail-open-ok: it said why, and the status of the run stands
+  [[ "$rc:$STAMP_SAID" != 0:0 ]] || rc=1
+  case "$rc:$STAMP_SAID" in 4:*|*:1) ;; *) printf 'stamp.sh: ' >&2; if declare -F setlist_stop_say >/dev/null; then setlist_stop_say "$rc" "$cmd" "$STAMP_SIG"; else printf '[ST-TOOL-MISSING] a command this script runs failed before it wrote anything.\nNext: run git --version and jq --version here, then run the same command again.\n' >&2; fi ;; esac # fail-open-ok: the status of the run stands
+  exit "$rc"
+}
+# git says a ref is no symbolic one with status 1 and no word; any other end without a name is a read that failed.
+stamp_symref() { # stamp_symref <ref> -> STAMP_SYMREF, the short name the ref points at, empty when it points at none
+  local s=0; STAMP_SYMREF="$(git -C "$TARGET" symbolic-ref -q --short "$1" 2>/dev/null)" || s=$?
+  [[ "$s" -ne 0 || -n "$STAMP_SYMREF" ]] && [[ "$s" -le 1 ]] \
+    || die "[ST-GIT-FAILED] refusing to stamp: git did not say what $(setlist_shown path "$1") points at, so the branch this project merges onto is unknown. Nothing has been written." "run git symbolic-ref HEAD in this repository to see what fails, or set trunk= in .claude/stamp-answers.txt, then run the stamp again."
+}
+trap stamp_cleanup EXIT; trap 'STAMP_SIG=INT; exit 130' INT; trap 'STAMP_SIG=TERM; exit 143' TERM; trap 'STAMP_SIG=HUP; exit 129' HUP
 
 [[ $# -eq 2 ]] || die "[ST-USAGE] usage: stamp.sh <answers-file> <target-dir>" "run /setlist:new again, which writes the answers file and passes it with the target directory."
 ANSWERS="$1"
@@ -110,23 +131,44 @@ PLUGIN_VERSION="$(bash "$SCRIPT_DIR/plugin-version.sh" "$ROOT")" \
 # --- answers -----------------------------------------------------------------
 
 get() { # get <key> [default]
-  local line
-  # fail-open-ok: an absent answer is legitimate; callers below decide
-  # whether a missing value is fatal, and the required ones are validated.
-  line="$(grep -E "^$1=" "$ANSWERS" | tail -n1 || true)"
-  if [[ -n "$line" ]]; then printf '%s' "${line#*=}"; else printf '%s' "${2-}"; fi
+  if answered "$1"; then printf '%s' "$GOT"; else printf '%s' "${2-}"; fi
+}
+# Read in the shell, so no tool can fail into "no answer": an add asked for the forge check alone then wrote the full set.
+answered() { # answered <key> -> GOT, the value of its last line; 1 when no line gives it
+  local l r=1; GOT=""
+  while IFS= read -r l || [[ -n "$l" ]]; do case "$l" in "$1="*) GOT="${l#*=}"; r=0 ;; esac; done < "$ANSWERS"
+  return "$r"
+}
+
+# HOW GIT SPELLS A BRANCH, ONE READER for the add, the forge add and the grow. No branch at all is an answer only where
+# the name is no branch either (an unborn HEAD): for a name git holds, a listing that prints nothing was not read.
+branch_twins() { # branch_twins <name> <ref prefix>... -> TWINS: empty where a branch is spelled so, else those that differ from it only in case
+  local l a="$1"; shift
+  l="$(git -C "$TARGET" for-each-ref --format='%(refname)' "$@" 2>/dev/null)" && { [[ -n "$l" ]] || ! git -C "$TARGET" show-ref --verify --quiet "refs/heads/$a" 2>/dev/null; } \
+    && TWINS="$(TWIN_OF="$a" awk '{ sub(/^refs\/heads\//, ""); sub(/^refs\/remotes\/origin\//, ""); a = ENVIRON["TWIN_OF"] }
+      $0 == "HEAD" { next } $0 == a { e = 1 } tolower($0) == tolower(a) && !s[$0]++ { m[++n] = $0 }
+      END { if (!e) for (i = 1; i <= n; i++) print m[i]; print "." }' <<< "$l")" && [[ "$TWINS" == *. ]] \
+    || die "[ST-GIT-FAILED] the branches of this repository could not be listed, so how the trunk is spelled is not known. Nothing has been written." "run git branch -a and echo x | awk 1 here to see which fails, then run the same command again."
+  TWINS="${TWINS%.}"; TWINS="${TWINS%$'\n'}"
 }
 
 # THE PROFILE: profile=solo|forge|full (absent: full, the set every earlier release stamped). solo is written as
 # "profile": "solo" in .claude/sdd.json; full writes no key, so a default stamp is the bytes it was; forge is the
 # forge check added alone (scripts/stamp-forge.sh, below). It decides which files the stamp writes.
 PROFILE="$(get profile full)"
-# ONE PROFILE LINE, SPELLED AS THE OTHERS ARE: a second line, or a line that reads as profile under case or
-# blanks, is refused rather than passed over, since the last exact line wins and a near miss is no line. Read
-# before every other answer check, so the forge add is reached only on answers these lines accept.
-PROFILE_LINES="$(grep -c -i -E '^[[:space:]]*profile[[:space:]]*=' "$ANSWERS" || true)" # fail-open-ok: grep -c prints 0 and exits 1 on no line, which is the default
-[[ "$PROFILE_LINES" -le 1 ]] || die "[ST-ANSWER-INVALID] answers: profile is given on $PROFILE_LINES lines, and the stamp reads one. Nothing has been written." "keep one profile line in .claude/stamp-answers.txt (profile=solo for a one-person repository, profile=forge for the forge check alone, or no line for the full set of files), then run the stamp again."
-[[ "$PROFILE_LINES" -eq 0 ]] || grep -q -E '^profile=' "$ANSWERS" || die "[ST-ANSWER-INVALID] answers: a profile line is spelled with a capital or a blank, so the stamp would not read it. Nothing has been written." "write the line as profile=solo or profile=forge, in lower case with no blanks, or remove it for the full set, then run the stamp again."
+# ONE LINE FOR THE PROFILE AND ONE FOR THE TRUNK, SPELLED AS THE OTHERS ARE: a second line, or a line that reads as
+# the key under case, blanks, a colon or export, is refused rather than passed over, since the last exact line wins
+# and a near miss is no line: the stamp then recorded another trunk, or another set of files, than the one asked for.
+# Read before every other answer check, so the forge add is reached only on answers these lines accept.
+one_answer_line() { # one_answer_line <key> <an example line> <what no line means>
+  local n
+  n="$(grep -c -i -E "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*[=:]" "$ANSWERS")" || [[ $? -eq 1 ]] \
+    || die "[ST-TOOL-MISSING] grep could not read the answers, so whether $1 is given once is not known. Nothing has been written." "run git --version, jq --version, echo x | awk 1 and echo x | grep x here to see which tool fails, then run the same command again."
+  [[ "$n" -le 1 ]] || die "[ST-ANSWER-INVALID] answers: $1 is given on $n lines, and the stamp reads one. Nothing has been written." "keep one $1 line in .claude/stamp-answers.txt ($2, or no line for $3), then run the stamp again."
+  [[ "$n" -eq 0 ]] || answered "$1" || die "[ST-ANSWER-INVALID] answers: a $1 line is spelled with a capital, a blank, a colon or export, so the stamp would not read it. Nothing has been written." "write the line as $2, the key in lower case with no blanks, or remove it for $3, then run the stamp again."
+}
+one_answer_line profile "profile=solo or profile=forge" "the full set of files"
+one_answer_line trunk "trunk=<branch>" "the branch the repository names"
 ! answer_ctl_bytes "$PROFILE" || die "[ST-ANSWER-INVALID] answers: profile carries a control character. Nothing has been written." "set profile in .claude/stamp-answers.txt to solo or forge as plain text, or remove the line for the full set, then run the stamp again."
 case "$PROFILE" in full|solo|forge) ;; *) die "[ST-ANSWER-INVALID] answers: profile must be solo, forge or full (got '$(setlist_shown text "$PROFILE")')" "set profile in .claude/stamp-answers.txt to solo for a one-person repository, to forge for the forge check alone, or leave the line out for the full set, then run the stamp again." ;; esac
 # THE FORGE CHECK ALONE reads two answers, the profile above and the trunk, and no other: every check below on an
@@ -146,7 +188,7 @@ UI="$(get ui)"
 PLANNING_MODEL="$(get planning_model)"
 EXECUTION_MODEL="$(get execution_model)"
 MODELS_LEGACY=0
-if [[ "$PROFILE" != forge ]] && grep -qE '^(planning_model|execution_model)=' "$ANSWERS"; then
+if [[ "$PROFILE" != forge ]] && { answered planning_model || answered execution_model; }; then
   MODEL_ID_RE='^[][A-Za-z0-9._:@/-]*$'
   for pair in "planning_model=$PLANNING_MODEL" "execution_model=$EXECUTION_MODEL"; do
     [[ "${pair#*=}" =~ $MODEL_ID_RE ]] \
@@ -175,7 +217,7 @@ MODE="$(get mode new)"
 # Absent or empty, no key is written and the file is what it was before.
 SYSTEM_SPEC="$(get system_spec)"
 # THE BRANCH THE PROJECT MERGES ONTO: answered by the retrofit and new skills in
-# the upgrade skill order, validated below with the other trunk reads (rows S1 to S6 of
+# the upgrade skill order, validated below with the other trunk reads (table S of
 # scripts/trunk-table.md). Absent, the stamp reads the trunk from the repository.
 TRUNK_ANSWER="$(get trunk)"
 # THE DRIVER HANDLE, when the interview asked for one: written as identity.user_email by --arg, the
@@ -273,6 +315,9 @@ case "$(printf '["x","y"]' | command jq -r '.[]' 2>/dev/null)" in *$'\r'*) jq() 
 JQ_PROBE="$(jq -n 1 2>/dev/null || true)" # fail-open-ok: a jq that fails prints nothing, which fails the comparison below and refuses
 [[ "$JQ_PROBE" == "1" ]] \
   || die "[ST-NO-JQ] jq is missing or not working here (jq -n 1 did not print 1). The stamp builds .claude/sdd.json with jq, and the git hooks it delivers refuse every commit without it. Nothing has been written." "install jq (brew install jq or apt-get install jq), then run the stamp again."
+
+# git, PROBED BY OUTPUT as jq is, before an answer about the trunk or the repository is taken from it.
+setlist_git_works || die "[ST-TOOL-MISSING] git is missing or not working here: it named no id for an empty input." "run git --version to see the failure, install or reinstall git, then run the same command again."
 
 # THE FORGE CHECK ALONE (profile=forge): its own short path, after the answers are read and jq is probed and
 # wrapped above, so its config is written by the jq every other write of the stamp uses. Nothing below runs for it
@@ -392,7 +437,7 @@ done
 STAMP_DESTS=("${PLAN[@]#*	}" .claude/stamp-record.json specs/TEMPLATE.md "${EDITION_FILES[@]}" \
   .claude/hooks/trunk-audit.sh .claude/hooks/forge-check.sh steering/.gitkeep journal/.gitkeep)
 STAMP_DESTS_C=()
-while IFS= read -r __dc; do STAMP_DESTS_C+=("$__dc"); done < <(printf '%s\n' "${STAMP_DESTS[@]}" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')
+while IFS= read -r __dc; do STAMP_DESTS_C+=("$__dc"); done <<< "$(setlist_name_canon "$(printf '%s\n' "${STAMP_DESTS[@]}")")"
 for pair in "src_role=$SRC_ROLE" "tests_role=$TESTS_ROLE"; do
   ROLE_V="${pair#*=}"
   ROLE_C="$(setlist_name_canon "$ROLE_V")"
@@ -418,9 +463,10 @@ done
 # recorded in sdd.json; the scope and close hooks read it instead of assuming
 # main. An answered trunk= is recorded when it names a local
 # branch, or the branch an unborn HEAD names, and refused otherwise, before any
-# write (S1 to S3). Unanswered, the order is origin/HEAD, the branch HEAD names,
-# main (S4 to S6); a mode=new target that is not yet a git repo gets main, which
-# matches the branch the /scaffold git init creates later. The summary names which.
+# write. Unanswered, the order is origin/HEAD, the branch HEAD names, main; a
+# branch that may be a feature branch is refused and never recorded. A mode=new
+# target that is not yet a git repo gets main, which matches the branch the
+# /scaffold git init creates later. The summary names which.
 TRUNK=""; TRUNK_FROM="default"
 _head="$(git -C "$TARGET" symbolic-ref --quiet --short HEAD 2>/dev/null || true)" # fail-open-ok: a detached HEAD, or no repository, names no branch; an unborn HEAD names its own
 if [[ -n "$TRUNK_ANSWER" ]]; then
@@ -431,7 +477,7 @@ if [[ -n "$TRUNK_ANSWER" ]]; then
   [[ "$TA_PLAIN" -eq 1 ]] || die "[ST-ANSWER-INVALID] answers: trunk is $TA_SHOWN, which is not a plain branch name (no refs/ path, no leading -, no space or control character). Nothing has been written." "set trunk in .claude/stamp-answers.txt to the branch this project merges onto, as git branch lists it, then run the stamp again."
   git check-ref-format --branch "$TRUNK_ANSWER" >/dev/null 2>&1 \
     || die "[ST-ANSWER-INVALID] answers: trunk is $TA_SHOWN, which git does not accept as a branch name. Nothing has been written." "set trunk in .claude/stamp-answers.txt to the branch this project merges onto, as git branch lists it, then run the stamp again."
-  git -C "$TARGET" show-ref --verify --quiet "refs/heads/$TRUNK_ANSWER" 2>/dev/null || [[ "$_head" == "$TRUNK_ANSWER" ]] \
+  setlist_ref_there "$TARGET" "refs/heads/$TRUNK_ANSWER" || [[ "$_head" == "$TRUNK_ANSWER" ]] \
     || die "[ST-ANSWER-INVALID] answers: trunk is $TA_SHOWN, which names no local branch in this repository. Nothing has been written." "set trunk in .claude/stamp-answers.txt to a branch git branch lists here, then run the stamp again."
   TRUNK="$TRUNK_ANSWER"; TRUNK_FROM="answered"
   # THE BRANCH IS RECORDED AS GIT SPELLS IT: on a filesystem that folds case a loose ref answers
@@ -439,18 +485,33 @@ if [[ -n "$TRUNK_ANSWER" ]]; then
   # refused. An answer that names no branch exactly but one branch in another case records that branch.
   # The listing is the full ref name with refs/heads/ stripped: beside a tag of the same name the
   # short name reads heads/master, and the case twin would be recorded instead.
-  _ts="$(git -C "$TARGET" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null \
-    | TS_ANSWER="$TRUNK_ANSWER" awk '{ sub(/^refs\/heads\//, ""); a = ENVIRON["TS_ANSWER"] } $0 == a { e = 1 } tolower($0) == tolower(a) { m[++n] = $0 } END { if (!e && n == 1) print m[1] }')" || _ts="" # fail-open-ok: an unread listing keeps the answer, which the check above found
-  [[ -z "$_ts" ]] || { TRUNK="$_ts"; TRUNK_FROM="answered as $TA_SHOWN, recorded as the branch is spelled"; }
+  branch_twins "$TRUNK_ANSWER" refs/heads/
+  [[ -z "$TWINS" || "$TWINS" == *$'\n'* ]] || { TRUNK="$TWINS"; TRUNK_FROM="answered as $TA_SHOWN, recorded as the branch is spelled"; }
   # A grow that took the trunk from the forge config, not from the answers, says so in the summary.
   [[ "${GROW_TRUNK_FROM_CFG:-0}" -ne 1 ]] || TRUNK_FROM="recorded in .claude/sdd.json"
-elif git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  # fail-open-ok: no origin/HEAD is the normal case for a fresh repo; the branch HEAD names, then "main", follow.
-  TRUNK="$(git -C "$TARGET" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
+elif [[ -e "$TARGET/.git" ]] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  # No origin/HEAD is the normal case for a fresh repo; the branch HEAD names, then "main", follow.
+  stamp_symref refs/remotes/origin/HEAD; TRUNK="${STAMP_SYMREF#origin/}"
   if [[ -n "$TRUNK" ]]; then TRUNK_FROM="from origin/HEAD"
   # An UNBORN HEAD names its branch too (git init -b master reads master); only a detached HEAD names none.
   # Same swap as the gates: branch --show-current needs git 2.22.
-  elif [[ -n "$_head" ]]; then TRUNK="$_head"; TRUNK_FROM="the branch HEAD names"
+  else
+    # THE BRANCH CHECKED OUT MAY BE A FEATURE BRANCH: one that is neither main nor master, beside other local
+    # branches, was recorded as the trunk, and every check then guarded a branch that goes away at its merge. The
+    # forge add refuses the same shape. A listing git could not give reads as other branches.
+    _why=""; stamp_symref HEAD; _head="$STAMP_SYMREF"
+    if [[ -n "$_head" ]]; then
+      TRUNK="$_head"; TRUNK_FROM="the branch HEAD names"
+      if [[ "$_head" != main && "$_head" != master ]]; then
+        _others="$(git -C "$TARGET" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null)" || _others="unread"
+        # A branch with a commit is in its own list, so an empty list there was not read.
+        [[ -n "$_others" ]] || ! setlist_ref_there "$TARGET" "refs/heads/$_head" || _others="unread"
+        [[ -z "$_others" || "$_others" == "refs/heads/$_head" ]] || _why="the branch checked out is neither main nor master and is not the only local branch"
+      fi
+    else
+      setlist_ref_there "$TARGET" refs/heads/main || _why="no branch is checked out and no local branch is named main"
+    fi
+    [[ -z "$_why" ]] || die "[ST-ANSWER-INVALID] answers: no trunk is given, this clone has no remote default branch, and $_why, so the trunk cannot be told from a feature branch. Nothing has been written." "set trunk= in .claude/stamp-answers.txt to the branch this project merges onto, as git branch lists it, then run the stamp again."
   fi
 fi
 [[ -n "$TRUNK" ]] || TRUNK="main"
@@ -554,8 +615,8 @@ if git -C "$ARM_PROBE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       # with two words of the stamp itself, and the suite holds them equal.
       # Each name is read whole, so a name carrying a newline is one name and never reads as two.
       SD2_OURS_EDITED=0
-      if [[ "$FOREIGN_HOOKSPATH" == ".githooks" ]] \
-         && slh_git_z "$TARGET" config -z --get core.hooksPath && [[ "${SLH_Z[0]-}" == ".githooks" ]] \
+      if setlist_names_githooks "$TARGET" "$FOREIGN_HOOKSPATH" \
+         && setlist_runs_githooks "$TARGET" \
          && setlist_foreign_only_delivered "$(setlist_refusal_dir "$TARGET" "$FOREIGN_HOOKSPATH")"; then
         SD2_OURS_EDITED=1
       fi
@@ -590,6 +651,7 @@ commonly wired this way, and pre-commit and lefthook wire into .git/hooks with h
     fi
   fi
 else
+  [[ ! -e "$ARM_PROBE/.git" ]] || die "[ST-GIT-FAILED] git does not read the repository at $TARGET_SHOWN, so whether its hooks can be armed is not known. Nothing has been written." "run git status there to see the error, then run the same command again."
   ARM_DECISION=skip-norepo
 fi
 # THE SET OR NOTHING WHERE NOTHING IS ARMED: below the top and in a linked
@@ -635,11 +697,13 @@ WRITTEN=()
 # record it as Specs/STATUS.md, where every hook reads specs/ case-exactly: the instance would read armed
 # while its spec checks read nothing. Each directory of each path written is read against the entries
 # of its parent directory before the first write.
-SPELL_DIRS=()
+SPELL_DIRS=(); SPELL_LIST=""
 for __sd in "${STAMP_DESTS[@]}"; do
   [[ "$__sd" == */* ]] && SPELL_DIRS+=("${__sd%/*}")
 done
 if [[ -d "$TARGET" ]]; then
+  # sort only takes out the doubles, so where it gives nothing the list is read as it stands.
+  SPELL_LIST="$(printf '%s\n' "${SPELL_DIRS[@]}" | LC_ALL=C sort -u)" && [[ -n "$SPELL_LIST" ]] || SPELL_LIST="$(printf '%s\n' "${SPELL_DIRS[@]}")"
   while IFS= read -r __sd; do
     SPELL_HIT="$(setlist_spelled_otherwise "$TARGET" "$__sd")"
     [[ -n "$SPELL_HIT" ]] || continue
@@ -647,7 +711,7 @@ if [[ -d "$TARGET" ]]; then
     SPELL_DISK="${SPELL_HIT%|*}"; SPELL_DISK="${SPELL_DISK%/*}"; [[ "$SPELL_DISK" == "${SPELL_HIT%|*}" ]] && SPELL_DISK="" || SPELL_DISK="$SPELL_DISK/"
     SPELL_DISK="$(setlist_shown path "$SPELL_DISK${SPELL_HIT#*|}")"
     die "[ST-CASE-COLLISION] refusing to stamp: this repository has $SPELL_DISK, and on this filesystem $SPELL_WANT is the same directory, so what the stamp writes there would be recorded as $SPELL_DISK, where no Setlist hook reads it, and the instance would read armed while its spec checks read nothing. Nothing has been written." "rename $SPELL_DISK with git mv (in two steps, through $SPELL_WANT.tmp, when only the case changes), then run the stamp again."
-  done < <(printf '%s\n' "${SPELL_DIRS[@]}" | LC_ALL=C sort -u)
+  done <<< "$SPELL_LIST"
 fi
 
 # --- collision pre-flight ------------------------------------------------------
@@ -668,7 +732,7 @@ if [[ "$MODE" == "new" && ${#COLLISIONS[@]} -gt 0 ]]; then
   slh_say 2 stamp.sh "[ST-TARGET-NOT-EMPTY] refusing to overwrite existing files (mode=new stamps onto an empty directory):"
   for __c in "${COLLISIONS[@]}"; do printf '  %s\n' "$(slh_bound text "$__c")" >&2; done
   printf '%s\n' "Next: run /setlist:retrofit in this directory, which stamps onto a project that already has files." >&2
-  exit 1
+  STAMP_SAID=1; exit 1
 fi
 
 skip() { # skip <dest> -> 0 if this dest collided in retrofit mode
@@ -685,11 +749,26 @@ skip() { # skip <dest> -> 0 if this dest collided in retrofit mode
 # before, and only an answer of solo, which could not be recorded in it, is refused.
 # A KEPT RECORD OF THE FORGE CHECK ALONE names the five files of that add and no more; a stamp kept beside it would
 # leave a record that says forge over a larger set, and the remove would read the instance by it. Refused before
-# any write.
-if [[ "${GROW_FORGE:-0}" -ne 1 ]] && skip "$REC_PATH" && [[ "$(jq -r 'if type == "object" then (.mode // "") else "" end' "$TARGET/$REC_PATH" 2>/dev/null)" == forge ]]; then
+# any write. The mode is read without its case or any blank, since a hand that wrote Forge meant the same add.
+kept_unread() { # kept_unread <rel>: no word came from a kept file; it goes on only where jq says the file is not JSON
+  setlist_no_json "$TARGET/$1" || die "[ST-CONFIG-UNREADABLE] refusing to stamp: the kept $1 could not be read, so what this repository records of its set is unknown. Nothing has been written." "run jq . $1 to see why, then run the stamp again."
+}
+KEPT_MODE=""
+if [[ "${GROW_FORGE:-0}" -ne 1 ]] && skip "$REC_PATH"; then
+  KEPT_MODE="$(jq -r '(if type == "object" then (.mode | strings | ascii_downcase | gsub("[[:space:]]"; "")) else empty end) // "no mode"' "$TARGET/$REC_PATH" 2>/dev/null)" || [[ "$KEPT_MODE" == *forge* ]] || KEPT_MODE="" # fail-open-ok: no word refuses on the next line
+  [[ -n "$KEPT_MODE" ]] || kept_unread "$REC_PATH"
+  KEPT_MODE="${KEPT_MODE//no mode$'\n'/}"; KEPT_MODE="${KEPT_MODE%$'\n'no mode}" # one answer for each document, those with no mode passed over
+fi
+if [[ "$KEPT_MODE" == forge ]]; then
   die "[ST-FORGE-RECORD-KEPT] refusing to stamp: the kept .claude/stamp-record.json records the forge check alone, and a stamp kept beside it would leave that record over a larger set. Nothing has been written." "with .claude/sdd.json recording \"profile\": \"forge\" as the add wrote it (git log -p -- .claude/sdd.json shows it), run /setlist:retrofit with profile=solo on a branch of the trunk: it grows the forge check to solo in one step (Part 8b); /setlist:upgrade grow then takes the solo instance to the full set."
 fi
-if skip ".claude/sdd.json" && ! jq -e 'type == "object"' "$TARGET/.claude/sdd.json" >/dev/null 2>&1; then
+KEPT_OBJECT=""
+if skip ".claude/sdd.json"; then
+  KEPT_OBJECT="$(jq 'type == "object"' "$TARGET/.claude/sdd.json" 2>/dev/null)" || KEPT_OBJECT="" # fail-open-ok: no word refuses on the next line, unless the file is not JSON
+  [[ -n "$KEPT_OBJECT" ]] || kept_unread ".claude/sdd.json"
+  KEPT_OBJECT="${KEPT_OBJECT##*$'\n'}"
+fi
+if skip ".claude/sdd.json" && [[ "$KEPT_OBJECT" != true ]]; then
   [[ "$PROFILE" == full ]] \
     || die "[ST-PROFILE-KEPT] refusing to stamp: the answers say profile=$PROFILE and the kept .claude/sdd.json does not read as a JSON object, so a retrofit, which keeps that file, could not record the profile in it. Nothing has been written." "repair .claude/sdd.json and add \"profile\": \"$PROFILE\" to it, or remove the profile line from .claude/stamp-answers.txt for the full set, then run the stamp again."
 elif [[ "${GROW_FORGE:-0}" -ne 1 ]] && skip ".claude/sdd.json"; then
@@ -722,8 +801,8 @@ done
 for dest in "specs/TEMPLATE.md" "${EDITION_FILES[@]}" "$REC_PATH"; do
   skip "$dest" || STAMP_WRITES+=("$dest")
 done
-# The set is staged beside its place whole, even a file that already holds these bytes, so all six are
-# asked; a chain path already there is left as it is, so it is not.
+# All six are asked, a file that already holds these bytes too, which is then not written; a chain path already
+# there is left as it is, so it is not asked.
 if [[ -z "$SET_FOREIGN" ]]; then
   for __e in "${SETLIST_HOOK_SET[@]}"; do STAMP_WRITES+=("${__e%%:*}"); done
 fi
@@ -744,6 +823,14 @@ if ! printf '%s' "$PF_HITS" | grep -q '^link|' && [[ -z "$SET_FOREIGN" ]]; then
   DEST_REASON="$(setlist_hook_set_unsafe "$TARGET")"
   [[ -z "$DEST_REASON" ]] || PF_HITS="${PF_HITS}hookset|$DEST_REASON"$'\n'
 fi
+if [[ -z "$PF_HITS" && -z "$SET_FOREIGN" ]]; then
+  # The files of the set are the ones a stamp replaces: one that refuses is named before the first write.
+  for __e in "${SETLIST_HOOK_SET[@]}"; do
+    if [[ -f "$TARGET/${__e%%:*}" ]] && ! cmp -s "$ROOT/${__e#*:}" "$TARGET/${__e%%:*}"; then
+      __h="$(setlist_replace_probe "$TARGET" "${__e%%:*}")"; [[ -z "$__h" ]] || PF_HITS="$PF_HITS$__h"$'\n'
+    fi
+  done
+fi
 if [[ -z "$PF_HITS" && "$ARM_DECISION" == arm ]]; then
   WP_ERR="$(setlist_config_probe "$TARGET")"
   if [[ -n "$WP_ERR" ]]; then
@@ -756,7 +843,7 @@ if [[ -z "$PF_HITS" && "$ARM_DECISION" == arm ]]; then
 fi
 if [[ -n "$PF_HITS" ]]; then
   setlist_preflight_refusal stamp.sh "nothing has been written." "run the stamp again" "$PF_HITS"
-  exit 1
+  STAMP_SAID=1; exit 1
 fi
 
 # THE FILE THIS RETROFIT SHADOWS, SAID BEFORE THE FIRST WRITE.
@@ -772,7 +859,15 @@ fi
 
 # --- stamping ------------------------------------------------------------------
 
-stamp_tmpl() { # stamp_tmpl <abs-src> <abs-dest>
+# A FILE ARRIVES WHOLE OR NOT AT ALL: written beside its place, compared, then moved in. A copy cut short in place was
+# kept by the next run as a file of the project, and a session hook of a few bytes was armed.
+stamp_put() { # stamp_put <abs-src> <path in the target> [<text to write in place of the source>]
+  STAMP_T="$TARGET/$2.stamp.$$"
+  if [[ -n "${3:-}" ]]; then { printf '%s\n' "$3" > "$STAMP_T"; } 2>/dev/null; else cp "$1" "$STAMP_T" 2>/dev/null && cmp -s "$1" "$STAMP_T"; fi \
+    && mv -f -- "$STAMP_T" "$TARGET/$2" 2>/dev/null && return 0
+  die "[ST-WRITE-FAILED] could not write $2 whole, so it is not there; the files before it are." "check the free space and that its directory is writable (df -h . and ls -ld .), then run /setlist:retrofit here to finish."
+}
+stamp_tmpl() { # stamp_tmpl <abs-src> <path in the target>
   local content
   content="$(<"$1")"
   # Conditional lines first: keep (marker stripped) or drop whole lines.
@@ -781,13 +876,14 @@ stamp_tmpl() { # stamp_tmpl <abs-src> <abs-dest>
   else
     # fail-open-ok: grep exits 1 when every line is filtered out, which is a
     # legitimate result here (a template that is entirely conditional).
-    content="$(printf '%s\n' "$content" | grep -v '^{{IF:OPUSPLAN}}' || true)"
+    content="$(printf '%s\n' "$content" | grep -v '^{{IF:OPUSPLAN}}' || [[ $? -eq 1 ]])"
   fi
   # The em-dash switch picks one of two golden-rule lines; the other is dropped whole.
   local em_keep=EMDASH em_drop=NOEMDASH
   [[ "$EMDASH_SCAN" == yes ]] || { em_keep=NOEMDASH; em_drop=EMDASH; }
   # fail-open-ok: grep exits 1 when every line is filtered out, a legitimate result for a template
-  content="$(printf '%s\n' "$content" | grep -v "^{{IF:$em_drop}}" | sed "s/^{{IF:$em_keep}}//" || true)"
+  content="$(printf '%s\n' "$content" | grep -v "^{{IF:$em_drop}}" | sed "s/^{{IF:$em_keep}}//" || [[ $? -eq 1 ]])"
+  [[ -n "$content" ]] || die "[ST-TOOL-MISSING] a template of the plugin could not be read through grep and sed, so the file it makes is not written; the files before it are." "run echo x | grep x and echo x | sed s/x/y/ here to see which fails, then run /setlist:retrofit here to finish."
   # Placeholders, ONE PASS, a value never rescanned. The
   # nine placeholders were replaced one after another with ${content//pat/$VAR}, so a value that
   # itself carried a later placeholder was expanded again: project_name "Evil {{STACK}} end" was
@@ -813,7 +909,7 @@ stamp_tmpl() { # stamp_tmpl <abs-src> <abs-dest>
     esac
   done
   content="$out$rest"
-  printf '%s\n' "$content" > "$2"
+  stamp_put "$1" "$2" "$content"
 }
 
 #.claude/sdd.json IS BUILT, NOT SUBSTITUTED. The template parses as JSON as it stands, each placeholder
@@ -864,9 +960,42 @@ stamp_sdd_json() { # stamp_sdd_json <abs-src> <abs-dest>
 # .claude/sdd.json IS BUILT AND READ BACK BEFORE THE FIRST WRITE, outside the target, in a directory of
 # its own that is removed on every way out; a jq that cannot build it, or one that hands back other bytes
 # (a native jq under Git for Windows given a path-shaped value), refuses with nothing written.
-CONFIG_BUILD_DIR=""
-stamp_cleanup() { if [[ -n "$CONFIG_BUILD_DIR" ]]; then rm -f -- "$CONFIG_BUILD_DIR/sdd.json"; rmdir -- "$CONFIG_BUILD_DIR" 2>/dev/null || true; fi; } # fail-open-ok: a directory something else filled is left, which is what it holds
-trap stamp_cleanup EXIT
+# WHAT THIS RUN WROTE IS RECORDED, HOWEVER THE RUN ENDS: added to the record an earlier run left, or in a new one, by
+# the last step of a run that finishes and by the exit trap of one that stops after its first write. A record that
+# named only the last run left the files of the one before it to nobody.
+stamp_cfg() {
+  if slh_git_z "$TARGET" config --local -z --get "$1"; then [[ "${#SLH_Z[@]}" -eq 0 ]] || return 0
+  elif [[ "$SLH_Z_RC" -eq 1 ]]; then return 1; fi
+  die "[ST-GIT-FAILED] git did not read $1 in the config of $TARGET_SHOWN, so the value to restore is not known and the git-hook boundary is NOT ARMED. The files above are stamped and named in $REC_PATH." "run git config --local --list here to see the error, then run /setlist:retrofit here to finish."
+}
+stamp_record() {
+  local p b out old='{}' files="" backups="" st=0
+  STAMP_REC_DUE=0; [[ ${#WRITTEN[@]} -gt 0 ]] || return 0
+  for p in "${WRITTEN[@]}"; do
+    b="$(git hash-object --no-filters -- "$TARGET/$p")" && [[ -n "$b" ]] \
+      || die "[ST-WRITE-FAILED] could not read the blob id of $p for $REC_PATH; the files above are stamped, and scripts/unstamp.sh will read this instance as stamped without a record." "run git hash-object --no-filters -- $p in the target to see the failure."
+    files="$files$p"$'\t'"$b"$'\n'
+    b="$(setlist_backups_of "$TARGET" "$p")"; [[ -z "$b" ]] || backups="$backups$b"$'\n'
+  done
+  if [[ -f "$TARGET/$REC_PATH" ]]; then
+    old="$(cat -- "$TARGET/$REC_PATH")"
+    jq -Rse 'try (fromjson | .record == 1 and (.files | type) == "object" and (.dirs | type) == "array") catch false' <<< "$old" >/dev/null 2>&1 || st=$? # 1 is a text that is no record; a jq that failed is refused below
+    if [[ "$st" -eq 1 ]]; then
+      slh_say 2 stamp.sh "[ST-CONFIG-UNREADABLE] $REC_PATH could not be read as the record a stamp writes, so it is left as it is and does not name the files this run wrote. Next: run jq . $REC_PATH to see why, restore it as the stamp wrote it (git log -p -- $REC_PATH shows it), then run /setlist:retrofit here again."
+      return 0
+    fi
+  fi
+  out="$TARGET/$REC_PATH.stamp.$$"
+  { mkdir -p "$TARGET/.claude" && jq -n --argjson old "$old" --arg v "$PLUGIN_VERSION" --arg mode "$MODE" --arg arm "$ARM_DECISION" \
+      --arg files "$files" --arg dirs "$STAMP_NEW_DIRS" --arg backups "$backups" \
+      'def lines: split("\n") | map(select(. != ""));
+       {record: 1, plugin_version: $v, mode: $mode, arm: $arm} + $old
+       | .files = ((.files // {}) + ([$files | lines[] | split("\t") | {(.[0]): .[1]}] | add // {}))
+       | .dirs = (((.dirs // []) + ($dirs | lines)) | unique) | .backups = (((.backups // []) + ($backups | lines)) | unique)' > "$out" \
+    && jq -e --arg files "$files" '.record == 1 and (.files as $f | all($files | split("\n")[] | select(. != "") | split("\t"); $f[.[0]] == .[1]))' "$out" >/dev/null 2>&1 \
+    && mv "$out" "$TARGET/$REC_PATH"; } \
+    || { rm -f "$out"; die "[ST-WRITE-FAILED] could not write $REC_PATH; the files above are stamped, and scripts/unstamp.sh will read this instance as stamped without a record." "check that .claude/ in the target is writable (ls -ld .claude)."; }
+}
 if ! skip ".claude/sdd.json"; then
   CONFIG_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-stamp.XXXXXX")" \
     || die "[ST-NO-TMPDIR] could not make a temporary directory to build .claude/sdd.json in; nothing has been written." "point TMPDIR at a writable directory, then run the stamp again."
@@ -878,6 +1007,7 @@ fi
 STAMPED=0
 SKIPPED=()
 mkdir -p "$TARGET"
+[[ "${GROW_FORGE:-0}" -eq 1 ]] || STAMP_REC_DUE=1 # a grow builds its own record and puts the old one back
 # .claude/settings.json is written LAST of the files in the plan: it wires the session hooks, so it never
 # names a hook that is not there yet.
 STAMP_ORDER=()
@@ -901,11 +1031,11 @@ for entry in "${STAMP_ORDER[@]}"; do
   esac
   mkdir -p "$TARGET/$(dirname -- "$dest")"
   if [[ "$dest" == ".claude/sdd.json" ]]; then
-    cp "$CONFIG_BUILD_DIR/sdd.json" "$TARGET/$dest"
+    stamp_put "$CONFIG_BUILD_DIR/sdd.json" "$dest"
   elif [[ "$src" == *.tmpl ]]; then
-    stamp_tmpl "$TPL/$src" "$TARGET/$dest"
+    stamp_tmpl "$TPL/$src" "$dest"
   else
-    cp "$TPL/$src" "$TARGET/$dest"
+    stamp_put "$TPL/$src" "$dest"
   fi
   WRITTEN+=("$dest")
   STAMPED=$((STAMPED + 1))
@@ -949,7 +1079,7 @@ if [[ -d "$TARGET/.githooks" && "${ARM_DECISION:-}" != "skip-subdir" && "${ARM_D
     CHAIN_TMP="$TARGET/.claude/sdd.json.stamp.$$"
     { jq --arg hc "$CHAIN_VALUE" '.hooks_chain = $hc' "$TARGET/.claude/sdd.json" > "$CHAIN_TMP" \
       && jq -e --arg hc "$CHAIN_VALUE" '.hooks_chain == $hc' "$CHAIN_TMP" >/dev/null 2>&1 \
-      && mv "$CHAIN_TMP" "$TARGET/.claude/sdd.json"; } \
+      && setlist_keep_line_ends "$TARGET/.claude/sdd.json" "$CHAIN_TMP" && mv "$CHAIN_TMP" "$TARGET/.claude/sdd.json"; } \
       || { rm -f "$CHAIN_TMP"; die "[ST-WRITE-FAILED] could not record \"hooks_chain\" in .claude/sdd.json, so the hook layer this stamp chains would stop running; the boundary is not armed. Nothing further was changed." "run jq . .claude/sdd.json to see why jq cannot rewrite it, then run /setlist:upgrade in this directory to finish the delivery."; }
     printf 'stamp.sh: CHAINED the hook layer that ran from %s (foreign: %s): recorded as "hooks_chain" in .claude/sdd.json; each Setlist git hook runs its hook of the same name after its own verdict%s.\n' "$FOREIGN_HOOKSPATH_SHOWN" "$FOREIGN_HOOK_NAMES_SHOWN" "${CHAIN_NAMES:+ (pass-throughs written for: ${CHAIN_NAMES% })}"
   fi
@@ -993,8 +1123,8 @@ else
   mkdir -p "$TARGET/specs"
   "$SCRIPT_DIR/part.sh" appendix-c "$ROOT/setlist-operations.md" \
     | awk '/^````/ { infence = !infence; next } infence { print }' \
-    > "$TARGET/specs/TEMPLATE.md"
-  [[ -s "$TARGET/specs/TEMPLATE.md" ]] || die "[ST-EDITION-UNREADABLE] Appendix C extraction produced an empty specs/TEMPLATE.md" "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist:remove and then /setlist:new again."
+    > "$TARGET/specs/TEMPLATE.md" && [[ -s "$TARGET/specs/TEMPLATE.md" ]] \
+    || { rm -f -- "$TARGET/specs/TEMPLATE.md"; die "[ST-EDITION-UNREADABLE] specs/TEMPLATE.md could not be taken out of Appendix C of the plugin's setlist-operations.md: that file or awk could not be read to the end. It is not written; the files before it are." "run echo x | awk 1 here, which prints x when awk works. Mend awk, or reinstall the Setlist plugin when awk works, then run /setlist:retrofit here to finish."; }
   WRITTEN+=("specs/TEMPLATE.md")
   STAMPED=$((STAMPED + 1))
 fi
@@ -1004,7 +1134,7 @@ for __ef in "${EDITION_FILES[@]}"; do
   if skip "$__ef"; then
     SKIPPED+=("$__ef")
   else
-    cp "$ROOT/$__ef" "$TARGET/$__ef"
+    stamp_put "$ROOT/$__ef" "$__ef"
     WRITTEN+=("$__ef")
     STAMPED=$((STAMPED + 1))
   fi
@@ -1022,28 +1152,7 @@ done
 # --arg, and the file is read back before it is moved into place. A retrofit
 # onto an instance that already carries one keeps it (the skip rule): it
 # describes the stamp that wrote those files.
-if skip "$REC_PATH"; then
-  SKIPPED+=("$REC_PATH (an earlier stamp's record, kept)")
-else
-  REC_FILES=""; REC_BACKUPS=""
-  for __p in ${WRITTEN[@]+"${WRITTEN[@]}"}; do
-    __b="$(git hash-object --no-filters -- "$TARGET/$__p")" \
-      || die "[ST-WRITE-FAILED] could not read the blob id of $__p for $REC_PATH; the files above are stamped, and scripts/unstamp.sh will read this instance as stamped without a record." "run git hash-object --no-filters -- $__p in the target to see the failure."
-    REC_FILES="$REC_FILES$__p"$'\t'"$__b"$'\n'
-    [[ -f "$TARGET/$__p.setlist-backup" ]] && REC_BACKUPS="$REC_BACKUPS$__p.setlist-backup"$'\n'
-  done
-  REC_TMP="$TARGET/$REC_PATH.stamp.$$"
-  { jq -n --arg v "$PLUGIN_VERSION" --arg mode "$MODE" --arg arm "$ARM_DECISION" \
-      --arg files "$REC_FILES" --arg dirs "$STAMP_NEW_DIRS" --arg backups "$REC_BACKUPS" \
-      '{record: 1, plugin_version: $v, mode: $mode, arm: $arm,
-        files: ([$files | split("\n")[] | select(. != "") | split("\t") | {(.[0]): .[1]}] | add // {}),
-        dirs: [$dirs | split("\n")[] | select(. != "")],
-        backups: [$backups | split("\n")[] | select(. != "")]}' > "$REC_TMP" \
-    && jq -e --argjson n "${#WRITTEN[@]}" '.record == 1 and (.files | length) == $n' "$REC_TMP" >/dev/null 2>&1 \
-    && mv "$REC_TMP" "$TARGET/$REC_PATH"; } \
-    || { rm -f "$REC_TMP"; die "[ST-WRITE-FAILED] could not write $REC_PATH; the files above are stamped, and scripts/unstamp.sh will read this instance as stamped without a record." "check that .claude/ in the target is writable (ls -ld .claude)."; }
-fi
-
+[[ "${GROW_FORGE:-0}" -eq 1 ]] || stamp_record
 if [[ "${GROW_FORGE:-0}" -eq 1 ]]; then grow_forge_finish; fi
 
 # Point git at the tracked hooks directory, and stop fast-forward merges.
@@ -1095,24 +1204,24 @@ elif [[ "$ARM_DECISION" == "arm" ]]; then
   # config of the clone itself, where the settings live, for scripts/unstamp.sh. Once only:
   # a re-run finds the keys and keeps the first reading, which is the one from
   # before any stamp. A clone without the keys is one unstamp cannot restore.
-  if ! git -C "$TARGET" config --local --get setlist-stamp.hooksPathSet >/dev/null 2>&1; then
-    for __pair in "core.hooksPath hooksPath" "merge.ff mergeFf"; do
-      # The value read whole through the reader family: $(...) dropped a trailing newline.
-      if slh_git_z "$TARGET" config --local -z --get "${__pair% *}" && __val="${SLH_Z[0]-}"; then
-        git -C "$TARGET" config --local "setlist-stamp.${__pair#* }Set" true \
-          && git -C "$TARGET" config --local "setlist-stamp.${__pair#* }" "$__val"
-      else
-        git -C "$TARGET" config --local "setlist-stamp.${__pair#* }Set" false
-      fi || die "[ST-ARM-FAILED] could not record the pre-stamp ${__pair% *} in $TARGET_SHOWN's config; the git-hook boundary is NOT ARMED. The files above are stamped and named in $REC_PATH." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
-    done
-  fi
+  # git answers 1 for a setting that is not there, and always prints one that is: any other answer was no reading.
+  for __pair in "core.hooksPath hooksPath" "merge.ff mergeFf"; do
+    # The value read whole through the reader family: $(...) dropped a trailing newline.
+    stamp_cfg "setlist-stamp.${__pair#* }Set" && continue # each setting by itself: a run that stopped between the two has recorded one
+    if stamp_cfg "${__pair% *}" && __val="${SLH_Z[0]}"; then
+      git -C "$TARGET" config --local "setlist-stamp.${__pair#* }Set" true \
+        && git -C "$TARGET" config --local "setlist-stamp.${__pair#* }" "$__val"
+    else
+      git -C "$TARGET" config --local "setlist-stamp.${__pair#* }Set" false
+    fi || die "[ST-ARM-FAILED] could not record the pre-stamp ${__pair% *} in $TARGET_SHOWN's config; the git-hook boundary is NOT ARMED. The files above are stamped and named in $REC_PATH." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
+  done
   git -C "$TARGET" config core.hooksPath .githooks \
     || die "[ST-ARM-FAILED] could not set core.hooksPath in $TARGET_SHOWN; the git-hook boundary is NOT ARMED: the hooks are stamped but INERT." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
   git -C "$TARGET" config merge.ff false \
     || die "[ST-ARM-FAILED] could not set merge.ff in $TARGET_SHOWN; the git-hook boundary is NOT ARMED: a fast-forward merge would bypass pre-merge-commit." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
   # BOTH read back, as git reads them in this environment, before ARMED is printed: a config that reports
   # success and does not hold the value, or a value read after it, delivers the same unarmed boundary.
-  { slh_git_z "$TARGET" config -z --get core.hooksPath && [[ "${SLH_Z[0]-}" == ".githooks" ]]; } \
+  setlist_runs_githooks "$TARGET" \
     || die "[ST-ARM-FAILED] core.hooksPath was written without error but does not read back as .githooks; the git-hook boundary is NOT ARMED: the hooks would be inert." "run git config --show-origin --get-all core.hooksPath here to find the value that wins."
   # merge.ff is read as the one value git uses, so a value read before it that does not win (a global
   # merge.ff = only) never fails the reading.
@@ -1138,25 +1247,25 @@ fi
 # name is repository text: a byte outside the path set (a bidi override git accepts in a branch name)
 # is replaced with ?, as the hooks and the audit header print it, and an ordinary name keeps its bytes.
 TRUNK_SHOWN="$(LC_ALL=C; v="$TRUNK"; b="${v//[^A-Za-z0-9._\/ :+=@-]/?}"; if [ "$b" = "$v" ] && [ "${#v}" -le 80 ]; then printf '%s' "$v"; else e=""; [ "$b" = "$v" ] || e=" (characters outside a path set replaced with ?)"; [ "${#b}" -le 80 ] || { b="${b:0:80}"; e="$e (cut at 80 characters)"; }; printf '"%s"%s' "$b" "$e"; fi)"
-if skip "$REC_PATH"; then
-  echo "stamp.sh: stamped ${#WRITTEN[@]} files into $TARGET_SHOWN (mode=$MODE, ui=$UI, opusplan=$OPUSPLAN, design_surface=$DESIGN_SURFACE, emdash_scan=$EMDASH_SCAN, trunk=$TRUNK_SHOWN ($TRUNK_FROM), plugin=$PLUGIN_VERSION$([[ "$V_RECORDED" -eq 1 ]] || skip .claude/sdd.json || printf ', version not recorded')$([[ "$PROFILE" == full ]] || printf ', profile=%s' "$PROFILE"))"
-else
-  echo "stamp.sh: stamped ${#WRITTEN[@]} files, each named in $REC_PATH, into $TARGET_SHOWN (mode=$MODE, ui=$UI, opusplan=$OPUSPLAN, design_surface=$DESIGN_SURFACE, emdash_scan=$EMDASH_SCAN, trunk=$TRUNK_SHOWN ($TRUNK_FROM), plugin=$PLUGIN_VERSION$([[ "$V_RECORDED" -eq 1 ]] || skip .claude/sdd.json || printf ', version not recorded')$([[ "$PROFILE" == full ]] || printf ', profile=%s' "$PROFILE"))"
-fi
+STAMP_INTO="$(cd "$TARGET" 2>/dev/null && pwd)" || STAMP_INTO="$TARGET"; STAMP_INTO="${STAMP_INTO%/}"; STAMP_INTO="${STAMP_INTO##*/}"
+STAMP_LINE="stamped ${#WRITTEN[@]} files into $(setlist_shown path "${STAMP_INTO:-/}")"; skip "$REC_PATH" || STAMP_LINE="$STAMP_LINE, each named in $REC_PATH"
+slh_say_items 1 "stamp.sh: " "$STAMP_LINE.
+answers: mode=$MODE, ui=$UI, opusplan=$OPUSPLAN, design_surface=$DESIGN_SURFACE, emdash_scan=$EMDASH_SCAN, trunk=$TRUNK_SHOWN ($TRUNK_FROM), plugin=$PLUGIN_VERSION$([[ "$V_RECORDED" -eq 1 ]] || skip .claude/sdd.json || printf ', version not recorded')$([[ "$PROFILE" == full ]] || printf ', profile=%s' "$PROFILE")"
 if [[ "$MODELS_LEGACY" -eq 1 ]]; then
-  echo "stamp.sh: NOTICE: the answers carry opusplan_verified, a yes or a no that names no model; it is read for this release only. Record the probe's ids as planning_model and execution_model (scripts/model-probe.sh prints them), so .claude/sdd.json records what each phase served."
+  echo "stamp.sh: NOTICE: the answers carry opusplan_verified, a yes or a no that names no model; it is read while the answers carry neither new key. Record the probe's ids as planning_model and execution_model (scripts/model-probe.sh prints them), so .claude/sdd.json records what each phase served."
 else
-  echo "stamp.sh: recorded the served models in .claude/sdd.json: planning=${PLANNING_MODEL:-not read}, execution=${EXECUTION_MODEL:-not read}"
+  slh_say_items 1 "stamp.sh: " "recorded the served models in .claude/sdd.json: planning=${PLANNING_MODEL:-not read}, execution=${EXECUTION_MODEL:-not read}"
 fi
 if [[ -n "$SYSTEM_SPEC" ]]; then
   echo "stamp.sh: recorded the system spec in .claude/sdd.json: system_spec=$(LC_ALL=C; v="$SYSTEM_SPEC"; b="${v//[^A-Za-z0-9._\/ :+=@-]/?}"; e=""; [ "$b" = "$v" ] || e=" (characters outside a path set replaced with ?)"; [ "${#b}" -le 200 ] || { b="${b:0:200}"; e="$e (cut at 200 characters)"; }; printf '"%s"%s' "$b" "$e")"
 fi
 if [[ ${#SKIPPED[@]} -gt 0 ]]; then
   echo "stamp.sh: skipped existing files (retrofit; phase 2 merges by hand):"
-  printf '  %s\n' "${SKIPPED[@]}"
+  slh_say_items 1 "  " "$(printf '%s\n' "${SKIPPED[@]}")"
 fi
 if [[ -n "$CO_PROJECT" ]]; then
-  echo "stamp.sh: .github/CODEOWNERS NOT delivered: the ownership file of this project is $CO_PROJECT, and GitHub reads only the first of .github/CODEOWNERS, CODEOWNERS and docs/CODEOWNERS, so a new one in .github/ would replace it. Add these four lines to $CO_PROJECT under the owner of the team:"
+  slh_say_items 1 "stamp.sh: " ".github/CODEOWNERS NOT delivered: the ownership file of this project is $CO_PROJECT, which a new one in .github/ would replace.
+add these four lines to $CO_PROJECT under the owner of the team:"
   grep -v -e '^#' -e '^[[:space:]]*$' "$ROOT/templates/root/github/CODEOWNERS.tmpl" | sed 's/^/  /'
 fi
 if [[ "$PROFILE" == solo ]]; then
@@ -1168,12 +1277,16 @@ if [[ "$PROFILE" == solo ]]; then
       *) echo "stamp.sh: profile solo: this project keeps its own ownership file, CODEOWNERS, left as it is; the advice on the four protected paths is the full set's, which /setlist:upgrade grow restores." ;;
     esac
   else
-    echo "stamp.sh: profile solo: .github/CODEOWNERS is not written (a team file: its owner slot names who reviews the enforcement layer). /setlist:upgrade grow takes this instance to the full set and delivers it."
+    echo "stamp.sh: profile solo: .github/CODEOWNERS, a team file that names who reviews the enforcement layer, is not written."; echo "stamp.sh: /setlist:upgrade grow takes this instance to the full set and delivers it."
   fi
 fi
-if [[ "${GROW_FORGE:-0}" -eq 1 ]]; then echo "stamp.sh: recorded $(setlist_shown short "${GROW_REC_N:-0}") files in .claude/stamp-record.json, the files it wrote and the files of the forge add, which scripts/unstamp.sh reads to take them out again."
-else skip "$REC_PATH" || echo "stamp.sh: recorded the ${#WRITTEN[@]} files it wrote in $REC_PATH, which scripts/unstamp.sh reads to take them out again."; fi
+if [[ "${GROW_FORGE:-0}" -eq 1 ]]; then echo "stamp.sh: recorded $(setlist_shown short "${GROW_REC_N:-0}") files in .claude/stamp-record.json, those it wrote and those of the forge check it found; /setlist:remove reads it to take them out again."
+else skip "$REC_PATH" || slh_say_items 1 "stamp.sh: " "the record is $REC_PATH itself, one file more; /setlist:remove reads it to take these files out again."; fi
 echo "stamp.sh: phase 2 (tailored generation) still owes every [PHASE 2 SLOT] marker."
+# A kept settings file that names none of the session hooks wires none of them, whatever the git boundary below says.
+if skip ".claude/settings.json" && ! grep -qE '(scope-hook|regrounding-hook|stop-hook|bypass-deny)\.sh' "$TARGET/.claude/settings.json" 2>/dev/null; then
+  echo "stamp.sh: the session hooks are NOT WIRED: .claude/settings.json was here and is kept, and it names none of the hooks in .claude/hooks/. They run only once phase 2 merges the wiring of templates/claude/settings.json.tmpl into it."
+fi
 if [[ "${GROW_FORGE:-0}" -eq 1 ]]; then grow_forge_report; fi
 # The arming state is repeated at the END as well as at the moment it happens,
 # because the stamp prints a lot and the one line that decides whether this
@@ -1190,3 +1303,4 @@ if [[ "${ARM_DECISION:-}" == "skip-subdir" || "${ARM_DECISION:-}" == "skip-linke
   exit 4
 fi
 fi
+STAMP_SAID=1

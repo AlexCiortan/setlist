@@ -34,13 +34,13 @@ while IFS=$'\t' read -r S28_K S28_A S28_B S28_D; do
   case "$S28_K" in pass|refuse|crlf) ;; *) continue ;; esac
   # A "crlf" line is read with a carriage return before its end, as a CRLF file's added line arrives (spec 0248).
   if [[ "$S28_K" == crlf ]]; then S28_NC=$((S28_NC + 1))
-    if [[ "$S28_A" == pass ]]; then S28_L="${S28_B//~~/}"; S28_C="$(s28_class "$S28_L"$'\r')"
+    if [[ "$S28_A" == pass ]]; then S28_L="${S28_B//~~/}"; S28_L="${S28_L//@NL@/$'\r\n'}"; S28_C="$(s28_class "$S28_L"$'\r')"
       [[ -z "$S28_C" && "$S28_L" != *~~* ]] || S28_P_BAD="$S28_P_BAD [crlf, $S28_C] $S28_B;"
-    else S28_L="${S28_D//~~/}"; S28_C="$(s28_class "$S28_L"$'\r')"
+    else S28_L="${S28_D//~~/}"; S28_L="${S28_L//@NL@/$'\r\n'}"; S28_C="$(s28_class "$S28_L"$'\r')"
       [[ "$S28_C" == "$S28_B" && "$S28_L" != *~~* ]] || S28_R_BAD="$S28_R_BAD [crlf, want $S28_B, got $S28_C] $S28_D;"; fi
-  elif [[ "$S28_K" == pass ]]; then S28_L="${S28_A//~~/}"; S28_NP=$((S28_NP + 1))
+  elif [[ "$S28_K" == pass ]]; then S28_L="${S28_A//~~/}"; S28_L="${S28_L//@NL@/$'\n'}"; S28_NP=$((S28_NP + 1))
     S28_C="$(s28_class "$S28_L")"; [[ -z "$S28_C" && "$S28_L" != *~~* ]] || S28_P_BAD="$S28_P_BAD [$S28_C] $S28_L;"
-  else S28_L="${S28_B//~~/}"; S28_NR=$((S28_NR + 1))
+  else S28_L="${S28_B//~~/}"; S28_L="${S28_L//@NL@/$'\n'}"; S28_NR=$((S28_NR + 1))
     S28_C="$(s28_class "$S28_L")"; [[ "$S28_C" == "$S28_A" && "$S28_L" != *~~* ]] || S28_R_BAD="$S28_R_BAD [want $S28_A, got $S28_C] $S28_B;"
   fi
 done < "$SUITE_ROOT/test/fixtures/scan-corpus-0228.txt"
@@ -50,9 +50,17 @@ else bad "0228 M15 corpus, pass half: every ordinary line draws no secret class"
 if [[ "$S28_NR" -ge 30 && -z "$S28_R_BAD" ]]; then
   ok "0228 M15 corpus, refuse half: $S28_NR key-shaped lines each draw the class they name"
 else bad "0228 M15 corpus, refuse half: every key-shaped line draws the class it names" "$S28_NR lines read; wrong:$S28_R_BAD"; fi
-if [[ "$S28_NC" -eq 5 ]]; then
+# A KEYED LINE CONTINUED BY A BACKSLASH (intake row 170): the value on the next line is read with it, once. The value
+# is joined at run time so this file carries no key-shaped literal. A continued line naming no secret, and a value
+# two continuations below, are not read together.
+S28_CV="$(sx_join Xk9 vQ2mLp7 RtZ4wNb8c)"
+S28_C1="$(s28_class "api_key = \\"$'\n'"    \"$S28_CV\"")"; S28_C2="$(s28_class "region = \\"$'\n'"    \"$S28_CV\"")"
+if [[ "$S28_C1" == "a high-entropy value on a secret-named key" && -z "$S28_C2" ]]; then
+  ok "0259 row 170: a secret-named key continued by a backslash is read with the value on the next line; a continued line naming no secret is not"
+else bad "0259 row 170: a continued keyed line is read with its next line" "keyed=[$S28_C1] unkeyed=[$S28_C2]"; fi
+if [[ "$S28_NC" -ge 5 ]]; then
   ok "0248 the corpus's crlf kind: $S28_NC lines read with a carriage return before the line end (their verdicts are in the two halves above)"
-else bad "0248 the corpus's crlf kind: five lines read with a carriage return" "$S28_NC lines read"; fi
+else bad "0248 the corpus's crlf kind: five lines or more read with a carriage return" "$S28_NC lines read"; fi
 # THE URL CLASS AGAINST v2.15.0 (spec 0237, fix round 6, leg 7 F3 and F4, the validator's C54 item 3, 6a): the
 # corpus's fixed "v215" list, read by v2.15.0's own URL pattern (quoted from its setlist-hook-lib.sh, the
 # SLH_SHAPED_VALUE_RE half after the "|") and by the export. v2.15.0 refuses every line; the export refuses every
@@ -166,6 +174,69 @@ if s28_inst "$S28_W" && git init -q --bare "$S28_W.git"; then
 else bad "0237 r6 F3/F4 hook: fixture" "the stamp or the remote did not build: $(tail -3 "$S28_W.stamp.log" | tr '\n' ' ')"; fi
 fi
 # <<< SHARD-END secret-scan-0228
+
+# >>> SHARD-BEGIN secret-scan-comma-0266 cost=1
+if shard_region secret-scan-comma-0266; then
+# A TAB between a quoted name and its comma, which the corpus cannot carry in its tab-separated lines: refused as the
+# unspaced call is, and a call naming a secret word with a short value passes.
+S28_V='Zq8xK2mP''9vL4nR7tW3yB'; S28_B=""
+S28_C="$(s28_class "set('api_key'"$'\t'", '$S28_V')")"; [[ "$S28_C" == "a high-entropy value on a secret-named key" ]] || S28_B="$S28_B [tab: got $S28_C]"
+S28_C="$(s28_class "set(\"api_key\""$'\t'" , \"$S28_V\")")"; [[ "$S28_C" == "a high-entropy value on a secret-named key" ]] || S28_B="$S28_B [tab and blank: got $S28_C]"
+S28_C="$(s28_class "set('api_key'"$'\t'", 'yes')")"; [[ -z "$S28_C" ]] || S28_B="$S28_B [short value: got $S28_C]"
+if [[ -z "$S28_B" ]]; then ok "0266 scan comma: a tab between a quoted secret name and its comma is read as the unspaced call is, and a short value passes"
+else bad "0266 scan comma: a tab between a quoted secret name and its comma is read as the unspaced call is" "$S28_B"; fi
+fi; shard_region_end
+# <<< SHARD-END secret-scan-comma-0266
+
+# >>> SHARD-BEGIN secret-scan-shapes-0266-r2 cost=1
+if shard_region secret-scan-shapes-0266-r2; then
+# THE SHAPES AS THE HOOK HANDS THEM OVER: each added line reaches the class reader with the "+" git gives it, so a
+# reading that holds only at the start of a bare line is read here the way a commit reads it. The four shapes of the
+# second fix round, each with its guard.
+S28_V='aB3xK9mQ''2zL7pR4tW8vY1cN6'; S28_W="T0123456""7/B01234567/$S28_V"; S28_K="a high-entropy value on a secret-named key"
+S28_H="a Slack webhook address"; S28_B=""
+for S28_T in "$S28_H|{\"url\": \"https:\\/\\/hooks.sl""ack.com\\/services\\/${S28_W//\//\\/}\"}" \
+  "$S28_H|url = \"https://HOOKS.SL""ACK.COM/services/$S28_W\"" "$S28_H|url = \"https://hooks.sl""ack.com:443/services/$S28_W\"" \
+  "$S28_K|tokenProd = \"$S28_V\"" "$S28_K|const apiKeyProd = \"$S28_V\";" "$S28_K|password [32] = \"$S28_V\"" \
+  "$S28_K|char token [32] = \"$S28_V\";" "$S28_K|password[ 32 ] = \"$S28_V\"" "$S28_K|apiKey, other := \"$S28_V\", \"x\"" \
+  "$S28_K|    apiKey, other := \"$S28_V\", \"x\"" "$S28_K|const apiKey, other = \"$S28_V\", \"x\"" \
+  "|apiKey, err := os.LookupEnv(\"API_KEY\")" "|tokenizer = \"$S28_V\"x" "|token [link]: \"see the notes\"" \
+  "|see https://hooks.sl""ack.com/services/YOUR/WEBHOOK/URL"; do
+  S28_C="$(s28_class "+${S28_T#*|}")"; [[ "$S28_C" == "${S28_T%%|*}" ]] || S28_B="$S28_B [${S28_T#*|}: want ${S28_T%%|*}, got $S28_C]"
+done
+if [[ -z "$S28_B" ]]; then ok "0266 scan shapes: each new shape is read with the diff marker before it, as the hook hands it over, and each guard passes"
+else bad "0266 scan shapes: each new shape is read with the diff marker before it, as the hook hands it over" "$S28_B"; fi
+fi; shard_region_end
+# <<< SHARD-END secret-scan-shapes-0266-r2
+
+# >>> SHARD-BEGIN secret-scan-commit-0266-r3 cost=4
+if shard_region secret-scan-commit-0266-r3; then
+# EVERY CORPUS SHAPE THROUGH A REAL COMMIT. The corpus loop above hands each line to the class reader as bare text; a
+# commit hands the reader the added lines as git gives them, each with its "+", and a line that the reader reads only
+# bare passes the commit. So each corpus line is also committed alone through the stamped pre-commit of a scratch
+# instance, and refused or passed is compared with the corpus's own expectation (a "crlf" line with CR LF ends,
+# "@NL@" a line break). Each line that reads differently through the commit than through the reader is named.
+S28X="$WORK/s28x"; mkdir -p "$S28X"; S28X_BAD=""; S28X_N=0; S28X_NB=0
+if s28_inst "$S28X/i"; then
+  git -C "$S28X/i" config core.autocrlf false
+  while IFS=$'\t' read -r S28_K S28_A S28_B S28_D; do
+    case "$S28_K" in pass) S28X_W=PASS; S28X_L="${S28_A//~~/}"; S28X_L="${S28X_L//@NL@/$'\n'}"$'\n' ;;
+      refuse) S28X_W=REFUSE; S28X_L="${S28_B//~~/}"; S28X_L="${S28X_L//@NL@/$'\n'}"$'\n' ;;
+      crlf) if [[ "$S28_A" == pass ]]; then S28X_W=PASS; S28X_L="${S28_B//~~/}"; else S28X_W=REFUSE; S28X_L="${S28_D//~~/}"; fi
+        S28X_L="${S28X_L//@NL@/$'\r\n'}"$'\r\n' ;;
+      *) continue ;; esac
+    S28X_N=$((S28X_N + 1)); printf '%s' "$S28X_L" > "$S28X/i/c.txt"; git -C "$S28X/i" add c.txt >/dev/null 2>&1
+    S28X_O="$(git -C "$S28X/i" commit -qm "docs: s28x $S28X_N" 2>&1)" && S28X_G=PASS || S28X_G=REFUSE
+    [[ "$S28X_G" == PASS || "$S28X_O" == *SLH-SECRET* ]] || S28X_G="OTHER $(printf '%s' "$S28X_O" | grep -o '\[SLH-[A-Z-]*\]' | head -n 1)"
+    [[ "$S28X_G" == PASS ]] || git -C "$S28X/i" reset -q HEAD -- c.txt >/dev/null 2>&1
+    if [[ "$S28X_G" != "$S28X_W" ]]; then S28X_NB=$((S28X_NB + 1))
+      S28X_BAD="$S28X_BAD [$S28_K, want $S28X_W, the commit $S28X_G, the reader '$(s28_class "${S28X_L%$'\n'}")'] ${S28X_L//[$'\r\n']/|};"; fi
+  done < "$SUITE_ROOT/test/fixtures/scan-corpus-0228.txt"
+  if [[ "$S28X_N" -ge 250 && -z "$S28X_BAD" ]]; then ok "0266 scan through a commit: all $S28X_N corpus lines are refused or passed by a real commit as the corpus expects"
+  else bad "0266 scan through a commit: every corpus line is refused or passed by a real commit as the corpus expects" "$S28X_N lines committed, $S28X_NB differing:$S28X_BAD"; fi
+else bad "0266 scan through a commit: fixture" "the stamp did not build: $(tail -3 "$S28X/i.stamp.log" | tr '\n' ' ')"; fi
+fi; shard_region_end
+# <<< SHARD-END secret-scan-commit-0266-r3
 
 # >>> SHARD-BEGIN emdash-switch-0228 cost=2
 if shard_region emdash-switch-0228; then
@@ -394,7 +465,7 @@ if s28_git "$S28R_O"; then
   mkdir -p "$S28R_O/.githooks" "$S28R_O/src"; printf '#!/bin/sh\necho SCANNER >&2\nexit 1\n' > "$S28R_O/.githooks/pre-commit"; chmod +x "$S28R_O/.githooks/pre-commit"
   echo x > "$S28R_O/src/a"; git -C "$S28R_O" add -A && git -C "$S28R_O" -c core.hooksPath=/dev/null commit -qm o && git -C "$S28R_O" config core.hooksPath .githooks
   git -C "$S28R_O" worktree add -q "$S28R/wt" -b wt >/dev/null 2>&1
-  printf 'project_name=S28\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=retrofit\nsrc_role=src\ntests_role=src\n' > "$S28R/wt.ans"
+  printf 'project_name=S28\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=retrofit\nsrc_role=src\ntests_role=src\ntrunk=main\n' > "$S28R/wt.ans"
   bash "$ROOT/scripts/stamp.sh" "$S28R/wt.ans" "$S28R/wt" > "$S28R/wt.stamp" 2>&1
   S28R_V="$(jq -r '.plugin.version // "none"' "$S28R/wt/.claude/sdd.json" 2>/dev/null)"
   S28R_PV="$(bash "$SCRIPTS/plugin-version.sh" "$ROOT" 2>/dev/null)"

@@ -452,7 +452,7 @@ else
           # The audit echoes the instance path and commit hashes, which differ
           # per generation BY CONSTRUCTION (two fixture dirs); normalise both,
           # because the claim under comparison is behaviour, not the echo.
-          sed -e "s#$d#INSTANCE#g" -e 's/[0-9a-f]\{7,40\}/HASH/g' "$RP1DD/$RP1_CASE-$RP1_GEN.out" > "$RP1DD/$RP1_CASE-$RP1_GEN.out.n" && mv "$RP1DD/$RP1_CASE-$RP1_GEN.out.n" "$RP1DD/$RP1_CASE-$RP1_GEN.out" ;;
+          sed -e "s#$d#INSTANCE#g" -e "s#^trunk audit: ${d##*/}\$#trunk audit: INSTANCE#" -e 's/[0-9a-f]\{7,40\}/HASH/g' "$RP1DD/$RP1_CASE-$RP1_GEN.out" > "$RP1DD/$RP1_CASE-$RP1_GEN.out.n" && mv "$RP1DD/$RP1_CASE-$RP1_GEN.out.n" "$RP1DD/$RP1_CASE-$RP1_GEN.out" ;;
       esac
     done
     RP1_DIFF_N=$((RP1_DIFF_N + 1))

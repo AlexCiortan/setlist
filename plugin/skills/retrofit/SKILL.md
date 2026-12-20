@@ -191,12 +191,13 @@ install command and let the user run it; install nothing yourself.
 ## 4. Phase 1: the mechanical stamp
 
 Write `.claude/stamp-answers.txt` (KEY=VALUE) with `mode=retrofit`, the
-src_role and tests_role paths the inventory scan found (section 2), and the
-trunk: the branch this project merges onto, found in the upgrade skill's order
+src_role and tests_role paths section 2 found, and the
+trunk: the branch merged onto, found in the upgrade skill's order
 (the branch you are on if it is the one merged onto, then the local branch
 whose upstream is the remote's default, then the remote's default, then main),
 never the remote's default by itself. The stamp refuses a `trunk=` that names
-no local branch, and records `origin/HEAD`'s branch when the line is absent:
+no local branch. With no line it records `origin/HEAD`'s, and with neither
+refuses a feature branch, a linked worktree's too:
 
 ```
 project_name=<name>

@@ -1,13 +1,14 @@
 # Setlist
 ### A spec-driven development framework: build real software with Claude Code by directing rather than typing
 
-**Edition v1.28 (the tiers edition)**
+**Edition v1.29 (the fail-closed edition)**
 
 This file is always named `setlist.md`. The edition version lives on the line above and in
 the Changelog, never in the filename.
 
 The edition is three files, read in this order: this one, the core (Parts 1 to 6);
-`setlist-operations.md`, Parts 7 to 10 and Appendices A to D; and `setlist-changelog.md`, the Changelog.
+`setlist-operations.md`, Parts 7 to 10 and Appendices A to D; and `setlist-changelog.md`, the Changelog
+and the per-edition upgrade deltas.
 
 ---
 
@@ -325,7 +326,7 @@ fact is known and when.
 | H16 | READING | 2.1.292 | A refusal provoked on an alias pointed at a retired model id reached no retry | Measured here, 2026-10-07 |
 | H17 | FLOOR | 2.1.295 | The bypass deny's `"onFailure": "block"` blocks a command when the deny times out or cannot start; below it the key is ignored and a failed bypass deny is a skipped one | Measured here, 2026-10-14, with a hook made to time out and one made to fail to start, on a build above the floor and one below it |
 | H18 | READING | 2.1.299 | A headless result's cost fields and `/cost` on a subscription read as Part 2 says | Measured here, 2026-10-14 |
-| H19 | READING | 2.1.301 | `fable` and `best` retry once on the previous Fable model when the newest is unavailable | The vendor's changelog, read 2026-10-24 |
+| H19 | READING | 2.1.301 | `fable` retries once on the previous Fable model when the newest is unavailable; `best` did too until 2.1.321, from which it serves the same model as `opus` | The vendor's changelog, read 2026-10-24; the model-configuration page's version history, read 2026-12-14 |
 | H20 | READING | 2.1.311 | On the partner platforms the CLI loads its model settings from a signed file it downloads | The vendor's changelog, read 2026-10-30 |
 | H21 | FLOOR | 2.1.314 | Hooks matching Bash run on a command the Monitor tool starts; below it such a command never reaches the bypass deny | The vendor's changelog, recorded 2026-11-02 |
 | H22 | READING | 2.1.317 | With the bypass deny's file gone and its entry on `onFailure` block, a session blocks every Bash command | Measured here, recorded 2026-11-02 |
@@ -337,6 +338,7 @@ fact is known and when.
 | H28 | READING | 2.1.332 | A footer line stays while a flagged message has the session on a different model, until `/model` picks one; a `PreSkillShellCommand` hook event can refuse a skill's injected shell command, which no PreToolUse hook reads | The vendor's changelog and skills page, read 2026-12-05; the hook routes measured here on 2.1.337, 2026-12-05 (the injected command reached `PreSkillShellCommand` and no PreToolUse hook) |
 | H29 | READING | 2.1.333 | The VS Code extension adds a note in the conversation when a fallback model answers; `/code-review` follows the root `REVIEW.md` on the repository's default branch | The vendor's changelog, read 2026-12-05 |
 | H30 | READING | 2.1.335 | An `Interrupt` hook event; Stop does not run when a person interrupts a turn | The vendor's changelog and hooks reference, read 2026-12-05; measured here on 2.1.337, 2026-12-05: the Agent SDK's interrupt of a headless turn fired `Interrupt` (`"source":"user"`, `"via":"client"`) and no Stop for that turn, a signal to the process fired neither, and the text an `Interrupt` hook returned (as `additionalContext`, as plain output or as `systemMessage`) did not reach the next turn; 2.1.334 started with the event in a plugin's hooks file in silence and fired no `Interrupt` |
+| H31 | READING | 2.1.345 | After `/cd`, a project's hooks receive the right `CLAUDE_PROJECT_DIR`, the variable the stamped session hooks are launched through; plan mode is suggested only when the right approach is unclear | The vendor's changelog, read 2026-12-14; not measured here: the headless mode answers that `/cd` is not available (2.1.341 and 2.1.345) |
 | P1 | READING | none | The standalone design site, claude.ai/design, closes on 2026-12-14 and is read-only after | The vendor's announcement, read 2026-10-24 |
 | P2 | READING | none | Depending on the plan and seat tier, Fable usage can bill to usage credits instead of the plan's included limits; a headless run bills them without asking | The vendor's model-configuration page, read 2026-11-11 |
 
@@ -2370,7 +2372,8 @@ Changelog is the delta list.
 - It is the harness's binding, and it is no boundary: it persuades, and the stamped
   `pre-commit` hook and the trunk audit refuse whether or not it ran. `/setlist:upgrade`'s
   refresh delivers it, and a copy that differs is replaced, with the previous one kept as
-  `.setlist-backup`; a backup an earlier refresh made is kept and never overwritten.
+  `.setlist-backup`, or `.2.setlist-backup` and on where an earlier backup stands, so no
+  backup is ever overwritten; a copy that holds a release's own bytes, committed, needs none.
 
 #### browser-qa (web UIs, per QA pass)
 - The Part 5 web binding as a skill: build and serve the production bundle, write the
@@ -2427,10 +2430,11 @@ Three git hooks are stamped, into a tracked `.githooks/` directory:
   `scans.emdash` switches it on, and STATUS-in-the-same-commit when the staged diff moves a
   spec's lifecycle state. **Since
   v1.11, where the project declares one, it also verifies the approval attestation** over
-  any ACTIVE spec while the commit carries role-path content. It is the first hook that sees
-  a headless build's output, and it fires for the ordinary commit, which is what a headless
-  build produces. It also carries the close verification in one specific case, described
-  under "What each hook can and cannot see" below.
+  any ACTIVE spec while the commit carries role-path content, and refuses that content while a spec
+  is REVISED (`SLH-ATTEST-REVISED`), since no approval covers work until the return to ACTIVE. It
+  is the first hook that sees a headless build's output, and it fires for the ordinary commit,
+  which is what a headless build produces. It also carries the close verification in one specific
+  case, described under "What each hook can and cannot see" below.
 - **`pre-merge-commit`** carries the close verification. Every spec this change CLOSES needs
   a complete Closing report with a pasted QA Pass 1 verdict, a close-review block whose last
   round passed (plugin 2.11.0 and later, "What counts as a close review" below), an answered
@@ -2526,7 +2530,8 @@ the trunk, from which floor, under whose configuration and with which report, is
 row of the plugin's `scripts/trunk-table.md`; the hook names the rows each push took, and the
 suite checks that every combination falls in exactly one row. Since plugin 2.20.0 a push to a
 branch the remote holds as a symbolic ref onto its trunk is audited as a push of the trunk
-(row D8), because it moves the trunk.
+(row D8), because it moves the trunk. A deletion through such a branch is refused (row B8,
+`SLH-TRUNK-ALIAS-DELETE`), because the remote would delete the trunk itself.
 
 #### "Where the hooks run" is a real condition
 
@@ -2764,21 +2769,29 @@ and the forge check alone carries none, so there the edit is reviewed only as an
 The workflow, the hooks and the check the job runs are the files in the pull request's
 checkout, so an edit to them is judged by itself. What makes that edit reviewed is the
 code-owner setting above. When the pull request's diff touches `.githooks/`, `.claude/hooks/`,
-`.github/workflows/` or, since v1.24, `.claude/sdd.json`, whose stamp dates the rules, the check
-REPORTS it by name under every custody
+`.github/workflows/`, `.claude/sdd.json`, an ownership file in one of its three places or the
+signers file the approval block names, the check REPORTS it by name under every custody
 (`FC-ENFORCEMENT-PATH-TOUCHED`), before any step can refuse, and never refuses on it. Running
 the base branch's copy instead was considered and declined. On a pull-request event the
 workflow definition is itself the pull request's, so a base-branch script run by it moves the
-question one file up and leaves it unanswered. One key is read from the base when the base
-requires approval with a whole block (plugin 2.20.0): the `attestation` block of
-`.claude/sdd.json`, when there its `required` is true, its `custody` is one Setlist knows and its
-`verify_with` is a path that is not empty. A pull request that removes or changes the block is then judged under the
-block of the base, as the trunk is read, so one that turns the approval requirement off is judged
-under the requirement it removes, and the change applies from the next pull request
-(`FC-ATTESTATION-FROM-BASE` says so). A block the base does not carry, carries switched off (null,
-empty, or `required` absent or false) or carries not whole (no custody or `verify_with`, a custody
-Setlist does not know, or a value that is not a string) applies from the pull request that adds it,
-switches it on or repairs it, as before.
+question one file up and leaves it unanswered.
+
+**A change to the rules lands alone and takes effect from the next pull request (plugin
+2.21.0).** The check reads the merged `.claude/sdd.json` and the one of the base, which is the
+tip of the target branch as the job's checkout holds it (`origin/<base>`). A scan exclusion the
+pull request adds, or an em-dash scan it turns off, hides nothing from the check: the commits
+are scanned under the keys of the base as well. Where the push gate changes, the base's command
+runs beside the new one, unless the pull request changes `.claude/sdd.json` alone; the command
+is the base's, the scripts it calls are the pull request's. Keys the base carries not whole
+judge nothing, and a base that cannot be read stops the check. The git hooks read the keys of
+the checkout, so a commit can pass them and be refused here. The `attestation` block is the
+base's where it is on and whole there: `required` true, a `custody` Setlist knows, a
+`verify_with` that is not empty. A pull request that removes or changes it is judged under the
+requirement it removes (`FC-ATTESTATION-FROM-BASE` says so); a block the base does not carry,
+carries switched off or carries not whole applies from the pull request that adds it, switches
+it on or repairs it. Where its custody is a key, the signatures are verified against the signers
+file the base holds, so a key the pull request adds counts from the next one; a base that holds
+none reads the pull request's.
 
 ### Known limitations of the mechanical layer
 
@@ -2898,18 +2911,23 @@ that layer ends. Everything below is a real hole, known and accepted, and none i
   design. Hooks bind the agent, and for teams the same checks move into CI.
 - **The secret scan is a first cut.** It matches the key shapes the common providers publish, a
   connection string carrying a password, and a high-entropy value assigned to a secret-named key
-  (since 2.17.0); it passes a reference to a secret whose parts read as names and refuses one with
-  a part that reads as a literal (a part where a letter meets a digit four times or more, or a part
-  of sixteen characters or more that it would refuse standing alone as the value), or whose value
-  read whole, sixteen characters or more, reads as a literal: two lone lowercase letters (a
-  lowercase letter with a capital or a digit on each side), six places where a letter meets a digit,
-  one lone lowercase letter and three such places, or with no digit one lone lowercase letter and two
+  (since 2.17.0); it passes a reference to a secret whose parts read as names and refuses one with a
+  part that reads as a literal (a part where a letter meets a digit four times or more, or a part of
+  sixteen characters or more that it would refuse standing alone as the value), or whose value read
+  whole, sixteen characters or more, reads as a literal: two lone lowercase letters (a lowercase
+  letter with a capital or a digit on each side), six places where a letter meets a digit, one lone
+  lowercase letter and three such places, or with no digit one lone lowercase letter and two
   capitals side by side. The value is what follows the assignment, also when a type or a closing
-  bracket stands between the name and the operator, and so does a `?` or `!` before the colon. A
-  URL whose username carries an at sign is read to its password, Slack's app-level token
-  (`xapp-`) is known, and an unquoted value ends at a carriage return, so a dotted reference in a
-  file with CRLF line ends passes. It will miss things. It is a seatbelt, and no
-  vault.
+  bracket stands between the name and the operator, and so does a `?` or `!` before the colon. The
+  key is read from its last twenty-four characters, so a secret word with an environment suffix
+  (`API_KEY_PROD`) is read, and the value is also read after an array size, an accessor block
+  between braces, a quoted name as the first argument of a call and a comma (`setdefault("API_KEY",
+  ...)`), a Go list of names before its type, a type with a comma inside angle brackets, an opening
+  triple quote, and on the next line when a keyed line ends in a backslash after its operator. A URL
+  whose username carries an at sign is read to its password, Slack's app-level token (`xapp-`), its
+  refresh token (`xoxe-`) and its webhook address are known, and an unquoted value ends at a
+  carriage return, so a dotted reference in a file with CRLF line ends passes. It will miss things.
+  It is a seatbelt, and no vault.
   **What the scans read (merged in v1.18 from a bullet of its own):**
   `pre-commit` reads the index git is committing, in the project it governs. So
   `git -C some/nested/repo commit ...` runs THAT repository's hooks, and a commit made through
@@ -3017,10 +3035,10 @@ The git hooks verify it, because they are the only layer here that can refuse. N
 hook refuses a write. The scope hook reports and, since v1.19, answers no permission prompt
 either, so the refusal cannot live in the session, and the SessionStart warning cannot deny
 either. `pre-commit` refuses a commit carrying role-path content while an ACTIVE spec has no
-valid attestation over its current bytes. `pre-push` asks again over the pushed range, against
-the tree the push would publish, so a commit that arrived through `--no-verify` or an unset
-`core.hooksPath` is caught before the work is shared. `pre-merge-commit` requires the approval
-to cover the spec's final bytes at the close.
+valid attestation over its current bytes, or while a spec is REVISED. `pre-push` asks again over
+the pushed range, against the tree the push would publish, so a commit that arrived through
+`--no-verify` or an unset `core.hooksPath` is caught before the work is shared.
+`pre-merge-commit` requires the approval to cover the spec's final bytes at the close.
 
 What it does NOT do is stated here, in the middle of the mechanism. It does not stop an
 unapproved build from HAPPENING, and nothing here can: the only layer present when a file is
@@ -3289,7 +3307,14 @@ there, or one written for another audit, it refuses by name as `SLH-AUDIT-LIBRAR
 audit that could not run. The tools the hooks pipe through read the same way (plugin 2.20.0): a
 fold of case or of slashes and the read of the remote's branches are done in the shell, and a
 text tool that dies while reading the inventory refuses by name as `SLH-NO-TOOLCHAIN`, so a tool killed mid-read
-never turns a role, an owner or an active spec into an empty answer.
+never turns a role, an owner or an active spec into an empty answer. A read that ends at status 0
+is held to the same rule (plugin 2.21.0): where a finished read always prints something, one that
+prints nothing, or stops before its last line, has failed, and the hooks, the audit, the forge check
+and the scripts that stamp, refresh and remove refuse it by name or say what they could not read.
+Four git reads are not yet held to it: at a commit, the repository top, the staged list and the
+staged content, and where a merge or a squash merge lands, the current branch; an empty answer at
+status 0 is read there as before, and a repository top git does not give, at any status, is taken
+as the current directory.
 
 The commit layer reads the same way (plugin 2.13.0). Every git call a commit-time hook makes to
 read the index, a tree or a merged branch for a verdict is read for its exit status, and a call
@@ -3385,7 +3410,8 @@ v1.14). The two Bash advisory gates, the commit gate and the close gate, left in
 question they asked is answered by the git hooks or by `/setlist:validate`, or was a question
 about a command's text that left with the parser that asked it. The declared-identity comparison
 is validate's item 15, a report at the health check where it used to be a warning at commit
-time. Part 8c's v1.16 delta says how an existing instance learns that.
+time. The v1.16 upgrade delta, at the end of `setlist-changelog.md`, says how an existing
+instance learns that.
 
 - **The Stop hook** (the Stop event): refuses to end a turn that leaves `specs/STATUS.md` or a
   spec file, tracked or untracked, changed and unstaged. A session that ends with a record and a
@@ -3443,9 +3469,10 @@ time. Part 8c's v1.16 delta says how an existing instance learns that.
   session start. It injects the pointer, never the content. Inlining STATUS.md would bloat every
   session start and hand the session a copy that rots as the file changes, while the pointer
   keeps the repo the memory. **Since v1.18 it also says whether the git hooks are armed.** On an
-  instance whose `.githooks/` exists and whose root has a `.git` entry, it reads the repository's
-  own `core.hooksPath` and `merge.ff`. When either differs from the stamped value it emits ONE
-  line ahead of the pointer (`[SR-HOOKS-NOT-ARMED]`), naming the setting, its value and
+  instance whose `.githooks/` exists and whose root has a `.git` entry, it reads `core.hooksPath`
+  and `merge.ff` as git resolves them for the checkout, an included file and a worktree config
+  counted, and names the file that set a wrong value. When either differs from the stamped value
+  (another spelling of the `.githooks` directory does not) it emits ONE line ahead of the pointer (`[SR-HOOKS-NOT-ARMED]`), naming the setting, its value and
   `/setlist:upgrade` (run from the main worktree, when in a linked one). The bypass deny stops a
   command that disarms the hooks for its own run. This line is how the session learns of a
   persistent change, or of a fresh clone whose `.git/config` was never armed. It is still a

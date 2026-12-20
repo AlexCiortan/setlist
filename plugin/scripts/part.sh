@@ -123,6 +123,7 @@ fi
 # Each file is asked on its own; the id must match exactly one heading across
 # the three, so the found count is summed rather than taken from any one file.
 ID="$(printf '%s' "$TARGET" | tr '[:upper:]' '[:lower:]')"
+[[ "$ID" != *$'\n'* ]] || die "[ST-ARG-NOT-FOUND] no Part matches that id: it holds a line break, which no Part id holds." "run the same command with one of the ids part.sh --list prints."
 FOUND=0; OUTPUT=""; STATUS=3
 for f in "${EDITIONS[@]}"; do
   set +e
@@ -144,7 +145,8 @@ case $STATUS in
     # A LIST: the head through the printer, then one bounded line per id, then the Next line. With no library
     # loaded, die prints its fixed text and exits 1, the status of this branch.
     [ "$(type -t slh_say_items)" = function ] || die "[ST-ARG-NOT-FOUND] no Part matches that id." "run the same command with one of the ids the edition lists."
-    slh_say 2 "part.sh" "[ST-ARG-NOT-FOUND] no Part matches id \"%t\" in %t; available ids:" "$TARGET" "$EDITION"
+    __names="${EDITIONS[*]##*/}"; [[ "${#EDITIONS[@]}" -ne 1 ]] || __names="$EDITION"
+    slh_say 2 "part.sh" "[ST-ARG-NOT-FOUND] no Part matches id \"%t\" in %t; available ids:" "$TARGET" "$__names"
     slh_say_items 2 "  " "$(list_all)"
     printf '%s\n' "Next: run the same command with one of the ids listed above." >&2
     exit 1

@@ -196,6 +196,11 @@ audit_git_z() { # audit_git_z <what> [<value>...] <git args...>: AUDIT_Z set to 
   slh_git_z "$INSTANCE" "$@" || audit_git_refuse "$AW_S" ${AW_V[@]+"${AW_V[@]}"} "$SLH_Z_WHY" "$@"
   AUDIT_Z=(${SLH_Z[@]+"${SLH_Z[@]}"})
 }
+audit_changed() { # audit_changed <what> [<value>...] <from> <to> [<diff option>...]: AUDIT_Z the paths that differ; a read that failed, or that printed not even the id it was given, refuses
+  audit_what "$@"; shift "$AW_N"
+  slh_changed "$INSTANCE" "$@" || audit_git_refuse "$AW_S" ${AW_V[@]+"${AW_V[@]}"} "$SLH_Z_WHY" diff-tree -r --name-only "$@"
+  AUDIT_Z=(${SLH_Z[@]+"${SLH_Z[@]}"})
+}
 # The spec files AUDIT_Z holds for one number: SPEC_HITS one per line for the report,
 # SPEC_HITS_N their count, SPEC_HIT1 the first. The exact number then a hyphen, and a count, never
 # head -n1 (0002b is another spec, and a pick among several is a guess); each name matched as
@@ -644,7 +649,7 @@ git -C "$INSTANCE" rev-parse --verify --quiet "${SINCE}^{commit}" >/dev/null 2>&
 # role of the list, whose every byte is in [A-Za-z0-9._/+=@-] prints unchanged, so an ordinary
 # report stays byte-identical (the differentials in shards 14 and 17 compare it); any other prints quoted
 # and bounded, so a role carrying spaces and a "config:" cannot forge a field of this line.
-slh_line "trunk audit: %p" "$(cd "$INSTANCE" && pwd)"; printf '%s\n' "$SLH_LINE"
+__in="$(cd "$INSTANCE" && pwd)"; slh_line "trunk audit: %p" "${__in##*/}"; printf '%s\n' "$SLH_LINE"
 # WHICH CONFIGURATION, said in the report: the pushed commit copy under
 # --config-from, the working tree file otherwise.
 _cfg_src="working tree"
@@ -821,7 +826,7 @@ touches_role() { # touches_role <from> <to>
   # Read whole and for its status: a diff git could not produce would
   # read as "no role path touched", and the commit would be counted clean.
   local f
-  audit_git_z "the files changed between %n and %n" "$1" "$2" diff --ignore-submodules=none --no-renames -z --name-only "$1" "$2"
+  audit_changed "the files changed between %n and %n" "$1" "$2" "$1" "$2"
   for f in ${AUDIT_Z[@]+"${AUDIT_Z[@]}"}; do
     [[ -n "$f" ]] || continue
     touches_role_file "$f" && return 0
@@ -1005,7 +1010,7 @@ audit_diagram_tokens() { # audit_diagram_tokens <base> <commit> <spec-text> -> A
   # NUL-delimited and handed on one per line, as the commit hook slh_staged_files reads them
   #: without -z a non-ASCII diagram name arrived
   # quoted, missed under "no impact" and unmatchable under "updated (...)".
-  audit_git_z "the files changed between %n and %n" "$base" "$rev" diff --ignore-submodules=none --no-renames -z --name-only "$base" "$rev"
+  audit_changed "the files changed between %n and %n" "$base" "$rev" "$base" "$rev"
   # One name a line for the line readers below, so a newline or carriage return inside a name is a ? here:
   # the name stays whole in the diagram-undeclared token.
   changed=""; [[ "${#AUDIT_Z[@]}" -eq 0 ]] || changed="$(printf '%s\n' "${AUDIT_Z[@]//[$'\n\r']/?}")"
@@ -1408,7 +1413,7 @@ audit_merge_tree() { # audit_merge_tree <merge> <p1> <p2> <short>: prints report
   # substitution whose status nobody read, a failed diff counted no file, the arm returned in silence and the
   # record stored the merge clean. A list git could not produce is reported by name, so the merge is said.
   if ! GIT_OBJECT_DIRECTORY="$MT_OBJDIR" GIT_ALTERNATE_OBJECT_DIRECTORIES="$MT_REALOBJ${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" \
-    slh_git_z "$INSTANCE" diff --ignore-submodules=none -z --name-only --no-renames "$tree" "$c"; then
+    slh_changed "$INSTANCE" "$tree" "$c"; then
     audit_said 'report    %s  [SLH-MERGE-EDIT-OUTSIDE-CONFLICT] git could not list the files this merge changed against the clean merge of its parents, so its tree was not compared. Reported, not refused.\n' "$short"
     return 0
   fi
@@ -1836,7 +1841,7 @@ lin_parentless() { # lin_parentless: judges a commit with no parent at all, on i
 # malformed declaration already refused and exempts nothing.
 lin_per_file() { # lin_per_file: judges a declaring close file by file against its declared set and CODEOWNERS
   LIN_OWNS_VIOL=0
-  audit_git_z "the files %t brings" "$SHORT" diff --ignore-submodules=none --no-renames -z --name-only --diff-filter=d "$P1" "$C"
+  audit_changed "the files %t brings" "$SHORT" "$P1" "$C" --diff-filter=d
   LIN_RFS=( ${AUDIT_Z[@]+"${AUDIT_Z[@]}"} )
   for LIN_RF in ${LIN_RFS[@]+"${LIN_RFS[@]}"}; do
     [[ -n "$LIN_RF" ]] || continue
@@ -2155,7 +2160,7 @@ mrg_base() { # mrg_base: reads the merge base and the spec files the merged pare
   # would get the older, compliant spec validated and the real work never
   # looked at: a one-line amendment to a closed spec would launder an
   # unspecified change onto the trunk, and the audit would report it clean.
-  audit_git_z "the files the merged branch carries at %t" "$SHORT" diff --ignore-submodules=none --no-renames -z --name-only "$BASE" "$P2"
+  audit_changed "the files the merged branch carries at %t" "$SHORT" "$BASE" "$P2"
   SPECS_TOUCHED=""; SPECS_TOUCHED_Z=(); local __st
   for __st in ${AUDIT_Z[@]+"${AUDIT_Z[@]}"}; do [[ "$__st" =~ ^specs/[0-9]+[a-z]*-[^/]*\.md$ ]] && SPECS_TOUCHED_Z+=("$__st"); done # each name as it is
   [[ "${#SPECS_TOUCHED_Z[@]}" -eq 0 ]] || SPECS_TOUCHED="$(printf '%s\n' "${SPECS_TOUCHED_Z[@]}")" # the flag and the report text; none is no spec on the branch, a chore below
@@ -2534,7 +2539,7 @@ mrg_injected() { # mrg_injected: refuses a merge that introduced role-path files
   # back into newlines before it was read, so a file name holding a newline
   # was judged and printed as fragments. NUL-delimited, as touches_role reads.
   # Read whole and for their status, the presence test from the tree.
-  audit_git_z "the files %t adds" "$SHORT" diff --ignore-submodules=none --no-renames -z --name-only --diff-filter=A "$P1" "$C"
+  audit_changed "the files %t adds" "$SHORT" "$P1" "$C" --diff-filter=A
   INJ_ADDED=( ${AUDIT_Z[@]+"${AUDIT_Z[@]}"} )
   for nf in ${INJ_ADDED[@]+"${INJ_ADDED[@]}"}; do
     [[ -n "$nf" ]] || continue
@@ -2658,7 +2663,10 @@ Next: if this merge is not pushed, undo it and merge each spec branch on its own
     if [[ -n "$VD_OWN" ]] && ! SLH_VER_V="$VD_OWN" awk 'BEGIN { exit !(ENVIRON["SLH_VER_V"] ~ /'"$SLH_VERSION_RE"'/) }'; then
       VD_HOW="which is not two or three plain numbers, under"
     fi
-    audit_violation "SLH-VERSION-DOWN" "this commit writes %t in .claude/sdd.json, %t %t's %n, so the rules dated by that stamp would not be asked of it. A stamp records the plugin the instance runs and only the upgrade moves it, upward. Next: set plugin.version in .claude/sdd.json back to %n or later, then make this commit again." "$VD_SHOWN" "$VD_HOW" "$VD_WHICH" "$VD_PARENT" "$VD_PARENT"
+    # The route for a commit the remote trunk holds.
+    VD_OR=""; VD_UP="$(git -C "$INSTANCE" for-each-ref --format='%(upstream)' "refs/heads/$TRUNK" 2>/dev/null)"
+    git -C "$INSTANCE" merge-base --is-ancestor "$C" "${VD_UP:-refs/remotes/origin/$TRUNK}" 2>/dev/null && VD_OR="; or, as it is pushed, set audit.baseline there to $C"
+    audit_violation "SLH-VERSION-DOWN" "this commit writes %t in .claude/sdd.json, %t %t's %n, so the rules dated by that stamp would not be asked of it. A stamp records the plugin the instance runs and only the upgrade moves it, upward. Next: set plugin.version in .claude/sdd.json back to %n or later, then make this commit again%t." "$VD_SHOWN" "$VD_HOW" "$VD_WHICH" "$VD_PARENT" "$VD_PARENT" "$VD_OR"
     return 0
   fi
 

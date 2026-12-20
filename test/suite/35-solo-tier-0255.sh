@@ -49,8 +49,8 @@ s35_why() { printf 'rc=%s: %s' "$S35_RC" "$(printf '%s\n' "$S35_OUT" | grep -v '
 if shard_region solo-stamp-0255; then
 S35="$WORK/s35s"; mkdir -p "$S35"
 # 1. THE DEFAULT IS THE BYTES IT WAS: profile=full and no line stamp the same tree and the same output.
-s35_stamp "$S35/def" ''; D_RC=$S35_RC; D_OUT="${S35_OUT//$S35\/def/T}"
-s35_stamp "$S35/ful" 'profile=full\n'; F_OUT="${S35_OUT//$S35\/ful/T}"
+s35_stamp "$S35/def" ''; D_RC=$S35_RC; D_OUT="${S35_OUT//$S35\/def/T}"; D_OUT="${D_OUT//files into def,/files into T,}"
+s35_stamp "$S35/ful" 'profile=full\n'; F_OUT="${S35_OUT//$S35\/ful/T}"; F_OUT="${F_OUT//files into ful,/files into T,}"
 if [[ "$D_RC" -eq 0 && "$S35_RC" -eq 0 && "$D_OUT" == "$F_OUT" && "$(s35_tree "$S35/def")" == "$(s35_tree "$S35/ful")" \
       && "$(jq -r 'has("profile")' "$S35/ful/.claude/sdd.json")" == false && -f "$S35/ful/.github/CODEOWNERS" ]]; then
   ok "0255 1: a stamp with profile=full writes the tree and the output of a stamp with no profile line, and records no key"

@@ -12,7 +12,8 @@ The [README](README.md) covers the loop one developer runs. This page covers wha
 
 - **Custody** decides what counts as a spec's approval: a signing key, or the forge's required review. A build whose approval is missing or has drifted is refused.
 - **`forge` custody** makes a spec's approval the ACTIVE flip landing on the protected trunk through the required review, with no signing key. [Boundary](LIMITATIONS.md#forge-check-required).
-- **A pull request cannot switch its own approval rule off.** Where the base requires approval with a whole `attestation` block, the forge check judges a pull request that changes the block under the base's block, and the change applies from the next pull request.
+- **A pull request cannot switch its own approval rule off.** Where the base requires approval with a whole `attestation` block, the forge check judges a pull request that changes the block under the base's block, and the change applies from the next pull request. A scan exclusion it adds and a push gate it changes are judged under the base's as well, and signatures are verified against the signers file the base holds (2.21.0).
+- **A revised spec holds its work.** With attestation required, work under the role paths is refused while a spec is REVISED (`SLH-ATTEST-REVISED`), and the Next line at push names the order that passes: the work first, the revision after it (2.21.0).
 - **Attestation off.** The checkpoint declares a file and re-signs the spec in one call: it prints each file it declared and the hash before and after, and refuses any other edit to the signed range. The signed range ends at the first `## Closing report` heading outside a fenced block, so a quoted template above your `Owns:` lines stays inside it.
 - **The CODEOWNERS bridge** makes `.githooks/`, `.claude/`, `specs/attest/` and `.github/` reviewed changes, and judges every spec's `Owns:` lines against the repository's ownership file. [Boundary](LIMITATIONS.md#codeowners-bridge).
 

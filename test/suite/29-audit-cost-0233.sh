@@ -486,7 +486,8 @@ g37_att_push_work() { # g37_att_push_work <dir>
 if shard_region audit-read-0237; then
 # ROW 1 (trunk-audit.sh, the merge-edit arm, the leg's F1): the files the merge changed against the clean merge of its
 # parents, read with the status discarded. A failed read must print the named line and leave the merge unrecorded.
-G37B="$WORK/g37-bin-diff"; g37_shim "$G37B" '*"diff --ignore-submodules=none -z --name-only --no-renames"*'
+# The read is asked a second time when its first answer fails, so the shim fails the first two calls and no later arm's.
+G37B="$WORK/g37-bin-diff"; g37_shim "$G37B" '*"diff-tree --always --stdin -r -z --no-renames"*' 2; sed 's/-ne "2"/-gt "2"/' "$G37B/git" > "$G37B/git.2"; cat "$G37B/git.2" > "$G37B/git"
 G37="$WORK/g37-r1"; g37_inst "$G37"; cp -R "$G37" "$G37-c"; cp -R "$G37" "$G37-s"
 g37_run - "$G37-c" --record
 if grep -q 'SLH-MERGE-EDIT-OUTSIDE-CONFLICT.*docs/n.md' <<< "$G37_OUT" && [[ "$(g37_rec "$G37-c")" == 0 ]]; then
@@ -642,7 +643,7 @@ if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
   else bad "0237 r3 lib attest (control): an APPROVED branch pushes, through the shim" "$(g37_att_push_out | grep -oE 'SLH-[A-Z-]+' | sort -u | tr '\n' ' ')"; fi
   for G37_K in 1803 1840 1848; do
     case "$G37_K" in
-      1803) G37_P='*"show --root --ignore-submodules=none --name-only -z --format= --no-ext-diff --cc"*'; G37_W="the files of a pushed commit" ;;
+      1803) G37_P='*"show --root --ignore-submodules=none --name-only -z --format=%H --no-ext-diff --cc"*'; G37_W="the files of a pushed commit" ;;
       1840) G37_P='*"show "*":specs/STATUS.md"*'; G37_W="the inventory at the pushed tip" ;;
       1848) G37_P='*"ls-tree -r -z --name-only "*" -- specs/"*'; G37_W="the spec files at the pushed tip" ;;
     esac
@@ -716,6 +717,9 @@ s37_run 1000000 > "$S37_W/one"; echo >> "$S37_W/one"
 # THE 0248 SHAPES (spec 0248, the time ceiling): a typed declaration, a subscript, a username carrying at signs, a dotted
 # reference ending in a carriage return (awk reads the \r of the unit as one) and a value with no digit, every few
 # bytes, each read by a new arm through a cache moved forward only. Each wants no class, as 6de1e229 decides at 3 KB.
+# THE 0259 SHAPES (spec 0259): a quoted name and a comma, an accessor block, an array size, a triple quote, a type
+# with a comma inside angle brackets, a Go list of names, an environment suffix on a key, and the parts and names the
+# wrong-refusal rules pass, every few bytes. Each wants no class, as the new program decides at 3 KB.
 s37_rep() { awk -v u="$1" -v n="$2" 'BEGIN { s = u; while (length(s) * 2 <= n) s = s s; while (length(s) + length(u) <= n) s = s u; printf "%s", s }'; }
 S37_DENSE='token-eq|token=|1|
 password-colon|password:|1|
@@ -739,7 +743,16 @@ dotted-cr|token=a.b\r |1|
 no-digit|password=abcdefghijklmnopqrst |1|
 type-comma|token: abc, |1|
 go-noblank|token ab=|1|
-url-user-slash|x://a@b:c/d@|1|'
+url-user-slash|x://a@b:c/d@|1|
+quoted-comma|("api_key", "ab|1|
+map-comma|"token", x, |1|
+accessor|token { get; set; } = |1|
+subscript-size|password[64] = |1|
+c-array|char token[] = |1|
+triple|api_key = """ab|1|
+angle-comma|token: Map<a, b> = |1|
+go-list|token, a string = |1|
+env-suffix|API_KEY_PROD=|1|'
 S37_STOP=""
 for S37_F in one eq-end url-start op-64k key-plain; do
   if [ -n "$S37_STOP" ]; then bad "0237 r4 scan-linear: a 1 MB line ($S37_F) is scanned inside the bound and matches no class, as before" "not run: $S37_STOP passed its bound first"; continue; fi
@@ -799,8 +812,10 @@ d37_temps() { find "$1/inst/.githooks" "$1/inst/.claude/hooks" -name '.setlist-n
 for D37_P in 300 5000 25000 34000; do
   D37_W="$WORK/d37-cut-$D37_P"; mkdir -p "$D37_W"
   if d37_inst "$D37_W"; then
+    # an older copy stands, since a hook that holds these bytes already is not staged (spec 0261)
+    echo '# old' >> "$D37_W/inst/.githooks/pre-push"
     cp "$D37_W/inst/.githooks/pre-push" "$D37_W/before"; d37_shim_cp "$D37_W/bin" "$D37_P"
-    D37_RC=0; ( cd "$D37_W/inst" && PATH="$D37_W/bin:$PATH" HOME="$D37_W/home" bash "$ROOT/scripts/refresh-instance.sh" --apply . > ../r.out 2>&1 < /dev/null ) || D37_RC=$?
+    D37_RC=0; ( cd "$D37_W/inst" && PATH="$D37_W/bin:$PATH" HOME="$D37_W/home" SETLIST_ADOPT_HOOKSPATH=1 bash "$ROOT/scripts/refresh-instance.sh" --apply . > ../r.out 2>&1 < /dev/null ) || D37_RC=$?
     D37_PR="$(d37_leak "$D37_W")"; D37_WH=no; cmp -s "$D37_W/before" "$D37_W/inst/.githooks/pre-push" && D37_WH=yes
     if [ "$D37_RC" -ne 0 ] && [ "$D37_WH" = yes ] && [ "$D37_PR" -ne 0 ] && ! grep -q INERT "$D37_W/r.out" && [ "$(d37_temps "$D37_W")" = 0 ]; then
       ok "0237 r4 delivery-rename cut $D37_P: the copy fails, the previous pre-push is whole, the planted key is refused, no INERT over an armed set, no staged copy left"
@@ -813,8 +828,8 @@ if d37_inst "$D37_W"; then
   d37_shim_mv "$D37_W/bin" 3
   D37_RC=0; ( cd "$D37_W/inst" && PATH="$D37_W/bin:$PATH" HOME="$D37_W/home" SETLIST_ADOPT_HOOKSPATH=1 bash "$ROOT/scripts/refresh-instance.sh" --apply . > ../r.out 2>&1 < /dev/null ) || D37_RC=$?
   D37_SAID="$(grep -a 'do NOT carry' "$D37_W/r.out")"
-  if [ "$D37_RC" -ne 0 ] && [[ "$D37_SAID" == *".githooks/pre-push .githooks/setlist-hook-lib.sh .claude/hooks/trunk-audit.sh .claude/hooks/forge-check.sh"* ]] \
-     && [[ "$D37_SAID" != *pre-commit* ]] && grep -q 'core.hooksPath reads' "$D37_W/r.out" && ! grep -q INERT "$D37_W/r.out" && [ "$(d37_temps "$D37_W")" = 0 ]; then
+  if [ "$D37_RC" -ne 0 ] && [[ "$D37_SAID" == *".claude/hooks/forge-check.sh .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push"* ]] \
+     && [[ "$D37_SAID" != *setlist-hook-lib.sh* && "$D37_SAID" != *trunk-audit.sh* ]] && grep -q 'core.hooksPath reads' "$D37_W/r.out" && ! grep -q INERT "$D37_W/r.out" && [ "$(d37_temps "$D37_W")" = 0 ]; then
     ok "0237 r4 delivery-rename: a failure between two renames is summarised as it is (the four not renamed named, core.hooksPath read as set), no staged copy left"
   else bad "0237 r4 delivery-rename: a failure between two renames is summarised as it is" "rc $D37_RC; [$D37_SAID]; INERT $(grep -c INERT "$D37_W/r.out"); staged $(d37_temps "$D37_W")"; fi
 else bad "0237 r4 delivery-rename between renames: fixture" "the stamp did not build"; fi
@@ -1118,9 +1133,11 @@ bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$PR5_S" > "$PR5/sh1" 2>&1; PR5
 if [[ $PR5_RC -eq 0 ]] && grep -q 'appended: Owns: src/b' "$PR5/sh1" && ! pr5_raw "$PR5/sh1"; then ok "0237 r5 printer control: spec-hash reports an ordinary appended Owns: line"
 else bad "0237 r5 printer control: spec-hash reports an ordinary appended Owns: line" "rc=$PR5_RC $(head -c 300 "$PR5/sh1")"; fi
 pr5_w "$PR5_H" ""; pr5_w "$PR5_H" 'Owns: src/evil\033[1A\033[2K\342\200\256'
-bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$PR5_S" > "$PR5/sh2" 2>&1
-if grep -q 'appended: Owns: src/evil' "$PR5/sh2" && ! pr5_raw "$PR5/sh2"; then ok "0237 r5 printer: spec-hash prints an appended Owns: line bounded"
-else bad "0237 r5 printer: spec-hash prints an appended Owns: line bounded" "raw ESC or U+202E in the report"; fi
+# Since 0259 (row 68) the refresh refuses an Owns: line the ownership grammar refuses, as the append does,
+# so the hostile line is refused by name and never printed at all.
+bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$PR5_S" > "$PR5/sh2" 2>&1; PR5_RC=$?
+if [[ $PR5_RC -ne 0 ]] && grep -q 'ST-OWNS-SHAPE' "$PR5/sh2" && ! pr5_raw "$PR5/sh2"; then ok "0237 r5 printer: spec-hash refuses an appended hostile Owns: line, no raw byte in the report"
+else bad "0237 r5 printer: spec-hash refuses an appended hostile Owns: line, no raw byte in the report" "rc=$PR5_RC $(head -c 300 "$PR5/sh2" | tr -d '\033')"; fi
 pr5_w "$PR5_H" '\033]0;t\007 an added line'
 bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$PR5_S" > "$PR5/sh3" 2>&1
 if grep -q 'NOT REFRESHED' "$PR5/sh3" && ! pr5_raw "$PR5/sh3"; then ok "0237 r5 printer: spec-hash quotes an added line bounded in its refusal"

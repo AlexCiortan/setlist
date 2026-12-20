@@ -431,6 +431,8 @@ norm_escape_coaching() { # norm_escape_coaching <file>  (rewritten in place)
          # The second form is the line last in a captured string, its newline stripped by the capture.
          t = repl(t, "setlist: every code in brackets above is listed in the refusal index, Appendix D of setlist-operations.md, at this project root from edition v1.26 on and in the Setlist plugin.\n", "")
          t = repl(t, "\nsetlist: every code in brackets above is listed in the refusal index, Appendix D of setlist-operations.md, at this project root from edition v1.26 on and in the Setlist plugin.", "")
+         t = repl(t, "setlist: look up a code in brackets above in the refusal index, Appendix D of setlist-operations.md, at this project root or in the Setlist plugin.\n", "")
+         t = repl(t, "\nsetlist: look up a code in brackets above in the refusal index, Appendix D of setlist-operations.md, at this project root or in the Setlist plugin.", "")
          printf "%s", t }' "$1" > "$1.norm" && mv "$1.norm" "$1"
   norm_next_line "$1"
 }
@@ -447,6 +449,7 @@ norm_escape_coaching() { # norm_escape_coaching <file>  (rewritten in place)
 # line at its first sentence and before its first semicolon, as a coded line is cut below.
 norm_next_line() { # norm_next_line <file>  (rewritten in place)
   awk '/^Next: / { next }
+       /^trunk audit: [^ ]*\/[^ \/]*$/ { sub(/^trunk audit: [^ ]*\//, "trunk audit: ") }
        /^trunk-audit\.sh: / {
          sub(/^trunk-audit\.sh: \[SLH-(AUDIT-LIBRARY|AUDIT-USAGE|NO-JQ|NO-WORKSPACE|NOT-AN-INSTANCE|PUSHED-CONFIG-UNREAD|TRUNK-NOT-A-BRANCH|UNREADABLE-CONFIG)\] /, "trunk-audit.sh: ")
          if ($0 ~ /^trunk-audit\.sh: \[SLH-BASELINE-UNRESOLVED\] (the baseline |cannot find the commit that introduced)/) sub(/\[SLH-BASELINE-UNRESOLVED\] /, "")
@@ -487,7 +490,9 @@ norm_next_line_str() { # norm_next_line_str <text> -> the text, normalised as no
 # (--no-renames, --no-show-signature, --no-color, log.diffMerges and the text pins of the page diff), and a refusal
 # that quotes a failed read quotes them; no older generation prints them. The third declared delta removes exactly
 # those pins from a quoted git argv, in the same expression, and nothing else.
-AUDIT_ROW_F_SED='s/^\(  since: .*\), row F[0-9][0-9]*\( ([0-9][0-9]* replayed from this clone.s record)\)\{0,1\}$/\1/;s/ -c log[.]diffMerges=first-parent log / log /g;s/ log --no-show-signature --no-color / log /g;s/ -z --no-renames --format=/ -z --format=/g;s/ diff --no-renames -z / diff -z /g;s/ diff --no-color --no-ext-diff --no-textconv --text / diff /g'
+# The fourth declared delta: the first line of the audit names the instance by its directory, where an older
+# generation printed its whole path; a header that is one path keeps its last component, on both sides.
+AUDIT_ROW_F_SED='s/^\(  since: .*\), row F[0-9][0-9]*\( ([0-9][0-9]* replayed from this clone.s record)\)\{0,1\}$/\1/;s/ -c log[.]diffMerges=first-parent log / log /g;s/ log --no-show-signature --no-color / log /g;s/ -z --no-renames --format=/ -z --format=/g;s/ diff --no-renames -z / diff -z /g;s/ diff --no-color --no-ext-diff --no-textconv --text / diff /g;s/^trunk audit: [^ ]*\/\([^ /]*\)$/trunk audit: \1/'
 norm_baseline_frame() { # norm_baseline_frame <file>  (rewritten in place)
   sed -e "$AUDIT_ROW_F_SED" -e 's/^\(  since: .*\) (declared)$/\1/' -e 's/^\(  since: .*\) (default)$/\1/' \
       -e 's/^\(  trunk: .*\)   config: [^ ]*\( tree\)\{0,1\}$/\1/' "$1" > "$1.frame" \
@@ -691,9 +696,25 @@ run_hook() { # run_hook <hook-file> <project-dir> <payload>
 # write can reach the real binary. What a wrapper cannot do on Windows is stand
 # in for the sh that Git for Windows starts a hook through: that residue is
 # 0179's (spec 0168, E-f), measured on the probe machine.
+#
+# A TOOL THE NAME RESOLVES TO MAY ITSELF BE A WRAPPER that runs the next tool of
+# its name found on PATH. Inside a closed fixture PATH the only such tool is the
+# entry written here, so a plain exec would loop in one process forever. Where
+# the resolved target is a script (it opens with a shebang), the entry runs it
+# with the PATH in force when the entry was written, so the wrapper finds what it
+# would have found; a binary target keeps the plain exec. The wrapper stays in
+# the chain: nothing here skips it or resolves past it.
 setlist_wrap_bin() { # setlist_wrap_bin <absolute-tool-path> <entry>
+  local wb_head wb_path
   case "$1" in
-    /*) printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2" && chmod +x "$2" ;;
+    /*)
+      wb_head="$(LC_ALL=C head -c 2 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+      if [ "$wb_head" = 2321 ]; then
+        wb_path="$(printf '%s' "$PATH" | sed "s/'/'\\\\''/g")"
+        printf '#!/bin/sh\nPATH='"'"'%s'"'"'\nexport PATH\nexec "%s" "$@"\n' "$wb_path" "$1" > "$2" && chmod +x "$2"
+      else
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2" && chmod +x "$2"
+      fi ;;
     *) return 0 ;;
   esac
 }
@@ -991,14 +1012,13 @@ build_brokenjq_bin
 # hole: The forge check reads what the forge exposes: it governs the merge button only where the trunk requires it, reads the trunk's protection as it stands now, and runs the pull request's own copy of itself. | asserted | merged 2.11.0 (spec 0178) from three asserted rows: "The forge check governs the merge button only where the trunk requires it.", "The forge check reads the trunk's protection as it stands, not as it stood." and "The forge check runs the pull request's own copy of itself, and what makes an edit to it a reviewed change is the forge's code-owner review setting, which the check now reads." (forge check 0160 co1, co3 and co7 (shard 16, spec 0160): the setting off refuses FC-NO-CODE-OWNER-REVIEW under forge custody and is reported under every other; the enforcement-path report (FC-ENFORCEMENT-PATH-TOUCHED) names a pull request's edits under the enforcement directories)
 # hole: The CODEOWNERS bridge reads a subset of the file's grammar, and a pattern is a claim about paths. | asserted
 # hole: A session killed from outside fires no Stop, and the Stop hook is a nudge, never a lock. | asserted
-# hole: The staged-content scans read every staged line unless you scope them. | asserted
 # hole: `--no-verify` and `SETLIST_SKIP_HOOKS=1` skip the git hooks, the push-time audit included. | asserted | merged 2.11.0 (spec 0178) from two asserted rows: "`--no-verify` skips git hooks" and "The `SETLIST_SKIP_HOOKS=1` escape skips EVERY git hook, `pre-push`'s trunk audit and content scan included."; both rows' cases kept as they stood
 # hole: Git hooks are per-clone, and the tracked directory narrows that without closing it. | asserted
 # hole: `git merge --ff-only`, `--ff` and `--squash`: a fast-forward fires no merge hook, and squash needs one flag under the stamped setting. | asserted | merged 2.10.0 (spec 0162) with the squash row: git hooks p and q (shard 10), p2 and p3 (shard 11) pin the fast-forward half; git hooks c3 (shard 08) pins the plain --squash refusal under merge.ff=false, and F4 squash (shard 10) the compliant squash close accepted at push
 # hole: A declaration is a claim, not a verified fact: the single-parent close arm is as strong as your `Owns:` lines, and the integrity chain as strong as where your signing key lives. | asserted | merged 2.11.0 (spec 0178) from two asserted rows: "The close audit's single-parent arm is as strong as your declarations, and a declaration is a claim, not a verified fact." and "The headless integrity chain is only as strong as where your signing key lives, and a key your build can reach is not custody."
 # hole: The close review is a second model on your own account: it shares the builder's blind spots on taste, not on bytes, so its block is a verdict per criterion and never a grade. | unassertable | a property of the MODEL and the ACCOUNT, not of these bytes: whether a reviewer on the builder's account reads well is its judgement. The mechanical half is asserted: the block's shape, the skip by the role paths, the human's token at the cap and the dating by 0175 cr corpus, cr reason, cr dated and cr squash (shard 08, region close-review-0175), the lockstep by cr lockstep (shard 11) and the forge reading by cr forge a and b (shard 16); new 2.11.0 (spec 0175), rule 9's one new bullet, the boundary of the close review
 # hole: The set of tested platforms is a list, not a proof. | unassertable | a statement ABOUT the CI matrix rather than about hook behaviour; the matrix in .github/workflows/test.yml is the evidence, and the honest check is reading which platforms it actually runs. Extended 2026-09-02 (spec 0127, backlog KL8, ratified decision 5): the Linux leg now runs this suite a second time under GNU awk, so the list is Linux/mawk, Linux/gawk and macOS/BWK awk, and the public bullet moved with it. Still unassertable here for the same reason, and Windows is still unrun
-# hole: Secret and style scanning is best-effort early warning, not a guarantee. | unassertable | the attribute hole narrowed 2.11.0 (spec 0173, item 5): 0173 text a and b (shard 10, region text-attr-0173) assert a -diff or binary text path is read at commit and push, text c the real-binary control, text d pins the merge-at-push residue; the two cases that named it, scan cherry a (shard 08) and plus prefix (shard 10), report ok on both branches, so neither fails the day a hole closes (spec 0144, E-f); the bullet is a statement about a rendering the repository controls and a first-cut pattern set, and each fixed member is asserted by its own case; merged 2.10.0 (spec 0162) with the own-index row, whose cases stay: own index a and b (shard 08, region scan-ref-refusal, spec 0146): a commit through GIT_INDEX_FILE is scanned and refused, and a git -C commit into a nested repository runs that repository's hooks
+# hole: Secret and style scanning is best-effort early warning, not a guarantee. | unassertable | the attribute hole narrowed 2.11.0 (spec 0173, item 5): 0173 text a and b (shard 10, region text-attr-0173) assert a -diff or binary text path is read at commit and push, text c the real-binary control, text d pins the merge-at-push residue; the two cases that named it, scan cherry a (shard 08) and plus prefix (shard 10), report ok on both branches, so neither fails the day a hole closes (spec 0144, E-f); the bullet is a statement about a rendering the repository controls and a first-cut pattern set, and each fixed member is asserted by its own case; merged 2.10.0 (spec 0162) with the own-index row, whose cases stay: own index a and b (shard 08, region scan-ref-refusal, spec 0146): a commit through GIT_INDEX_FILE is scanned and refused, and a git -C commit into a nested repository runs that repository's hooks; merged 2.21.0 with the asserted row "The staged-content scans read every staged line unless you scope them.", whose cases stay: kl4-scope-13, kl4-malformed-config and kl4-boundary-traps (shard 13) pin the declared exclusions at both layers, and emdash-switch-0228 (shard 28) pins the em-dash switch
 # hole: git allows one `core.hooksPath`, so Setlist runs another hook manager's hooks through its own rather than beside them. | asserted | narrowed 2.11.0 (spec 0173, item 2) from "git allows one `core.hooksPath`, so Setlist cannot coexist with husky, lefthook or pre-commit, and `refresh-instance.sh --apply` now REFUSES rather than displace one silently.": 0173 chain a to h (shard 10, region chain-0173) pin the chain on husky and lefthook layouts; refresh F5, 0157 SD2 control and 0158 stamp g2 pin the refusal kept for a layer the refresh cannot see; armed check 3 (shard 18) pins the session-start report a re-pointed hooksPath gets
 # hole: A checkout decides which hooks exist: a branch that does not carry `.githooks/` runs no git hook, and commit and merge time read the checked-out `.claude/sdd.json`. | asserted | narrowed 2.11.0 (spec 0173, item 1) from "A checkout is an enforcement switch: every git hook is inert on a branch without `.claude/sdd.json`.": 0173 switch a (shard 10, region hooks-round11) pins pre-push reading a pushed tip's sdd.json from a checkout without one; 0173 switch d pins the narrowed hole, a checkout of a branch without .githooks/ running no hook; switch c the ungoverned control
 # hole: Deliberate evasion: a committer who crafts history to pass the trunk audit can, and the list of known routes is maintained rather than complete. | asserted | merged 2.11.0 (spec 0178) with its routes as sub-items: "Merges crafted to evade the trunk audit can succeed, and the list of known routes is maintained rather than complete." (unassertable: chain a (shard 08) and chain d (shard 10) report ok on both branches, so neither fails if a route closes (spec 0144, E-f); the ordinary-work controls beside them (chain b, c and e) are real and assert that the removed checks stay removed, not that the routes stay open; since 2.11.0 (spec 0173, item 4) the octopus ONTO the trunk, a shape the bullet never named as a route, is refused by name and asserted by 0173 octopus a to f (shard 10, region octopus-0173), and chain d, the octopus INTO a spec branch, still reads its KNOWN HOLE arm); "Sideways routes to the trunk." (asserted: merged 2.10.0 (spec 0162) with three route rows: the pathspec checkout's asserted case, F1-2026 control (shard 09: the injected file without a close is refused); the rebase and reset routes, unassertable since 2.8.0 because their cases drove the close gate deleted in 2.8.0 (spec 0144) and no case drives either route end to end (spec 0146, E-g); the trunk audit refuses all five routes at push); "The trunk audit reports a merge that edits a file outside its conflicts, and cannot tell an edit inside them from conflict resolution." (asserted: narrowed 2.11.0 (spec 0174): the report arm is asserted by 0174 mt a to g (shard 06, region merge-tree-0174), the conflicted-set control by mt b; the residue (an edit inside a conflicted file) is the boundary, and nothing asserts an edit there reads as resolution beyond mt b); the chained route stays unassertable, the other routes asserted
@@ -1048,6 +1068,11 @@ source "$SUITE_DIR/33-push-reads-0250.sh"
 source "$SUITE_DIR/34-messages-0251.sh"
 source "$SUITE_DIR/35-solo-tier-0255.sh"
 source "$SUITE_DIR/36-forge-tier-0256.sh"
+source "$SUITE_DIR/37-remove-0260.sh"
+source "$SUITE_DIR/38-upgrade-0261.sh"
+source "$SUITE_DIR/39-forge-tier-0262.sh"
+source "$SUITE_DIR/40-failed-reads-0263.sh"
+source "$SUITE_DIR/41-printed-lines-0264.sh"
 
 # EVERY SHARD FILE ON DISK IS SOURCED ABOVE, asserted rather than remembered
 # (spec 0136, 2026-09-10, from the defect that produced it). SUITE_FILES globs

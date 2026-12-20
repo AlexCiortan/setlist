@@ -1886,7 +1886,7 @@ tb_raw pre-push 'SLH-SCAN-UNRESOLVED-TIP' "$TB_OUT"
 mkdir -p "$TB-stamp"; git -C "$TB-stamp" init -q -b "$TBN" 2>/dev/null
 printf 'project_name=Tb\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$TB-stamp.answers"
 TB_OUT="$(bash "$ROOT/scripts/stamp.sh" "$TB-stamp.answers" "$TB-stamp" 2>&1)"
-tb_raw stamp 'stamp.sh: stamped ' "$TB_OUT"
+tb_raw stamp 'stamp.sh: answers: ' "$TB_OUT"
 if [[ -z "$TB_BAD" ]]; then
   ok "0220 tb: a trunk named with U+202E is printed bounded by pre-merge-commit, pre-commit, pre-push and the stamp summary"
 else

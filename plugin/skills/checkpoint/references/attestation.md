@@ -38,6 +38,10 @@ Never re-sign to clear a refusal. `SLH-ATTEST-STALE` means the spec changed
 after it was approved, which is the thing the mechanism exists to make visible.
 The route back is the lifecycle: REVISED with Planner sign-off, then ACTIVE
 again, and the new attestation is written on that return like the hash is.
+While a spec is REVISED, `pre-commit` and `pre-push` refuse content under the
+role paths (`SLH-ATTEST-REVISED`), whichever spec the work is for: commit the
+revision on its own, and the feature code after the return to ACTIVE. Work
+committed before the revision is pushed ahead of it, and the revision after.
 
 If the project declares no attestation block, none of this applies and nothing
 changes: undeclared means off, and off behaves exactly as it always has.

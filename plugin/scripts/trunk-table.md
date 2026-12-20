@@ -47,7 +47,9 @@ forced push from a plain one (both arrive as the same ref line), so neither tabl
   bytes, the tools, the bash and git versions, the trunk, the roles, the rule baseline, the diff and merge settings); `none` otherwise: a call by hand, the forge
   check, refresh, validate, or a record that is absent, unreadable, malformed or of another key. Deleting the file is
   the reset.
-- `answer` (S): the answers file's `trunk=`. `head` (S): `branch` HEAD names a branch, born or not.
+- `answer` (S): the answers file's `trunk=`. `head` (S): `branch` HEAD names a branch, born or not, that is
+  `main`, `master` or the only local one; `feature` HEAD names another branch and this clone holds more;
+  `detached` HEAD names none and a local `main` exists; `lost` HEAD names none and there is no local `main`.
 
 A close made by a merge is judged by the spec rows it closes, so a role file the close's branch
 brings without declaring it passes the walk; a close that declares `Owns:` is judged file by file.
@@ -69,11 +71,12 @@ domain A  esc=skip,none  gov=CK,TP,RM,RU,RMU,NO  stdin=lines,empty  ; entry: eve
 
 ## B. Each pushed ref: the content scan and the approval walk
 
-domain B  kind=delete,tag,heads,other  resolves=yes,no  own=yes,no  ; entry: each pushed ref under A7
+domain B  kind=delete,tag,heads,other  alias=trunk,no  resolves=yes,no  own=yes,no  ; entry: each pushed ref under A7
 
 | row | when | decision | codes | boundary |
 |---|---|---|---|---|
-| B1 | kind=delete | nothing scanned or audited; the ref leaves the claim set (CLAIM_DELETED) | - | no |
+| B1 | kind=delete alias=no | nothing scanned or audited; the ref leaves the claim set (CLAIM_DELETED) | - | no |
+| B8 | kind=delete alias=trunk | refuse: the remote holds the branch as a symbolic ref onto its trunk, so deleting it deletes the trunk itself | SLH-TRUNK-ALIAS-DELETE | boundary: a remote that cannot be read, or cannot speak protocol 2, lists no symbolic ref, and the deletion reads as B1 |
 | B2 | kind=tag resolves=yes | scan the tagged history the remote does not hold (tag --not --remotes=<remote>; the whole history when no remote-tracking ref is held), under the tag commit's own exclusions when it carries the file, else the push's | SLH-SECRET and the scan's codes | no |
 | B3 | kind=tag resolves=no | refuse | SLH-TAG-UNSCANNABLE | no |
 | B4 | kind=other | report: no scan and no audit for this namespace | SLH-REF-NOT-AUDITED | boundary: review-ref namespace |
@@ -105,7 +108,7 @@ domain D  named=any,symref,alias,none  own=yes,no  checkout=yes,no  remote=empty
 | D4 | named=alias trunkholds=no | audited as D1, D2 or D3 by own and checkout: no reading names the ref, its pushed oid IS the local trunk's tip (main:staging), and the remote's trunk does not contain it; the walk's remote tip is the alias line's remote oid when the ref exists there, else the remote's trunk tip as the claim-trunk read has it, when held here | by the audit | no |
 | D5 | named=none remote=empty | report: the remote is empty, only the declared trunk is audited | SLH-REF-NOT-AUDITED | boundary: empty remote (forge check) |
 | D6 | named=none remote=other | not audited, no line of its own (E6 speaks for the push) | - | no |
-| D8 | named=symref | audited as D1, D2 or D3 by own and checkout: the remote holds the ref as a symbolic ref onto its trunk, so a push to it moves the trunk; the walk's remote tip is the line's remote oid, which the remote gives as its trunk's (a deletion through it is B1, as a deletion of the trunk by name is) | by the audit | boundary: a remote that cannot be read lists no symbolic ref, and the row reads as the others do; the remote is asked over protocol 2 whatever the configuration says, the one protocol that lists the symbolic refs of branches, so a server that cannot speak it lists none either, and the push reads as D6 |
+| D8 | named=symref | audited as D1, D2 or D3 by own and checkout: the remote holds the ref as a symbolic ref onto its trunk, so a push to it moves the trunk; the walk's remote tip is the line's remote oid, which the remote gives as its trunk's (a deletion through it is B8) | by the audit | boundary: a remote that cannot be read lists no symbolic ref, and the row reads as the others do; the remote is asked over protocol 2 whatever the configuration says, the one protocol that lists the symbolic refs of branches, so a server that cannot speak it lists none either, and the push reads as D6 |
 | D7 | named=alias trunkholds=yes | not audited: the remote's trunk already contains the pushed commit, so the ref brings nothing the remote's trunk lacks (a release cut from a pushed main) | - | no |
 
 ## E. The push closes
@@ -139,7 +142,7 @@ domain F  frame=absent,declared,sideways,attip,bad  floor=below,none  newref=yes
 
 ## S. The stamp: which trunk `.claude/sdd.json` records
 
-domain S  answer=valid,nobranch,malformed,absent  originhead=yes,no  head=branch,detached,norepo  ; entry: every stamp
+domain S  answer=valid,nobranch,malformed,absent  originhead=yes,no  head=branch,feature,detached,lost,norepo  ; entry: every stamp
 
 | row | when | decision | codes | boundary |
 |---|---|---|---|---|
@@ -147,6 +150,7 @@ domain S  answer=valid,nobranch,malformed,absent  originhead=yes,no  head=branch
 | S2 | answer=nobranch | refuse before any write: the answer names no local branch | stamp's die, named | no |
 | S3 | answer=malformed | refuse before any write: not a plain branch name (a ref path, a space, a control byte, a leading -) | stamp's die, named | no |
 | S4 | answer=absent originhead=yes | record origin/HEAD's branch; the summary says (from origin/HEAD) | - | boundary: git-flow (the retrofit asks) |
-| S5 | answer=absent originhead=no head=branch | record the branch HEAD names, born or unborn; the summary says (the branch HEAD names) | - | no |
-| S6 | answer=absent originhead=no head=detached,norepo | record main (a detached HEAD, or no repository yet); the summary says (default) | - | no |
+| S5 | answer=absent originhead=no head=branch | record the branch HEAD names, born or unborn (`main`, `master` or the only local branch); the summary says (the branch HEAD names) | - | no |
+| S6 | answer=absent originhead=no head=detached,norepo | record main (a detached HEAD where a local main exists, or no repository yet); the summary says (default) | - | no |
+| S7 | answer=absent originhead=no head=feature,lost | refuse before any write: the branch checked out may be a feature branch, or none is checked out and no local main exists, so the trunk is asked for | stamp's die, named | no |
 

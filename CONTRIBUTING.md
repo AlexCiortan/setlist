@@ -15,8 +15,8 @@ which asks for what a reproduction needs.
   plugin's skills, templates and hooks are bindings of it. A change to one without the other
   is a drift, and it fixes nothing.
 - **Run the suite.** `bash test/run-shards.sh` runs it. A change that moves what a hook
-  decides comes with a case that fails on the old bytes. A message a hook or script prints has its
-  line in the refusal index, Appendix D of `setlist-operations.md`: the maintainer regenerates it,
+  decides comes with a case that fails on the old bytes. A code a hook or script prints has its
+  line in the refusal index, one for each Next line it prints, Appendix D of `setlist-operations.md`: the maintainer regenerates it,
   and the export refuses a release whose index and shell disagree.
 - **Style.** No em-dashes in anything you write: use commas, colons, parentheses or separate
   sentences. Leave out the words `honest`, `honestly`, `honesty`, `genuine`, `genuinely`,
