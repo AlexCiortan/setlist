@@ -7,53 +7,17 @@
 # =============================================================================
 # RP1: THE STRUCTURED STATUS RECORD (spec 0126, edition v1.12).
 #
-# The machine reads only records whose grammar it owns. These cases pin four
-# properties, in the order a reader should doubt them: the seven jq readers are
-# BYTE-IDENTICAL across the three carriers (the lockstep, extended); the two
-# frozen awk readers are byte-identical to the PRE-RECORD generation pinned in
-# test/fixtures/pre-record-hooks (the absence path retained, proven against
-# the blob rather than inspected; its one edit, the gate command's run line,
-# is told in test/fixtures/pre-diagram-hooks/PROVENANCE.md, spec 0193); a present-and-malformed record REFUSES on
-# otherwise CLEAN content at every layer that reads it, and never falls back;
-# and absence is byte-identical to the pre-record generation across a case
-# battery, with a discrimination control proving the differential can see a
-# difference at all.
+# The machine reads only records whose grammar it owns. These cases pin three
+# properties, in the order a reader should doubt them: a present-and-malformed
+# record REFUSES on otherwise CLEAN content at every layer that reads it, the
+# commit and the audit, and never falls back; an instance with NO record is
+# judged as the generation before the record judged it, run beside those hooks
+# (test/fixtures/pre-record-hooks), with a control proving the differential can
+# see a difference at all; and a new instance is born with a record its own
+# hooks accept.
 # =============================================================================
 
-# --- the lockstep, extended to the record readers ---------------------------
-# rp1_sq_value <file> <NAME>: the value of a single-quoted assignment NAME='...', read whole whether it sits on one line
-# or a program set on several (spec 0235, row 17: a long jq program takes a newline at a blank outside its strings).
-rp1_sq_value() {
-  awk -v n="$2" '!f && $0 ~ ("^[[:space:]]*" n "=\047") { f = 1; sub(/^[^\047]*\047/, "") }
-    f { if (sub(/\047$/, "")) { print; exit } print }' "$1"
-}
-RP1_JQ_NAMES='SLH_RECORD_CHECK_JQ SLH_RECORD_CLOSED_JQ SLH_RECORD_ACTIVE_JQ SLH_RECORD_DONE_JQ SLH_RECORD_STATUS_JQ SLH_RECORD_FACTS_JQ SLH_RECORD_CHORE_FILES_JQ'
-one_copy_in_lib "record lockstep: all seven SLH_RECORD_*_JQ readers are one copy, in the hook library, which the trunk audit sources (spec 0213)" $RP1_JQ_NAMES
-
-# --- the frozen readers, byte-identical to the PRE-RECORD blob --------------
 RP1_PRE="$SUITE_ROOT/test/fixtures/pre-record-hooks"
-if [[ ! -d "$RP1_PRE" ]]; then
-  skip "record frozen readers: SKIPPED, the pre-record hook blobs are not present in this tree (export copy)"
-else
-  RP1_FROZEN_BAD=""
-  for RP1_AWKNAME in QA_PASS1_AWK TEMPLATE_FENCE_AWK LIVE_TEXT_AWK; do
-    for RP1_PAIR in \
-      "templates/git-hooks/setlist-hook-lib.sh:setlist-hook-lib.sh" \
-      "templates/git-hooks/setlist-hook-lib.sh:trunk-audit.sh"; do
-      RP1_CUR="$ROOT/${RP1_PAIR%%:*}"; RP1_OLD="$RP1_PRE/${RP1_PAIR#*:}"
-      RP1_CURL="$(grep -m1 -E "^[[:space:]]*(SLH_)?${RP1_AWKNAME}=" "$RP1_CUR" | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
-      RP1_OLDL="$(grep -m1 -E "^[[:space:]]*(SLH_)?${RP1_AWKNAME}=" "$RP1_OLD" | sed -e 's/^[[:space:]]*//' -e 's/^SLH_//')"
-      # fail-open-ok: an empty extraction is a mismatch, never a silent pass.
-      [[ -n "$RP1_CURL" && "$RP1_CURL" == "$RP1_OLDL" ]] || RP1_FROZEN_BAD="$RP1_FROZEN_BAD ${RP1_PAIR%%:*}:$RP1_AWKNAME"
-    done
-  done
-  if [[ -z "$RP1_FROZEN_BAD" ]]; then
-    ok "record frozen readers: the three frozen awk programs are byte-identical to the pre-record generation of both carriers, read in the one copy that remains, the library's, which the trunk audit sources since spec 0213 (the absence path is RETAINED, proven against the pinned blob)"
-  else
-    bad "record frozen readers: the three frozen awk programs are byte-identical to the pre-record generation of both carriers, read in the one copy that remains, the library's, which the trunk audit sources since spec 0213 (the absence path is RETAINED, proven against the pinned blob)" \
-        "drifted:$RP1_FROZEN_BAD; the frozen readers are never repaired and never removed"
-  fi
-fi
 
 # --- a structured fixture builder --------------------------------------------
 # rp1_fixture <dir> -> a stamped-shaped structured instance, spec 0001 active,
@@ -74,7 +38,7 @@ rp1_fixture() {
   git -C "$d" config core.hooksPath .githooks
 }
 
-# >>> SHARD-BEGIN record-rp1-early-14 cost=11
+# >>> SHARD-BEGIN record-rp1-early-14 tier=fast cost=19
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region record-rp1-early-14; then
 # --- the grammar corpus: malformed REFUSES on CLEAN content ------------------
@@ -102,7 +66,11 @@ while IFS='	' read -r RP1_LABEL RP1_JSON; do
     RP1_GRAMMAR_BAD="$RP1_GRAMMAR_BAD $RP1_LABEL:wrong-reason"
     git -C "$RP1G" reset -q --hard HEAD 2>/dev/null
   else
-    git -C "$RP1G" reset -q --hard HEAD 2>/dev/null
+    # The same record past the hooks: the audit refuses it by the same code.
+    git -C "$RP1G" -c core.hooksPath=/dev/null commit -qm "grammar $RP1_LABEL past the hooks" >/dev/null 2>&1
+    bash "$SCRIPTS/trunk-audit.sh" "$RP1G" >"$WORK/rp1-grammar.out" 2>&1 < /dev/null; RP1_ARC=$?
+    [[ "$RP1_ARC" -ne 0 ]] && grep -q '\[SLH-RECORD-MALFORMED\]' "$WORK/rp1-grammar.out" || RP1_GRAMMAR_BAD="$RP1_GRAMMAR_BAD $RP1_LABEL:audited-rc$RP1_ARC"
+    git -C "$RP1G" reset -q --hard HEAD~1 2>/dev/null
   fi
 done <<'RP1GRAMMAR'
 unparseable	not json at all
@@ -126,9 +94,9 @@ if [[ "$RP1_GRAMMAR_N" -lt 16 ]]; then
   bad "record grammar: the corpus enumerates the grammar" \
       "only $RP1_GRAMMAR_N cases ran; the corpus is broken and proves almost nothing"
 elif [[ -z "$RP1_GRAMMAR_BAD" ]]; then
-  ok "record grammar: all $RP1_GRAMMAR_N malformed shapes REFUSE with SLH-RECORD-MALFORMED on otherwise clean content, and none falls back"
+  ok "record grammar: all $RP1_GRAMMAR_N malformed shapes REFUSE with SLH-RECORD-MALFORMED at the commit and at the audit, on otherwise clean content, and none falls back"
 else
-  bad "record grammar: all $RP1_GRAMMAR_N malformed shapes REFUSE with SLH-RECORD-MALFORMED on otherwise clean content, and none falls back" \
+  bad "record grammar: all $RP1_GRAMMAR_N malformed shapes REFUSE with SLH-RECORD-MALFORMED at the commit and at the audit, on otherwise clean content, and none falls back" \
       "failures:$RP1_GRAMMAR_BAD"
 fi
 
@@ -372,11 +340,68 @@ else
   bad "record chore: a chore newly done in the record authorises its merge (the record half of Part 5b)" \
       "$(tr '\n' ' ' < "$WORK/rp1-chore.out")"
 fi
+# A new instance is born with the record, and its own hooks accept it: the first commit and a page edit after it.
+RP1B="$WORK/rp1-born"; rm -rf "$RP1B"; cp -R "$STAMP_TARGET" "$RP1B"; rm -rf "$RP1B/.git"; git_init "$RP1B" >/dev/null 2>&1
+git -C "$RP1B" config core.hooksPath .githooks; git -C "$RP1B" add -A >/dev/null 2>&1
+git -C "$RP1B" commit -qm "the stamp" >"$WORK/rp1-born.out" 2>&1 < /dev/null; RP1B_RC=$?
+printf '\nA note.\n' >> "$RP1B/specs/STATUS.md"; git -C "$RP1B" add specs/STATUS.md >/dev/null 2>&1
+git -C "$RP1B" commit -qm "a page edit" >>"$WORK/rp1-born.out" 2>&1 < /dev/null; RP1B_RC="$RP1B_RC $?"
+if [[ "$RP1B_RC" == "0 0" ]] && cmp -s "$ROOT/templates/claude/status.json" "$RP1B/.claude/status.json"; then
+  ok "record template: a stamped instance holds the record, and its first commit and a page edit land with the hooks armed"
+else
+  bad "record template: a stamped instance holds the record, and its first commit and a page edit land with the hooks armed" "rc=$RP1B_RC: $(tr '\n' ' ' < "$WORK/rp1-born.out" | cut -c1-300)"
+fi
 fi; shard_region_end
 # <<< SHARD-END record-rp1-early-14
 
+# >>> SHARD-BEGIN rp1-hidden-text-14 tier=fast cost=9
+if shard_region rp1-hidden-text-14; then
+if [[ ! -d "$RP1_PRE" ]]; then
+  skip "record differential, hidden text: SKIPPED, the pre-record hook blobs are not present in this tree (export copy)"
+else
+  RP1HD="$WORK/rp1-hidden"; rm -rf "$RP1HD"; mkdir -p "$RP1HD"
+  # Text a reader sees as an example is no record: a verdict in a quoted fence, a report in a fence and a
+  # CLOSED row in a comment, each merged through the hooks and then audited past them, under both generations.
+  RP1_HID_BAD=""
+  for RP1_CASE in fenced-verdict fenced-report commented-row; do
+    for RP1_GEN in pre now; do
+      d="$RP1HD/$RP1_CASE-$RP1_GEN"; rp1_fixture "$d"
+      git -C "$d" rm -q --cached .claude/status.json >/dev/null 2>&1; rm -f "$d/.claude/status.json"
+      RP1_TA="$SCRIPTS/trunk-audit.sh"
+      if [[ "$RP1_GEN" == pre ]]; then cp "$RP1_PRE/pre-commit" "$RP1_PRE/pre-merge-commit" "$RP1_PRE/setlist-hook-lib.sh" "$d/.githooks/"; RP1_TA="$RP1_PRE/trunk-audit.sh"; fi
+      git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm "a page instance" >/dev/null 2>&1
+      git -C "$d" checkout -qb spec/0001-thing 2>/dev/null
+      RP1_QA=$'```qa-pass-1\na: PASS\n```'; RP1_REP=$'## Closing report\n\nArchitecture diagram: no impact\n\n'
+      case "$RP1_CASE" in
+        fenced-verdict) printf '# Spec 0001\n\nStatus: CLOSED\n\n%s````markdown\n%s\n````\n' "$RP1_REP" "$RP1_QA" ;;
+        fenced-report)  printf '# Spec 0001\n\nStatus: CLOSED\n\n````markdown\n%s%s\n````\n' "$RP1_REP" "$RP1_QA" ;;
+        commented-row)  printf '# Spec 0001\n\nStatus: CLOSED\n\n%s%s\n' "$RP1_REP" "$RP1_QA" ;;
+      esac > "$d/specs/0001-thing.md"
+      if [[ "$RP1_CASE" == commented-row ]]; then printf '\n<!-- | 0001 | Thing | CLOSED | done | -->\n' >> "$d/specs/STATUS.md"
+      else sed -e 's/| ACTIVE |/| CLOSED |/' "$d/specs/STATUS.md" > "$d/STATUS.new" && mv "$d/STATUS.new" "$d/specs/STATUS.md"; fi
+      printf 'code\n' > "$d/src/f.js"
+      git -C "$d" add -A >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm close >/dev/null 2>&1
+      git -C "$d" checkout -q main 2>/dev/null
+      git -C "$d" merge --no-ff --no-edit spec/0001-thing > "$d.merge" 2>&1 < /dev/null; RP1_MRC=$?
+      git -C "$d" merge --abort >/dev/null 2>&1
+      git -C "$d" -c core.hooksPath=/dev/null merge -q --no-ff --no-edit spec/0001-thing >/dev/null 2>&1
+      bash "$RP1_TA" "$d" > "$d.audit" 2>&1 < /dev/null; RP1_ARC=$?
+      printf 'merge %s %s audit %s\n' "$RP1_MRC" "$(grep -oE 'SLH-[A-Z-]+' "$d.merge" | sort -u | tr '\n' ' ')" "$RP1_ARC" > "$d.said"
+      [[ "$RP1_MRC" -ne 0 && "$RP1_ARC" -eq 1 ]] && grep -q 'SLH-' "$d.merge" || RP1_HID_BAD="$RP1_HID_BAD $RP1_CASE/$RP1_GEN=[$(cat "$d.said")]"
+    done
+    cmp -s "$RP1HD/$RP1_CASE-pre.said" "$RP1HD/$RP1_CASE-now.said" || RP1_HID_BAD="$RP1_HID_BAD $RP1_CASE: pre [$(cat "$RP1HD/$RP1_CASE-pre.said")] now [$(cat "$RP1HD/$RP1_CASE-now.said")]"
+  done
+  if [[ -z "$RP1_HID_BAD" ]]; then
+    ok "record differential, hidden text: a fenced verdict, a fenced report and a commented CLOSED row close nothing, at the merge and at the audit, by the same codes under both generations"
+  else
+    bad "record differential, hidden text: a fenced verdict, a fenced report and a commented CLOSED row close nothing, at the merge and at the audit, by the same codes under both generations" "$RP1_HID_BAD"
+  fi
+fi
+fi; shard_region_end
+# <<< SHARD-END rp1-hidden-text-14
+
 # --- THE ABSENCE DIFFERENTIAL: blob-pinned, both directions -------------------
-# >>> SHARD-BEGIN rp1-absence-differential cost=6
+# >>> SHARD-BEGIN rp1-absence-differential tier=push cost=11
 if shard_region rp1-absence-differential; then
 # A8: the case count is asserted before the agreement is believed, and a
 # DISCRIMINATION control proves the harness can see a difference at all, so a
@@ -508,28 +533,10 @@ fi
 
 fi; shard_region_end
 # <<< SHARD-END rp1-absence-differential
-# --- the scaffold template and the upgrade's restraint -------------------------
-if [[ -f "$ROOT/templates/claude/status.json" ]]; then
-  RP1_TPL_VERDICT="$(jq -r "$(rp1_sq_value "$ROOT/templates/git-hooks/setlist-hook-lib.sh" SLH_RECORD_CHECK_JQ)" "$ROOT/templates/claude/status.json" 2>/dev/null || printf 'malformed')"
-  if [[ "$RP1_TPL_VERDICT" == "ok" ]]; then
-    ok "record template: templates/claude/status.json parses against the shipped grammar (structured from birth means born valid)"
-  else
-    bad "record template: templates/claude/status.json parses against the shipped grammar (structured from birth means born valid)" \
-        "the reader said: $RP1_TPL_VERDICT"
-  fi
-else
-  bad "record template: templates/claude/status.json parses against the shipped grammar (structured from birth means born valid)" \
-      "the template file is missing; stamp.sh names it in the PLAN"
-fi
-
 # --- OWNERSHIP (design section 8): the declared set and the per-file arm ----
-# >>> SHARD-BEGIN rp1-ownership cost=10
+# >>> SHARD-BEGIN rp1-ownership tier=push cost=27
 if shard_region rp1-ownership; then
-# The lockstep for the Owns reader: TWO homes (the library asks the question
-# at the squash landing, the audit at the pushed history), byte-identical.
-one_copy_in_lib "owns lockstep: SLH_OWNS_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_OWNS_AWK
-
-# The honest DECLARING squash close: files declared, files carried, clean.
+# The compliant DECLARING squash close: files declared, files carried, clean.
 RP1O1="$WORK/rp1-owns-honest"
 rp1_fixture "$RP1O1"
 printf '# Spec 0001\n\nStatus: CLOSED\nOwns: src/feat.txt\n\n## Closing report\n\nArchitecture diagram: no impact\n\n```qa-pass-1\na: PASS\n```\n' > "$RP1O1/specs/0001-thing.md"
@@ -570,7 +577,7 @@ fi
 # The grammar refusals: a glob, a directory, a below-the-heading line. Each is
 # an exemption wearing a declaration, and each refuses AT THE ARM rather than
 # being read charitably.
-RP1_OWNS_BAD_MISS=""
+RP1_OWNS_BAD_MISS=""; RP1_OWNS_SQ_MISS=""
 while IFS='	' read -r RP1_OLBL RP1_OLINE; do
   [[ -n "$RP1_OLBL" ]] || continue
   RP1O3="$WORK/rp1-owns-$RP1_OLBL"
@@ -582,6 +589,9 @@ while IFS='	' read -r RP1_OLBL RP1_OLINE; do
   git -C "$RP1O3" add -A >/dev/null 2>&1
   git -C "$RP1O3" -c core.hooksPath=/dev/null commit -qm "owns $RP1_OLBL" >/dev/null 2>&1
   bash "$SCRIPTS/trunk-audit.sh" "$RP1O3" 2>&1 | grep -q '\[SLH-OWNS-MALFORMED\]' || RP1_OWNS_BAD_MISS="$RP1_OWNS_BAD_MISS $RP1_OLBL"
+  # The same close as a squash landing, with the hooks armed.
+  git -C "$RP1O3" branch owns-close; git -C "$RP1O3" reset -q --hard HEAD~1; git -C "$RP1O3" merge -q --squash owns-close >/dev/null 2>&1
+  if git -C "$RP1O3" commit -qm "squash $RP1_OLBL" > "$RP1O3.out" 2>&1 < /dev/null || ! grep -q '\[SLH-OWNS-MALFORMED\]' "$RP1O3.out"; then RP1_OWNS_SQ_MISS="$RP1_OWNS_SQ_MISS $RP1_OLBL"; fi
 done <<'RP1OWNSBAD'
 glob	Owns: src/*.txt
 dir	Owns: src/
@@ -605,6 +615,12 @@ if [[ -z "$RP1_OWNS_BAD_MISS" ]]; then
 else
   bad "owns c: a glob, a directory, a spaceless label, a dot-dot path and an out-of-range line each refuse SLH-OWNS-MALFORMED at the arm that would consume them" \
       "not refused:$RP1_OWNS_BAD_MISS"
+fi
+
+if [[ -z "$RP1_OWNS_SQ_MISS" ]]; then
+  ok "owns c squash: a glob, a directory, a spaceless label and a dot-dot path are refused SLH-OWNS-MALFORMED at the squash landing too"
+else
+  bad "owns c squash: a glob, a directory, a spaceless label and a dot-dot path are refused SLH-OWNS-MALFORMED at the squash landing too" "not refused:$RP1_OWNS_SQ_MISS"
 fi
 
 # THE CHORE HALF (F5-2026): the compliant --squash chore close is accepted at
@@ -833,19 +849,28 @@ else
       "audit said: $(printf '%s' "$RP1OU_OUT" | grep -A2 'SLH-OWNS-MALFORMED' | tr '\n' ' ' | cut -c1-500)"
 fi
 
-# stamp.sh delivers the record in BOTH modes; refresh-instance.sh (the upgrade
-# deliverer) must NEVER deliver it: mention the field, migrate NOTHING.
-if grep -qE '^add claude/status\.json' "$SCRIPTS/stamp.sh"; then
-  ok "record delivery a: stamp.sh stamps .claude/status.json (structured from birth, both modes)"
+# The stamp writes the record in both working modes; the refresh neither creates one nor touches one.
+RP1T="$WORK/rp1-stamped-team"; sed -e 's/^working_mode=.*/working_mode=team/' "$WORK/answers.txt" > "$WORK/rp1-answers-team.txt"
+bash "$SCRIPTS/stamp.sh" "$WORK/rp1-answers-team.txt" "$RP1T" >"$WORK/rp1-stamped-team.out" 2>&1 < /dev/null; RP1T_RC=$?
+if [[ "$RP1T_RC" -eq 0 ]] && cmp -s "$ROOT/templates/claude/status.json" "$RP1T/.claude/status.json" && cmp -s "$ROOT/templates/claude/status.json" "$STAMP_TARGET/.claude/status.json"; then
+  ok "record delivery a: stamp.sh writes .claude/status.json in both working modes"
 else
-  bad "record delivery a: stamp.sh stamps .claude/status.json (structured from birth, both modes)" \
-      "no add line names claude/status.json"
+  bad "record delivery a: stamp.sh writes .claude/status.json in both working modes" "team rc=$RP1T_RC: $(tail -3 "$WORK/rp1-stamped-team.out" | tr '\n' ' ' | cut -c1-300)"
 fi
-if grep -q 'status\.json' "$SCRIPTS/refresh-instance.sh"; then
-  bad "record delivery b: refresh-instance.sh never delivers or creates the record (BL-005: mention the field, migrate NOTHING)" \
-      "refresh-instance.sh mentions status.json; the upgrade path must not touch the record"
+RP1R_BAD=""
+for RP1R_K in without with; do
+  RP1R="$WORK/rp1-refresh-$RP1R_K"; instance_fixture "$RP1R" 2.7.0 current; git_init "$RP1R" >/dev/null 2>&1
+  [[ "$RP1R_K" == without ]] || printf '{ "setlist_status":1,"specs":{"0009":{"status":"parked"}},   "chores":{}}' > "$RP1R/.claude/status.json"
+  cp "$RP1R/.claude/status.json" "$RP1R.before" 2>/dev/null
+  run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$RP1R"
+  [[ "$SCRIPT_RC" -eq 0 ]] || RP1R_BAD="$RP1R_BAD $RP1R_K:rc$SCRIPT_RC"
+  if [[ "$RP1R_K" == without ]]; then [[ ! -e "$RP1R/.claude/status.json" ]] || RP1R_BAD="$RP1R_BAD without:created"
+  else cmp -s "$RP1R.before" "$RP1R/.claude/status.json" || RP1R_BAD="$RP1R_BAD with:rewritten"; fi
+done
+if [[ -z "$RP1R_BAD" ]]; then
+  ok "record delivery b: a refresh creates no record where there is none and leaves a record byte for byte"
 else
-  ok "record delivery b: refresh-instance.sh never delivers or creates the record (BL-005: mention the field, migrate NOTHING)"
+  bad "record delivery b: a refresh creates no record where there is none and leaves a record byte for byte" "$RP1R_BAD"
 fi
 
 fi; shard_region_end
@@ -858,7 +883,7 @@ fi; shard_region_end
 # layers now refuse such a name before any comparison (SLH-PATH-CONTROL-CHAR), the library at
 # every commit (Q4 as ruled). The ownership arm reads the record path only (LIN_STRUCTURED), so
 # the page instance's case reads the same commit and asserts what it decides (DE15).
-# >>> SHARD-BEGIN path-control-0212 cost=3
+# >>> SHARD-BEGIN path-control-0212 tier=fast cost=14
 if shard_region path-control-0212; then
 pc_close() { # pc_close <dir> <owns-line> <file>... : a declaring squash-shaped close carrying the files, committed past the hooks
   local d="$1" owns="$2" f; shift 2
@@ -1103,25 +1128,21 @@ fi
 fi; shard_region_end
 # <<< SHARD-END path-control-0212
 
-# --- THE DRIVER KEY (spec 0207, item 1) ----------------------------------------
-# The record's spec entry admits one optional key more, "driver", a non-empty
-# string the checkpoint writes at the opening flip beside the header's Driver:
-# line. No verdict reads its value. The cost is measured, not assumed: the
-# 2.14.0 generation (its hook bytes read from this repository's history at
-# a45db706, the commit whose git hooks are the staged 2.14.0 blobs) refuses a
-# record that carries the key, which is why the checkpoint writes it only under
-# a 2.15 stamp (the spec's Q1).
-# >>> SHARD-BEGIN driver-key-0207 cost=2
+# --- THE DRIVER KEY ------------------------------------------------------------
+# The record's spec entry admits one optional key more, "driver", a non-empty string the checkpoint
+# writes at the opening flip beside the header's Driver: line. No verdict reads its value.
+# >>> SHARD-BEGIN driver-key-0207 tier=push cost=5
 if shard_region driver-key-0207; then
-DK_BAD=""
-# One carrier since spec 0213: the trunk audit sources the library's shape check.
-for DK_F in "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; do
-  DK_JQ="$(rp1_sq_value "$DK_F" SLH_RECORD_CHECK_JQ)"
-  while IFS='	' read -r DK_WANT DK_JSON; do
-    [[ -n "$DK_WANT" ]] || continue
-    DK_GOT="$(printf '%s' "$DK_JSON" | jq -r "$DK_JQ" 2>/dev/null || printf 'malformed')"
-    [[ "$DK_GOT" == "$DK_WANT" ]] || DK_BAD="$DK_BAD $(basename "$DK_F"):$DK_JSON=$DK_GOT"
-  done <<'DKCORPUS'
+DK_BAD=""; DK_N=0
+DKA="$WORK/dk-shapes"; rp1_fixture "$DKA"
+while IFS='	' read -r DK_WANT DK_JSON; do
+  [[ -n "$DK_WANT" ]] || continue
+  DK_N=$((DK_N + 1)); printf '%s\n' "$DK_JSON" > "$DKA/.claude/status.json"; printf '| 0001 | Thing | ACTIVE | driver %s |\n' "$DK_N" >> "$DKA/specs/STATUS.md"
+  git -C "$DKA" add -A >/dev/null 2>&1
+  if git -C "$DKA" commit -qm "driver $DK_N" > "$DKA.out" 2>&1 < /dev/null; then DK_GOT=ok; elif grep -q '\[SLH-RECORD-MALFORMED\]' "$DKA.out"; then DK_GOT=malformed; else DK_GOT="refused: $(tr '\n' ' ' < "$DKA.out" | cut -c1-120)"; fi
+  git -C "$DKA" reset -q --hard HEAD >/dev/null 2>&1
+  [[ "$DK_GOT" == "$DK_WANT" ]] || DK_BAD="$DK_BAD $DK_JSON=$DK_GOT"
+done <<'DKCORPUS'
 ok	{"setlist_status":1,"specs":{"0001":{"status":"active","driver":"a@example.org"}},"chores":{}}
 ok	{"setlist_status":1,"specs":{"0001":{"status":"closed","qa_pass_1":"ok","diagram":"no-impact","driver":"a@example.org"}},"chores":{}}
 malformed	{"setlist_status":1,"specs":{"0001":{"status":"active","driver":5}},"chores":{}}
@@ -1130,11 +1151,10 @@ malformed	{"setlist_status":1,"specs":{"0001":{"status":"active","driver":{}}},"
 malformed	{"setlist_status":1,"specs":{"0001":{"status":"active","driver":["a"]}},"chores":{}}
 malformed	{"setlist_status":1,"specs":{"0001":{"status":"active","drivers":"a@example.org"}},"chores":{}}
 DKCORPUS
-done
-if [[ -z "$DK_BAD" ]]; then
-  ok "0207 driver a: the shape check admits an optional non-empty string driver and refuses any other value or spelling, in the one carrier both layers read (the library, sourced by the trunk audit since spec 0213)"
+if [[ "$DK_N" -eq 7 && -z "$DK_BAD" ]]; then
+  ok "0207 driver a: a commit takes a record whose driver is a non-empty string and refuses any other value or spelling as SLH-RECORD-MALFORMED"
 else
-  bad "0207 driver a: the shape check admits an optional non-empty string driver and refuses any other value or spelling, in the one carrier both layers read (the library, sourced by the trunk audit since spec 0213)" "got:$DK_BAD"
+  bad "0207 driver a: a commit takes a record whose driver is a non-empty string and refuses any other value or spelling as SLH-RECORD-MALFORMED" "$DK_N of 7 read; got:$DK_BAD"
 fi
 
 DKG="$WORK/dk-commit"
@@ -1151,30 +1171,5 @@ else
       "$(tr '\n' ' ' < "$WORK/dk-commit.out" | cut -c1-300) $(printf '%s' "${DK_AUD:-}" | grep -m1 'SLH-' | cut -c1-300)"
 fi
 
-# The second generation: 2.14.0's pre-commit and library, which a clone on an
-# unmerged pre-upgrade branch still runs, refuse the same record by name.
-DK_GEN=a45db706
-if ! git -C "$ROOT" cat-file -e "$DK_GEN:templates/git-hooks/setlist-hook-lib.sh" 2>/dev/null; then
-  skip "0207 driver c: SKIPPED, the 2.14.0 generation ($DK_GEN) is not in this checkout's history (a shallow or exported copy)"
-else
-  DKO="$WORK/dk-gen214"
-  rp1_fixture "$DKO"
-  for DK_H in pre-commit pre-merge-commit setlist-hook-lib.sh; do
-    git -C "$ROOT" show "$DK_GEN:templates/git-hooks/$DK_H" > "$DKO/.githooks/$DK_H"
-  done
-  chmod +x "$DKO/.githooks/pre-commit" "$DKO/.githooks/pre-merge-commit"
-  printf '{"setlist_status":1,"specs":{"0001":{"status":"active","driver":"a@example.org"}},"chores":{}}\n' > "$DKO/.claude/status.json"
-  printf '| 0001 | Thing | ACTIVE | driver recorded |\n' >> "$DKO/specs/STATUS.md"
-  printf 'docs\n' > "$DKO/docs.txt"
-  git -C "$DKO" add -A >/dev/null 2>&1
-  if git -C "$DKO" commit -qm "a 2.15 record under 2.14.0 hooks" >"$WORK/dk-gen214.out" 2>&1; then
-    bad "0207 driver c: the 2.14.0 generation refuses a record carrying driver as SLH-RECORD-MALFORMED (the seam Q1 names)" "it committed"
-  elif grep -q 'SLH-RECORD-MALFORMED' "$WORK/dk-gen214.out"; then
-    ok "0207 driver c: the 2.14.0 generation refuses a record carrying driver as SLH-RECORD-MALFORMED (the seam Q1 names)"
-  else
-    bad "0207 driver c: the 2.14.0 generation refuses a record carrying driver as SLH-RECORD-MALFORMED (the seam Q1 names)" \
-        "$(tr '\n' ' ' < "$WORK/dk-gen214.out" | cut -c1-300)"
-  fi
-fi
 fi; shard_region_end
 # <<< SHARD-END driver-key-0207

@@ -1,4 +1,4 @@
-**Edition v1.29 (the fail-closed edition)**
+**Edition v1.30 (the stopped-run edition)**
 
 This is the third of the edition's three files, the Changelog and, at its end, the per-edition
 upgrade deltas; `setlist.md` holds the core (Parts 1 to 6) and `setlist-operations.md` Parts 7
@@ -6,6 +6,143 @@ to 10 and Appendices A to D.
 
 ## Changelog
 
+- **v1.30 (the stopped-run edition).** This delta list is authoritative for `/setlist-sdd:upgrade`. The
+  counters stay separate: this edition ships as plugin 2.22.0. v1.30 moves because a stamp, a grow, a
+  forge add or an upgrade that was stopped is finished by the same command run again (Part 8c): each
+  writes `.claude/setlist-run.json` before its first write and deletes it after its last, and any other
+  note is refused as `ST-RUN-STOPPED`.
+  Part 6 also says that the commit hooks are held to the rule on failed reads as the others are, so a
+  repository top git does not give, a staged list or rendering that is empty where git says the index
+  differs, and a current branch that names no branch are refused; that a tag never stands for the
+  trunk; that the secret scan reads each name of a Go list or a Python tuple of names with its own
+  value; that the digest of an approved spec leaves out the first `Spec-hash:` line and no other; that
+  a settings file which turns the session hooks off is named (`ST-SESSION-HOOKS-OFF`); and that the
+  Stop hook keeps one line in the git directory, the model that served the session. Part 3 says an
+  instance whose `scaffolded` is neither true nor false is refused where no gate is recorded
+  (`SLH-SCAFFOLDED-SHAPE`), and Part 6 says the same of the base of a pull request, and that a
+  scaffolded base with no push gate takes one in a pull request of `.claude/sdd.json` alone. Part 8b
+  says a pull request that takes the audit out of a forge trunk carrying it is judged with the trunk's
+  own. A report prints a Next line where there is a step to take, and where a tool is missing or does
+  not work the message says which.
+
+  Appendix D defines each code in one line, what was found. It no longer repeats the messages and their
+  Next lines, which print with the code. The observe read (Part 8b) and the upgrade's verdict delta
+  print that line beside each code.
+
+  `part.sh` prints one section of a Part by its title (`--section`), and `--list` names them: a client may
+  show a session only the start of a long output, and Parts 2 and 6 are long enough to meet that. Two codes
+  join Appendix D with it, `ST-SECTION-NOT-FOUND` and `ST-SECTION-AMBIGUOUS`.
+
+  **THE TEST DISCIPLINE (Part 5).** "Test-suite economics" is replaced by "The test discipline": a
+  test protects one criterion or one defect; a new behaviour's test is seen failing before its code
+  exists, a test of what already works once against a planted break; and
+  no failing test is weakened to go green. Two golden rules of the stamped `CLAUDE.md` carry it to the
+  Builder (Part 4). In Appendix C a criterion names its test level, and the Closing report ends in a
+  `test-map` block, a row for each test moved with the break it catches. The close reviewer reads the
+  tests against it, and checkpoint prints `scripts/test-map.sh` before the merge (Part 7), a report
+  that refuses nothing. Part 8b's characterization tests are seen failing once against a planted break.
+
+  **THE MODEL TURN (Part 2).** The bindings do not change: each tier is bound to its alias. The
+  readings are dated 2026-12-24, on Claude Code 2.1.358, one machine and one account: `opus`, `best` and
+  the plan phase of `opusplan` served `claude-opus-5-5`; `sonnet` and the execution phase served
+  `claude-sonnet-5-5`; `haiku` served `claude-haiku-5-5`; `fable` served `claude-fable-5-2`; and
+  `claude-opus-5-6` and `claude-sonnet-5-6`, asked for by full name, served themselves. The vendor's
+  changelog and model-configuration page, read the same day, make Opus 5.6 and Sonnet 5.6 the models
+  behind `opus` and `sonnet` from 2.1.354 on most plans and providers. Both are readings, each as what
+  it is. A full model name selects the newer model where the alias still serves the older one. An
+  instance whose stamp recorded a 5.5 model reads "recorded" and "served now" on two different names in
+  `/setlist-sdd:validate` once its aliases move: a report, not a finding. By the vendor's changelog the
+  default Opus from 2.1.354 requires data retention unless the organization is confirmed for zero data
+  retention with it; to stay on Opus 5.5, such an organization sets `ANTHROPIC_DEFAULT_OPUS_MODEL`,
+  which the plan phase and the close reviewer follow as they follow `opus`. The readings these replace:
+  2026-11-11 on 2.1.322, the same ids for the same aliases; and, from the vendor's page read
+  2026-12-05, `opus` as Opus 5.5 on every provider and `sonnet` as Sonnet 5.5 on the Anthropic API and
+  three cloud platforms, Sonnet 4.6 on Claude Platform on AWS, and Sonnet 5 and Sonnet 4.5 on one
+  provider's two endpoints. Rows H32 to H35 are added. Golden rule 6 of the stamped `CLAUDE.md` says
+  "full" where it said "FULL".
+
+  **THE LEAN EDIT (2026-12-26).** `setlist.md` and Parts 7 to 10 and Appendices A to C of
+  `setlist-operations.md` are shorter. What went is the account of how a rule came to be, the version a
+  passage arrived in, the second and third telling of a point another Part states in full, and the
+  release policy of Setlist's own maintainers. No instance rule, refusal code or command is taken out,
+  and no hook, gate or script changes. **Where the text now says something else than it did,** it is to
+  match what the scripts and the skills already do:
+  - *The close and the record.* The close review is named among the conditions of a close and in the
+    per-feature loop (Parts 5, 6 and 7), and its reviewer also reads the files the diff touches, at
+    HEAD. Where there is a status record, the merge hook and the audit read from it which specs a
+    change closes, the QA verdict and the diagram answer, and never look for the QA verdict block;
+    where there is none, and for a merged branch cut before it, they read the page and the Closing
+    report. A close the audit walks needs its QA verdict whenever it was made; only a close older than
+    the frame is not judged. Where the block is read, it is read wherever it stands in the Closing
+    report. The merge hook verifies a true merge onto the trunk, not any merge. Every role-path file is
+    asked for by name at the single-parent close of a spec that declares `Owns:`, where there is a
+    status record, not at every close. Without the record, only the audit of a merge asks the lite cap.
+    An `Owns:` line outside the grammar is refused at a single-parent close, and the audit's table of
+    refusals gains the merge of several branches at once.
+  - *Chores and claims.* A chore's completion is recorded in the status record where there is one, and
+    the audit prints no name for it. A chore that touches a role path takes a branch. The opening flip
+    and the spec branch go in one push. The next number counts this clone's own trunk, and a number
+    taken twice in one push is refused too; the remedy is to renumber through checkpoint.
+  - *Diagrams.* A drawing under `docs/diagrams/` with a `Synced by:` line, or a `diagram_command`, arms
+    the checks, read in the tree the change starts from; the directory alone does not, and nothing
+    reports a drawing without the line. Unarmed, the field is still answered. The close verification
+    asks five questions and the trunk audit three, under its own codes: it never runs the
+    `diagram_command`. The forge check parses the Mermaid blocks under `docs/diagrams/` and in
+    `steering/structure.md`, armed or not, and no check reads a diagram in a README or holds a drawing
+    of stamped software to the stamp. The seed of phase 2 opts a new project or a retrofit in, and the
+    L2 block folds its header into the prose. More than twelve nodes is reported at validate, not
+    refused. The health check looks for the L2 view in the document that holds it, the README included.
+    A wholesale re-scan is called not allowed, where it was called refused: no check looks for one.
+  - *The hooks and the audit.* The Stop hook is described as a check of an unstaged change under
+    `specs/`, no answer to a session that stops early. The bypass deny is matched on Bash and
+    PowerShell, and which heredoc bodies it judges is said as its lexer decides it. The scope hook runs
+    before a write and its reason is read with the write's result. Each gate tier is judged alone, a
+    missing one reads as empty, and the `close` tier runs at a chore's merge too. A fast-forward runs
+    no close verification at merge time, and a squash gets it from `pre-commit`. Under a wrong trunk
+    name no close is verified at commit or merge time, and `pre-push` audits a push only when one of
+    its readings names the ref as the trunk; a baseline at the tip makes a run by hand, or a push with
+    no remote trunk to meet, read nothing. A pushed trunk tip with no configuration of its own is
+    audited under the checkout's file. A commit made with `--no-verify` is still read at the push, and
+    `SETLIST_SKIP_HOOKS=1` leaves a chained manager's hook running. The scan-exclusion guard refuses a
+    bare catch-all only, and only a path git had to quote is reported as scanned. The git hooks refuse
+    a role that names no directory. A merge older than the audit's baseline is unverifiable, not
+    refused. `SLH-NO-TOOLCHAIN` also covers a tool that dies while it reads. The forge check reads
+    whether the trunk requires a branch to be up to date.
+  - *Approval.* With `required` true, `verify_with` is owed under `forge` custody too. There the local
+    hooks check the document's bytes and leave the approval to the forge check.
+  - *Models and sessions.* The fallback chain is the value the stamp writes, the harness's default
+    model. The older yes to the probe writes the `model` line with no served model recorded, and the
+    refresh records none. The interview's stopping rule is counted per topic in deep and estate modes,
+    and the edition now states that session zero proposes the depth mode in its first reply, as the
+    skill already did. The pre-build reading takes in `product.md` and `tech.md`. One feature at a time
+    is said for each developer. The design site's closing date is given as the vendor's. A journal
+    follows the instance's own style rule, where it said no em-dashes everywhere.
+  - *Bootstrap, retrofit and upgrade.* The list of what the stamp writes, and the tree in Part 3, name
+    the git hooks and the stamp's record. `/scaffold` is for a new project. A retrofit scans and draws
+    once, in its phase 2. A retrofit that answers solo grows a config that records `forge`, and the
+    list of what that grow refuses is whole. The check alone refuses over any of its five files. An
+    upgrade replaces the edition's three files, where the text named one; the refresh script delivers
+    neither the spec template nor the attestation key.
+
+  A redline's values are acceptance criteria, as before; Part 5c now says what pixel fidelity is, so
+  the two sentences no longer read as opposites. The Known limitations in Part 6 are the public list's
+  18, under its titles, one entry each. In Appendix C the clauses that were called five are seven,
+  under "Clauses to answer or delete", without their stories. The diagram field asks what armed the
+  comparison before the commit, instead of whether a directory exists, and a line of the QA verdict
+  block that is no verdict is called refused only where there is no status record. The closing note no
+  longer invites renaming files: the wording may be adapted, the file names and the field labels stay.
+  `/setlist-sdd:upgrade` takes that template into `specs/TEMPLATE.md` by a step of its own, where the
+  instance has not changed its copy; an adapted copy is left as it is, and a spec already written is
+  not touched.
+
+  **THE PLUGIN'S NAME.** The plugin is `setlist-sdd`, its install id `setlist-sdd@setlist`, and every
+  command begins `/setlist-sdd:` (Part 10). The product, the marketplace, the repository, the
+  edition's file names and the `setlist forge check` keep their names. Entries and deltas older than
+  this one keep the prefix they were written with: read each command there under the new one. The
+  refresh names the old names left in the files Part 8c lists.
+
+  Nothing in the instance's own files is migrated without a yes. The refresh records `plugin.version`
+  2.22.0. The edition's three files are replaced as in every upgrade.
 - **v1.29 (the fail-closed edition).** This delta list is authoritative for `/setlist:upgrade`. The
   counters stay separate: this edition ships as plugin 2.21.0. v1.29 moves because a read that fails
   is held to the rule on failed reads: where a finished read always prints something, one that prints
@@ -747,10 +884,10 @@ to 10 and Appendices A to D.
   boundaries, 0 open limitations and 1 upstream condition.
 
   **For an upgrading instance.** The refresh delivers the changed stamped hooks, the audit, the
-  forge check, the `close-reviewer` agent and `AGENTS.md` through its existing report of changed
-  bytes, and records the plugin version that dates the close review, the overlap refusal and the
-  merge-edit report, so history made before the upgrade is never judged by them. Read the verdict
-  delta before `--apply`. By hand: the three golden rules into `CLAUDE.md`, if you take them, and
+  forge check and the `close-reviewer` agent through its existing report of changed bytes (the
+  upgrade command copies `AGENTS.md` where it is missing), and records the plugin version that
+  dates the close review, the overlap refusal and the merge-edit report, so history made before the
+  upgrade is never judged by them. Read the verdict delta before `--apply`. By hand: the three golden rules into `CLAUDE.md`, if you take them, and
   a `.claude/sdd.json` `hooks_chain` committed where another hook manager was chained.
 
   **WINDOWS JOINS THE TESTED PLATFORMS (Part 6's known limitations).** The list of tested
@@ -1656,8 +1793,9 @@ Changelog above stays the authoritative list of what each edition changed.
   instance's own last merges under both audits. The stamped hooks, the audit and the forge check
   arrive through the CHANGED arm, and the new `scope-hook.sh` answers no permission prompt. From
   the upgrade on, Claude Code's own edit prompt appears on the writes it watches, as the
-  session's permission mode decides. `.claude/agents/close-reviewer.md` and `AGENTS.md` arrive
-  where missing, and are reported by diff where the project has its own. Where another hook
+  session's permission mode decides. The refresh delivers `.claude/agents/close-reviewer.md`, and
+  `/setlist:upgrade` copies `AGENTS.md`, which the refresh does not deliver, where it is missing
+  and shows the diff where the project has its own. Where another hook
   manager holds `core.hooksPath`, the refresh chains it and records `hooks_chain` in
   `.claude/sdd.json`, which the migration commit carries with the pass-throughs under
   `.githooks/`.
@@ -1834,3 +1972,35 @@ Changelog above stays the authoritative list of what each edition changed.
   `export trunk=`) is now refused at the next stamp. No stamped settings entry changes and no file of
   the instance's own is migrated. The edition's three files are replaced as in every upgrade. The
   refresh records `plugin.version` 2.21.0.
+- **The v1.30 delta: a stopped run finished by the same command, the first field line, the value under
+  `scaffolded`, the session layer that says when it is off (new in v1.30).** The refresh delivers the
+  hook set as one, as in v1.25: every git hook and session hook differs from 2.21.0 by its whole-line
+  comments, which the shipped files no longer carry, and is replaced as every refresh replaces them.
+  The git hooks and the audit also refuse the failed reads Part 6 names, read each name of a list or a
+  tuple with its own value, hash every `Spec-hash:` line but the first, and print a report as a short
+  line with its Next line. The Stop hook records the model that served the session on one line in the
+  git directory, `setlist-served-model`, and writes nothing in the work tree; `/setlist-sdd:validate` quotes
+  it, and `/setlist-sdd:remove` takes it. The upgrade names a settings file that turns the session hooks off
+  (`ST-SESSION-HOOKS-OFF`, row H32), and writes `.claude/setlist-run.json` while it runs: stopped, it is
+  finished by the same command. The plugin is named `setlist-sdd` from this release on: the refresh lists
+  each command under an earlier name in the files Part 8c names, and the upgrade rewrites them with the
+  human's yes. Older deltas name their commands as they were. Four things can meet an upgrading
+  instance. An approved spec that
+  carries a second line beginning `Spec-hash:` reads SPEC DRIFT once and, with attestation on, is
+  refused `SLH-ATTEST-STALE` until `/setlist-sdd:checkpoint` approves it again. A `scaffolded` that is
+  neither true nor false is refused at a close, and by the forge check, where no gate is recorded
+  (`SLH-SCAFFOLDED-SHAPE`); the upgrade's report names it: set it to true or false, without quotes, on a
+  forge in a pull request of that file alone. A secret behind a list or a tuple of names is refused
+  where it passed. An answers file line that is not `key=value` with a key the stamp reads is refused by
+  its number at the next stamp. No stamped settings entry changes and no file of the instance's own is
+  migrated. The upgrade offers golden rules 14 ("tests earn their place") and 15 ("red first") in the
+  words of the stamped `CLAUDE.md`, numbered after the instance's own rules; golden rule 6 changes one
+  word's case there, and nothing is offered for it. It also offers golden rule 13's sentence that the
+  close review runs in the `close-reviewer` agent. Declining the two does not decline the close
+  review's reading of the tests: the refresh replaces the reviewer whatever the answer.
+  `specs/TEMPLATE.md` gains the test level of a criterion and the `test-map` block; an open spec
+  without them closes as before, and the close names the block as missing. `test_files` in
+  `.claude/sdd.json` is optional and is not written. The refresh offers `/setlist-sdd:test-audit`, which
+  reads the existing tests and writes a spec, and `/setlist-sdd:validate` reports it until a committed spec
+  records one; the migration chore closes without it. The edition's three files are replaced as in
+  every upgrade. The refresh records `plugin.version` 2.22.0.

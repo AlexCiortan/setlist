@@ -1,10 +1,5 @@
 # stateDiagram-v2: what states can this thing be in
 
-Invent no topology, keep exact names, label every arrow, one figure one claim, no
-line ranges as evidence, no rendered image as source; and hold the skill's four
-ceilings: twelve edges, 45 characters a label, 400 characters of label text, no
-subgraph as an endpoint, with any clause moved into the prose under the figure.
-
 This is the type for a lifecycle: the states a record, a job or a branch can
 hold, the events that move between them, the retries, and the terminal outcomes.
 It lives beside the component it belongs to, which usually means the L3 file for
@@ -25,9 +20,9 @@ stateDiagram-v2
 ```
 
 - **A state is spelled exactly as the code spells it.** If the record admits
-  `"closed"`, the state is `closed`, not `Complete`. This type has no automatic
-  check behind it, so the only thing keeping it true is that you used the real
-  token and a reader can grep for it.
+  `"closed"`, the state is `closed`, not `Complete`. No check reads a state's
+  name, so the only thing keeping it true is that you used the real token.
+  Bracketed text attached to a word, `f(src/a)`, is resolved as a path.
 - **Every transition carries its event**, and the event is the thing that
   actually causes it: a command, a hook firing, a field being written. "moves to
   active" is not an event; "checkpoint writes Spec-hash" is.
@@ -37,9 +32,7 @@ stateDiagram-v2
 
 ## Retries and bounds
 
-A retry is the transition most often drawn as a lie, because the picture says
-"retries" and the code says "three times with backoff, then a dead letter". Put
-the bound on the arrow:
+Put the bound on the arrow:
 
 ```mermaid
 stateDiagram-v2
@@ -53,8 +46,7 @@ stateDiagram-v2
   dead --> [*]
 ```
 
-Two terminal states, both drawn. A lifecycle with one terminal state and a real
-failure path is the commonest omission in this type.
+Two terminal states, both drawn.
 
 ## Composite states
 
@@ -87,6 +79,3 @@ reports the count; the split is your call.
 
 - Drawing the states a designer intended rather than the ones the enum holds.
   Read the enum.
-- Transitions with no event, which turn the figure into a picture of hope.
-- A state that exists only in the diagram because it "should" be there. That is
-  invented topology, and it is the same defect as a box with no component.

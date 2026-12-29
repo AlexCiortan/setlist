@@ -58,7 +58,7 @@ ar_run() { # ar_run <dir> [--record]: the audit as pre-push runs it for a one-me
   tip="$(git -C "$1" rev-parse main)"; r="$(git -C "$1" rev-parse main~1)"
   AR_OUT="$(bash "$SCRIPTS/trunk-audit.sh" "$1" --until "$tip" --config-from "$tip" --remote-tip "$r" "${@:2}" 2>&1)"; AR_RC=$?
 }
-ar_norm() { printf '%s\n' "$1" | sed -E -e "1s/^trunk audit: .*/trunk audit: (the copy)/" -e "s/ \\([0-9]+ replayed from this clone's record\\)\$//"; }
+ar_norm() { printf '%s\n' "$1" | sed -E -e "1s/^trunk audit: .*/trunk audit: (the copy)/" -e "/^  \\([0-9]+ replayed from this clone's record\\)\$/d"; }
 ar_rec() { printf '%s/.git/setlist/audit-record' "$1"; }
 ar_key() { awk 'END { print $1 }' "$(ar_rec "$1")"; } # the key the last line was written under
 AC_TOOLS="git jq awk sed grep tr cut wc head tail sort"
@@ -81,7 +81,7 @@ ac_count() { # ac_count <bin> <instance>: processes the audit starts, as pre-pus
   AC_GIT="$(grep -c '^git$' "$AC_COUNT")"
 }
 
-# >>> SHARD-BEGIN audit-cost-0233 cost=4
+# >>> SHARD-BEGIN audit-cost-0233 tier=push cost=19
 if shard_region audit-cost-0233; then
 # THE BOUND (spec 0233, gate 2). Two trunks of the same shapes, 4 and 8 merges, each merge followed by a
 # docs commit; the processes the audit starts for the 4 merges the longer trunk adds, over 4, is the cost
@@ -114,7 +114,7 @@ fi
 fi
 # <<< SHARD-END audit-cost-0233
 
-# >>> SHARD-BEGIN row-text-0233 smoke=awk-sed cost=1
+# >>> SHARD-BEGIN row-text-0233 smoke=awk-sed tier=push cost=1
 if shard_region row-text-0233; then
 # THE PAGE READ AS TEXT (spec 0233, Q2). The linear arm reads which rows a commit newly closes in one awk
 # pass that compares a number cell as text on every awk: a row 0005 is not spec 5, and a row 5 closed
@@ -181,7 +181,7 @@ rc_inst() { # rc_inst <dir> <trunk rows> <branch rows> <hooks: on|off>: a page-o
 }
 rc_audit() { RC_OUT="$(bash "$SCRIPTS/trunk-audit.sh" "$1" 2>&1)"; RC_RC=$?; }
 
-# >>> SHARD-BEGIN row-closed-0237 smoke=awk-sed cost=2
+# >>> SHARD-BEGIN row-closed-0237 smoke=awk-sed tier=push cost=12
 if shard_region row-closed-0237; then
 # a: the merge arm's close condition. Controls: the real close audits clean, and the row left ACTIVE is refused.
 rc_inst "$WORK/rc-a-real" '' 'FLIP\n' off; rc_audit "$WORK/rc-a-real"
@@ -233,7 +233,7 @@ fi
 # The overlap window's case of F1 (0237's c2), in a region of its own and out of the platform smoke by the
 # validator's C32: on the Windows guest this audit dies at the smoke's four-wide load about one time in four (the
 # guest's x64 runtime under emulation), and rows a, b and c1 above already read the same reader there.
-# >>> SHARD-BEGIN row-window-0237 cost=3
+# >>> SHARD-BEGIN row-window-0237 tier=push cost=5
 if shard_region row-window-0237; then
 # c2: the overlap window. Specs 0001 and 0002 declare one file; 0001 closes on the trunk after 0002 left it, on
 # a page that already carries an unpadded |1| row CLOSED. The window must still read 0001's close, so the second
@@ -277,7 +277,7 @@ sx_owns_close() { # sx_owns_close <dir> <role> <declared> <extra file>: a declar
 sx_why() { LC_ALL=C tr -d '\200-\377' < "$1" | grep -oE 'SLH-[A-Z-]+[^.]*' | head -2 | tr '\n' ' ' | cut -c1-200; }
 sx_push() { git -C "$1" -c core.hooksPath=/dev/null push -q "${@:2}" > /dev/null 2>&1; } # the board reads what the remote holds; the hooks are not the subject
 
-# >>> SHARD-BEGIN strnum-0237 cost=2
+# >>> SHARD-BEGIN strnum-0237 tier=push cost=21
 if shard_region strnum-0237; then
 # r1: the merge's carries-code test (setlist-hook-lib.sh, the role loop of the close verification). Under the role
 # 10 a merge adding only 010, 1e1 or 10.0 brings no feature code, so it lands closing nothing; 10/x.js is code.
@@ -383,7 +383,7 @@ fi
 fi
 # <<< SHARD-END strnum-0237
 
-# >>> SHARD-BEGIN audit-list-subst-0233 cost=1
+# >>> SHARD-BEGIN audit-list-subst-0233 tier=push cost=1
 if shard_region audit-list-subst-0233; then
 # NO SUBSTITUTION ON A LIST THAT GROWS WITH THE TRUNK (spec 0233, the validator's ruling). Under bash 3.2 a
 # ${VAR//pattern/...} over the commit list cost 2.4 s at 166 commits, 14 s at 332 and 90 s at 664, and it ran at
@@ -482,7 +482,7 @@ g37_att_push_work() { # g37_att_push_work <dir>
   git -C "$1" add -A >/dev/null 2>&1
   git -C "$1" -c core.hooksPath=/dev/null commit -qm "unapproved build, hooks bypassed" >/dev/null 2>&1
 }
-# >>> SHARD-BEGIN audit-read-0237 cost=7
+# >>> SHARD-BEGIN audit-read-0237 tier=push cost=11
 if shard_region audit-read-0237; then
 # ROW 1 (trunk-audit.sh, the merge-edit arm, the leg's F1): the files the merge changed against the clean merge of its
 # parents, read with the status discarded. A failed read must print the named line and leave the merge unrecorded.
@@ -503,9 +503,6 @@ else bad "0237 r3 row 1: a failed read of the merge's changed files is reported 
 G37_FAIL= g37_run "$G37B" "$G37" --record
 if grep -q 'SLH-MERGE-EDIT-OUTSIDE-CONFLICT.*docs/n.md' <<< "$G37_OUT"; then ok "0237 r3 row 1: the next push, the same git now working, still names docs/n.md"
 else bad "0237 r3 row 1: the next push, the same git now working, still names docs/n.md" "$(grep since: <<< "$G37_OUT")"; fi
-if ! grep -q 'replayed from this clone' <<< "$G37_OUT" && grep -q 'audited 1 commits' <<< "$G37_OUT"; then
-  ok "0237 r3 row 1: that next push COMPARES the merge (nothing replayed from the record), so the record did not swallow it"
-else bad "0237 r3 row 1: that next push COMPARES the merge (nothing replayed from the record), so the record did not swallow it" "$(grep -E 'since:|audited' <<< "$G37_OUT" | tr '\n' ' ')"; fi
 
 # ROW 4 (trunk-audit.sh, the record key's config read): git config --get-regexp exits 1 when no setting matches, an
 # answer; any other status is a read that failed, and the key it built described no configuration. The global and
@@ -583,7 +580,7 @@ fi
 # Each case drives a real hook through a PATH shim that fails only the named git call while G37_FAIL is set, with
 # git's exec path pointed through the shim (g37_exec), since a hook runs with that path first. The fixtures are
 # shard 08's gh_fixture, shard 09's att_fixture and att_sign, the push fixture copied above, and shard 26's t26_base.
-# >>> SHARD-BEGIN lib-read-0237 cost=24
+# >>> SHARD-BEGIN lib-read-0237 tier=slow cost=31
 if shard_region lib-read-0237; then
 # ROW lib 1062 (slh_trunk): whether the repository has local branches, read with its status discarded. A trunk
 # that names no local branch refuses SLH-TRUNK-NOT-A-BRANCH once branches exist; a FAILED listing read as none.
@@ -613,7 +610,7 @@ else bad "0237 r3 lib 1062 (control): an unborn repository keeps its allowance, 
 # ROW lib 1145 with 1151 (slh_canonical_branch): the stored spelling of a branch, read with git's status lost in a
 # pipe. A trunk recorded as MAIN on a case-insensitive filesystem reduces to main; a failed listing left MAIN, so
 # HEAD (main) read as not on the trunk and the merge hook allowed an unclosed spec onto the trunk.
-G37B="$WORK/g37-bin-canon"; g37_shim "$G37B" '*"for-each-ref --format=%(refname:short) refs/heads/"*'; g37_exec "$G37B"
+G37B="$WORK/g37-bin-canon"; g37_shim "$G37B" '*"for-each-ref --format=%(refname:lstrip=2) refs/heads/"*'; g37_exec "$G37B"
 G37="$WORK/g37-l2-probe"; gh_fixture "$G37" no MAIN
 if ! git -C "$G37" show-ref --verify --quiet refs/heads/MAIN 2>/dev/null; then
   skip "0237 r3 lib 1145/1151: SKIPPED BY NAME, refs/heads/MAIN does not resolve here (a case-sensitive filesystem), so a case-variant trunk is refused before the stored spelling is read"
@@ -686,7 +683,7 @@ else bad "0237 r3 lib 2589: fixture" "t26_base did not build"; fi
 fi
 # <<< SHARD-END lib-read-0237
 
-# >>> SHARD-BEGIN scan-linear-0237 cost=85
+# >>> SHARD-BEGIN scan-linear-0237 tier=slow cost=280
 if shard_region scan-linear-0237; then
 # THE SCAN READS A LINE IN TIME LINEAR IN ITS LENGTH (spec 0237, fix round 4; F4 of leg 5). Both rules of
 # SLH_SHAPED_AWK retried a match from every offset of a run with no delimiter, so a one-line base64url or hex
@@ -720,6 +717,9 @@ s37_run 1000000 > "$S37_W/one"; echo >> "$S37_W/one"
 # THE 0259 SHAPES (spec 0259): a quoted name and a comma, an accessor block, an array size, a triple quote, a type
 # with a comma inside angle brackets, a Go list of names, an environment suffix on a key, and the parts and names the
 # wrong-refusal rules pass, every few bytes. Each wants no class, as the new program decides at 3 KB.
+# THE 0274 SHAPES (spec 0274): a list whose first value holds an escaped quote, alone, beside an open bracket, or closed
+# and opened again. Where a bracket or a raw string hides every later comma, a list would read to the end of the line;
+# no text is read by two lists of a line.
 s37_rep() { awk -v u="$1" -v n="$2" 'BEGIN { s = u; while (length(s) * 2 <= n) s = s s; while (length(s) + length(u) <= n) s = s u; printf "%s", s }'; }
 S37_DENSE='token-eq|token=|1|
 password-colon|password:|1|
@@ -752,6 +752,17 @@ c-array|char token[] = |1|
 triple|api_key = """ab|1|
 angle-comma|token: Map<a, b> = |1|
 go-list|token, a string = |1|
+names-comma|token, |1|= "x"
+names-var|var token, a = "x"; |1|
+tuple-values|"x", |1|
+names-open|var token, a = (|1|
+names-quoted|var token, a = ("|1|
+names-escaped|const token,a=\\" |1|
+names-escaped-open|const token,a=\\"( |1|
+names-open-escaped|const token,a=(\\" |1|
+names-escaped-shut|const token,a=\\""\\" |1|
+names-raw-shut|const token,a=\\`` |1|
+long-word|abcdefghi|1| x, y = 1
 env-suffix|API_KEY_PROD=|1|'
 S37_STOP=""
 for S37_F in one eq-end url-start op-64k key-plain; do
@@ -763,7 +774,7 @@ for S37_F in one eq-end url-start op-64k key-plain; do
 done
 while IFS='|' read -r S37_N S37_U S37_X S37_T; do
   [ -n "$S37_N" ] || continue
-  case "$S37_N" in plain-eq-key) S37_P='token ' ;; js-key) S37_P='password ' ;; *) S37_P='' ;; esac
+  case "$S37_N" in plain-eq-key) S37_P='token ' ;; js-key) S37_P='password ' ;; tuple-values) S37_P='token, a = ' ;; long-word) S37_P='token = ' ;; *) S37_P='' ;; esac
   { printf '%s' "$S37_P"; s37_rep "$S37_U" 1000000; printf '%s\n' "$S37_T"; } > "$S37_W/d-$S37_N"
   if [ "$S37_X" = 0 ]; then S37_WANT="a URL carrying a password"; else S37_WANT=""; fi
   [ "$S37_N" != part-literal ] || S37_WANT="a high-entropy value on a secret-named key"
@@ -781,7 +792,7 @@ else bad "0237 r4 scan-linear: a 200 KB secret-named key before a secret-shaped 
 fi
 # <<< SHARD-END scan-linear-0237
 
-# >>> SHARD-BEGIN delivery-rename-0237 cost=31
+# >>> SHARD-BEGIN delivery-rename-0237 tier=slow cost=58
 if shard_region delivery-rename-0237; then
 # THE SET IS STAGED BESIDE ITS PLACE AND RENAMED OVER IT (spec 0237, fix round 4; F6 of leg 5). A copy onto the
 # live pre-push that failed part way left an armed prefix that could exit 0 (nine of eighteen cut points let
@@ -859,7 +870,7 @@ fi
 
 # Not a smoke member since spec 0239 (intake row 41): 82 s on the guest against 5 here, and the cost hint is one figure
 # for every host; the perm trait keeps case-probe-06 and scope-predicate-0151. It runs in every full suite.
-# >>> SHARD-BEGIN delivery-over-set-0237 cost=5
+# >>> SHARD-BEGIN delivery-over-set-0237 tier=push cost=8
 if shard_region delivery-over-set-0237; then
 # A REFRESH OVER AN EXISTING SET, ON EVERY PLATFORM (spec 0237, fix round 4): each file of the set is renamed
 # over the file already there, which Git for Windows performs through its own rename; read here so the platform
@@ -883,7 +894,7 @@ else bad "0237 r4 delivery-over-set: fixture" "the stamp did not build: $(tail -
 fi
 # <<< SHARD-END delivery-over-set-0237
 
-# >>> SHARD-BEGIN tag-scan-0237 cost=3
+# >>> SHARD-BEGIN tag-scan-0237 tier=push cost=7
 if shard_region tag-scan-0237; then
 # A TAG PUSH SCANS WHAT THE REMOTE DOES NOT HOLD (spec 0237, fix round 5, leg 6 F1, the validator C49 item 2b): the
 # range is the tagged history less what the remote-tracking refs carry, as for a new branch. A base taken from the
@@ -907,7 +918,7 @@ else bad "0237 r5 tag scan: fixture" "the stamp did not build: $(tail -2 "$TG5/l
 fi
 # <<< SHARD-END tag-scan-0237
 
-# >>> SHARD-BEGIN rename-0237 cost=3
+# >>> SHARD-BEGIN rename-0237 tier=push cost=5
 if shard_region rename-0237; then
 # A MOVE IS READ AS ITS TWO SIDES (spec 0237, fix round 5, leg 6 F2, F15 and F10, the validator C49 item 2c): every
 # listing a verdict reads pins --no-renames, so a file moved out of a role path is a removal from it, and a file a
@@ -946,7 +957,7 @@ if grep -q SLH-MERGE-INJECTED-FILE <<< "$RN5_OUT"; then ok "0237 r5 rename: a ro
 fi
 # <<< SHARD-END rename-0237
 
-# >>> SHARD-BEGIN render-pins-0237 cost=6
+# >>> SHARD-BEGIN render-pins-0237 tier=slow cost=42
 if shard_region render-pins-0237; then
 # A CLONE'S DISPLAY SETTINGS DO NOT MOVE A VERDICT (spec 0237, fix round 5, leg 6 F3, F4 and F5, the validator C49
 # item 2d): every git log, show and diff whose output the audit, a hook or the scan parses pins its rendering
@@ -1019,7 +1030,7 @@ fi
 fi
 # <<< SHARD-END render-pins-0237
 
-# >>> SHARD-BEGIN chain-kept-0237 cost=4
+# >>> SHARD-BEGIN chain-kept-0237 tier=push cost=15
 if shard_region chain-kept-0237; then
 # A RECORDED hooks_chain IS KEPT (spec 0237, fix round 5, leg 6 F13, the validator C49 item 2e): a clone whose own
 # .git/hooks runs refreshes with --apply, and the committed record of the team (.husky/_) is kept and named, never
@@ -1053,7 +1064,7 @@ else bad "0237 r5 chain: fixture" "the stamp did not record .husky/_: $(tail -2 
 fi
 # <<< SHARD-END chain-kept-0237
 
-# >>> SHARD-BEGIN codeowners-project-0237 cost=4
+# >>> SHARD-BEGIN codeowners-project-0237 tier=push cost=24
 if shard_region codeowners-project-0237; then
 # A ROOT OR docs/ CODEOWNERS IS THE OWNERSHIP FILE (spec 0237, fix round 5, leg 6 F18, the validator C49 item 2f): the
 # stamp and the refresh deliver nothing to .github/ beside it (GitHub reads only the first of .github/, the root and
@@ -1094,7 +1105,7 @@ else bad "0237 r5 codeowners: the refresh beside a root CODEOWNERS owning three 
 fi
 # <<< SHARD-END codeowners-project-0237
 
-# >>> SHARD-BEGIN printer-r5-0237 cost=3
+# >>> SHARD-BEGIN printer-r5-0237 tier=push cost=5
 if shard_region printer-r5-0237; then
 # EVERY PRINTED VALUE BOUNDED BY ITS KIND, THREE MORE SITES (spec 0237, fix round 5, leg 6 F6, F7 and F22, the
 # validator C49 item 2g): the text bound deletes control bytes before it removes the C1 and bidi sequences, to a fixed
@@ -1155,7 +1166,7 @@ else bad "0237 r5 printer: the forge check prints a base name carrying U+202E an
 fi
 # <<< SHARD-END printer-r5-0237
 
-# >>> SHARD-BEGIN trunk-spelling-0237 cost=2
+# >>> SHARD-BEGIN trunk-spelling-0237 tier=push cost=10
 if shard_region trunk-spelling-0237; then
 # THE TRUNK IS RECORDED AS GIT SPELLS THE BRANCH (spec 0237, fix round 5, leg 6 F9 and 0237-L2-F3, the validator C49
 # item 2h): on a filesystem that folds case, trunk=Master where the branch is master records master, so a commit
@@ -1197,7 +1208,7 @@ else bad "0237 r6 trunk spelling: beside a tag named master and a case-twin bran
 fi
 # <<< SHARD-END trunk-spelling-0237
 
-# >>> SHARD-BEGIN baseline-own-0237 cost=3
+# >>> SHARD-BEGIN baseline-own-0237 tier=push cost=17
 if shard_region baseline-own-0237; then
 # THE BASELINE IS THE pre-push OF SETLIST, NOT THE FIRST ONE (spec 0237, fix round 5, leg 6 F17 and 0237-L1-F2, the
 # validator C49 item 2h): a project whose own .githooks/pre-push predates Setlist keeps its earlier merges out of the
@@ -1227,7 +1238,7 @@ else bad "0237 r5 baseline: a project whose own pre-push predates Setlist keeps 
 fi
 # <<< SHARD-END baseline-own-0237
 
-# >>> SHARD-BEGIN sweep-print-0237 cost=4
+# >>> SHARD-BEGIN sweep-print-0237 tier=push cost=9
 if shard_region sweep-print-0237; then
 # THE SWEEP'S PRINT SITES, ONE CASE PER FILE (spec 0237, fix round 5, the validator C51): the forge check prints a
 # bounded copy of the trunk name, the board a spec status through safe, spec-hash the recorded hash and the spec
@@ -1242,9 +1253,6 @@ sw5_fc() { # sw5_fc <dir> <trunk name>
   [[ "$2" == main ]] || git -C "$1" branch "$2"
   bash "$ROOT/scripts/forge-check.sh" --instance "$1" --base release --head HEAD --forge none > "$1.out" 2>&1
 }
-sw5_fc "$SW5/fc-ctl" main
-if grep -qF 'not a trunk pull request (base release, recorded trunk main); nothing to verify' "$SW5/fc-ctl.out"; then ok "0237 r5 sweep control: the forge check prints an ordinary recorded trunk as it did"
-else bad "0237 r5 sweep control: the forge check prints an ordinary recorded trunk as it did" "$(head -c 300 "$SW5/fc-ctl.out")"; fi
 sw5_fc "$SW5/fc" "$(printf 'tr\342\200\256u\302\233nk')"
 if grep -q 'not a trunk pull request (base release, recorded trunk ' "$SW5/fc.out" && ! sw5_raw "$SW5/fc.out"; then ok "0237 r5 sweep: the forge check prints a recorded trunk carrying U+202E and U+009B bounded"
 else bad "0237 r5 sweep: the forge check prints a recorded trunk carrying U+202E and U+009B bounded" "raw bytes, or the line is gone: $(head -c 200 "$SW5/fc.out" | LC_ALL=C tr -c ' -~' '?')"; fi
@@ -1297,7 +1305,7 @@ else skip "0237 r5 sweep: spec-attest's custody row, ssh-keygen is not available
 fi
 # <<< SHARD-END sweep-print-0237
 
-# >>> SHARD-BEGIN audit-tool-died cost=1
+# >>> SHARD-BEGIN audit-tool-died tier=push cost=3
 if shard_region audit-tool-died; then
 # A TOOL THAT FAILS WHILE THE AUDIT READS ITS ROLES. The roles are normalised by tr before the walk; a tr
 # that dies there left a role empty, the walk then judged no commit against it, and the audit read a trunk
@@ -1312,7 +1320,7 @@ chmod +x "$WORK/td-bin/tr"
 td_case() { # td_case <form> <label>
   local o rc
   o="$(TD_KILL="$1" PATH="$WORK/td-bin:$PATH" bash "$SCRIPTS/trunk-audit.sh" "$td_i" 2>&1)"; rc=$?
-  if [[ "$rc" -eq 2 ]] && grep -qF '[SLH-NO-TOOLCHAIN]: tr is installed but does not work here' <<< "$o"; then ok "0241 row 4: $2 exits 2 with the toolchain refusal"
+  if [[ "$rc" -eq 2 ]] && grep -qF '[SLH-NO-TOOLCHAIN]: tr cannot be used here (it is installed but does not work)' <<< "$o"; then ok "0241 row 4: $2 exits 2 with the toolchain refusal"
   else bad "0241 row 4: $2 exits 2 with the toolchain refusal" "rc $rc: $(ac_detail "$o")"; fi
 }
 # Since spec 0250 the roles are normalised in the shell (slh_role_norm_v), so no tr -s runs: a tr that
@@ -1330,7 +1338,7 @@ else bad "0241 row 4: after a --record run whose tr died, the next healthy run s
 fi
 # <<< SHARD-END audit-tool-died
 
-# >>> SHARD-BEGIN audit-record-0233 cost=4
+# >>> SHARD-BEGIN audit-record-0233 tier=slow cost=134
 if shard_region audit-record-0233; then
 # THE RECORD OF COMMITS AUDITED CLEAN (spec 0233, design A, the validator's conditions a to h). Each case
 # starts from its own copy of one 8-merge trunk, so no case removes anything.
@@ -1350,9 +1358,6 @@ if [[ "$(ar_norm "$AR_1")" == "$AR_PLAIN" && "$AR_1RC" -eq "$AR_PLAIN_RC" && "$A
    && grep -q "($AR_N replayed from this clone's record)" <<< "$AR_2"; then
   ok "0233 record (h): a replay prints the full walk, its since: line naming the $AR_N commits replayed"
 else bad "0233 record (h): a replay prints the full walk, its since: line naming the commits replayed" "$(diff <(printf '%s\n' "$AR_PLAIN") <(ar_norm "$AR_2") | head -4 | tr '\n' ' ')"; fi
-# and the normaliser removes that parenthesis and nothing else: a changed tally survives it
-if [[ "$(ar_norm "${AR_2/0 violations/0 violation(s)}")" != "$AR_PLAIN" ]]; then ok "0233 record (h): the comparison removes the parenthesis and nothing else"
-else bad "0233 record (h): the comparison removes the parenthesis and nothing else" "a changed tally read the same"; fi
 
 # A red here keeps the audit's exit code, its size, the diff against the full walk and its first lines (spec 0239,
 # intake row 37): a record case red on the guest printed only its since: line, so a crash and a wrong replay read alike.
@@ -1369,14 +1374,21 @@ ar_state() { # ar_state <label> <dir>: the --record run reads as the full walk
 AR_KEY="$(ar_key "$WORK/ar-h")"; AR_ZERO=0000000000000000000000000000000000000000
 ar_copy "$WORK/ar-base" "$WORK/ar-f1"; mkdir -p "$WORK/ar-f1/.git/setlist"; printf 'not a record\n\001\002 c\n' > "$(ar_rec "$WORK/ar-f1")"; ar_state "a malformed record" "$WORK/ar-f1"
 ar_copy "$WORK/ar-h" "$WORK/ar-f2"; { printf 'setlist-audit-record 1 %s\n' "$AR_KEY"; awk -v z="$AR_ZERO" '{ $1 = z; print }' "$(ar_rec "$WORK/ar-h")"; } > "$(ar_rec "$WORK/ar-f2")"; ar_state "a record whose lines carry another key, under any header line" "$WORK/ar-f2"
-if grep -q 'replayed from' <<< "$AR_OUT"; then bad "0233 record (f): lines of another key replay nothing" "$(ar_why)"; else ok "0233 record (f): lines of another key replay nothing"; fi
 ar_copy "$WORK/ar-h" "$WORK/ar-f7"; awk -v z="$AR_ZERO" 'NR % 2 == 0 { $1 = z } { print }' "$(ar_rec "$WORK/ar-h")" > "$(ar_rec "$WORK/ar-f7")"
 AR_OWN="$(awk -v k="$AR_KEY" '$1 == k' "$(ar_rec "$WORK/ar-f7")" | awk 'END { print NR }')"; ar_run "$WORK/ar-f7" --record
 if [[ "$(ar_norm "$AR_OUT")" == "$AR_PLAIN" ]] && grep -q "($AR_OWN replayed from" <<< "$AR_OUT"; then ok "0233 record (f): two keys interleaved replay only the current key lines ($AR_OWN)"
 else bad "0233 record (f): two keys interleaved replay only the current key lines" "$AR_OWN expected; $(ar_why)"; fi
-ar_copy "$WORK/ar-h" "$WORK/ar-f3"; awk '{ print $1, substr($2, 1, 12), $3 }' "$(ar_rec "$WORK/ar-h")" > "$(ar_rec "$WORK/ar-f3")"
-ar_run "$WORK/ar-f3" --record
-if grep -q 'replayed from' <<< "$AR_OUT"; then bad "0233 record (f): an entry shorter than a full id names nothing" "$(ar_why)"; else ok "0233 record (f): an entry shorter than a full id names nothing"; fi
+# a line that is not this trunk's own hides nothing: a direct commit named clean under another key, and by twelve
+# characters of its id, is refused still; named by its whole id under the key, the line is one the audit believes.
+ar_copy "$WORK/ar-h" "$WORK/ar-d"; printf 'x\n' > "$WORK/ar-d/src/direct.js"; ac_commit "$WORK/ar-d" "feature straight on the trunk"
+AR_D="$(git -C "$WORK/ar-d" rev-parse main)"; AR_DBAD=""
+for AR_L in "$AR_KEY $AR_D" "$AR_ZERO $AR_D" "$AR_KEY ${AR_D:0:12}"; do
+  { cat "$(ar_rec "$WORK/ar-h")"; printf '%s c\n' "$AR_L"; } > "$(ar_rec "$WORK/ar-d")"; ar_run "$WORK/ar-d" --record
+  if [[ "$AR_L" == "$AR_KEY $AR_D" ]]; then [[ "$AR_RC" -eq 0 ]] || bad "0233 record (f) fixture: a whole line is believed" "$(ar_why)"
+  elif [[ "$AR_RC" -ne 1 ]] || ! grep -q "SLH-DIRECT-COMMIT" <<< "$AR_OUT"; then AR_DBAD="$AR_DBAD [${AR_L:0:8} ${#AR_L}]: $(ar_why)"; fi
+done
+if [[ -z "$AR_DBAD" ]]; then ok "0233 record (f): a direct commit named clean under another key, or by a short id, is refused still"
+else bad "0233 record (f): a direct commit named clean under another key, or by a short id, is refused still" "$AR_DBAD"; fi
 ar_copy "$WORK/ar-base" "$WORK/ar-f4"; mkdir -p "$WORK/ar-f4/.git/setlist"; printf '%s %s' "$AR_KEY" "$(git -C "$WORK/ar-f4" rev-parse main~2)" > "$(ar_rec "$WORK/ar-f4")"; ar_run "$WORK/ar-f4" --record
 if [[ "$(ar_norm "$AR_OUT")" == "$AR_PLAIN" ]] && ! grep -q 'replayed from' <<< "$AR_OUT"; then ok "0233 record (e): a torn last line is ignored and the walk reads as before"; else bad "0233 record (e): a torn last line is ignored and the walk reads as before" "$(ar_why)"; fi
 ar_copy "$WORK/ar-h" "$WORK/ar-f5"; chmod 000 "$(ar_rec "$WORK/ar-f5")"

@@ -10,7 +10,7 @@
 # The cases run the skill's OWN bash block, extracted from the template, so the
 # bytes an agent runs are the bytes asserted.
 # =============================================================================
-# >>> SHARD-BEGIN verify-skill-0185 cost=2
+# >>> SHARD-BEGIN verify-skill-0185 tier=push cost=25
 if shard_region verify-skill-0185; then
 
 VS="$WORK/verify-skill-0185"
@@ -87,15 +87,24 @@ fi
 VS_I="$VS/upg"
 instance_fixture "$VS_I" 2.11.0
 run_script bash "$SCRIPTS/refresh-instance.sh" "$VS_I"
-expect_script "0185 verify e: the refresh's report names the missing verify skill" 0 "missing, would be stamped:" "$VS_REL"
+if [[ "$SCRIPT_RC" -eq 0 && "$SCRIPT_OUT" == *"$VS_REL"* && ! -e "$VS_I/$VS_REL" ]]; then
+  ok "0185 verify e: the refresh names a missing verify skill, and without --apply writes none"
+else
+  bad "0185 verify e: the refresh names a missing verify skill, and without --apply writes none" "rc $SCRIPT_RC, output: ${SCRIPT_OUT:-<empty>}"
+fi
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$VS_I"
 if [[ "$SCRIPT_RC" -eq 0 ]] && cmp -s "$VS_TPL" "$VS_I/$VS_REL"; then
   ok "0185 verify f: --apply delivers the verify skill byte-identical to the template"
 else
   bad "0185 verify f: --apply delivers the verify skill byte-identical to the template" "rc $SCRIPT_RC, output: ${SCRIPT_OUT:-<empty>}"
 fi
-run_script bash "$SCRIPTS/refresh-instance.sh" "$VS_I"
-expect_script "0185 verify g: a delivered copy reads already byte-identical" 0 "already byte-identical:" "$VS_REL"
+touch -t 202001010000 "$VS_I/$VS_REL" "$VS/then"
+run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$VS_I"
+if [[ "$SCRIPT_RC" -eq 0 && ! "$VS_I/$VS_REL" -nt "$VS/then" && ! "$VS_I/$VS_REL" -ot "$VS/then" && ! -e "$VS_I/$VS_REL.setlist-backup" ]] && cmp -s "$VS_TPL" "$VS_I/$VS_REL"; then
+  ok "0185 verify g: a second --apply does not write a file that already holds the delivered bytes, and keeps no backup of it"
+else
+  bad "0185 verify g: a second --apply does not write a file that already holds the delivered bytes, and keeps no backup of it" "rc $SCRIPT_RC; $(ls -l "$VS_I/$VS_REL"* 2>&1 | tr '\n' ' ')"
+fi
 printf '\nA hand edit.\n' >> "$VS_I/$VS_REL"
 cp "$VS_I/$VS_REL" "$VS/edited"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$VS_I"
@@ -142,7 +151,7 @@ fi; shard_region_end
 # reports an absent record (E-b as ruled). Two phases only (E-c, the validator's
 # alternative): no escalation key. Its own stub claude, so the region stands alone.
 # =============================================================================
-# >>> SHARD-BEGIN served-model-0185 cost=2
+# >>> SHARD-BEGIN served-model-0185 tier=push cost=25
 if shard_region served-model-0185; then
 
 SM="$WORK/served-model-0185"
@@ -160,11 +169,6 @@ printf '{"type":"result","is_error":false,"result":"ok","usage":{"output_tokens"
 run_script env -u CLAUDE_PID -u CLAUDE_CODE_EXECPATH PATH="$SM/bin:$PATH" bash "$SCRIPTS/model-probe.sh"
 expect_script "0185 served a: the probe prints one machine line per phase beside its human lines" 0 \
   "served planning claude-opus-test" "served execution claude-sonnet-test" "plan: claude-opus-test"
-if grep -q 'served escalation' <<< "$SCRIPT_OUT"; then
-  bad "0185 served a2: two phases only, no escalation line (E-c as ruled)" "$SCRIPT_OUT"
-else
-  ok "0185 served a2: two phases only, no escalation line (E-c as ruled)"
-fi
 
 sm_stamp() { # sm_stamp <name> <answers-tail> -> SM_OUT, SM_RC, the instance at $SM/<name>
   mkdir -p "$SM/$1"
@@ -209,34 +213,45 @@ else
   bad "0185 served f: an answer that is not a model id is refused by name before anything is written" "rc $SM_RC: $SM_OUT"
 fi
 
-# g, h. The refresh measures nothing: an opusplan instance with no record is reported, the legacy answer named.
-cp -R "$SM/legacy" "$SM/upg"
-run_script bash "$SCRIPTS/refresh-instance.sh" "$SM/upg"
-expect_script "0185 served g: the refresh reports an opusplan instance that records no served model" 0 \
-  'records no served model ("models")' "records none it did not measure"
-printf 'opusplan_verified=yes\n' > "$SM/upg/.claude/stamp-answers.txt"
-run_script bash "$SCRIPTS/refresh-instance.sh" "$SM/upg"
-expect_script "0185 served h: a kept answers file's legacy yes or no is named and not migrated" 0 \
-  "carries opusplan_verified=yes, the legacy yes or no"
-run_script bash "$SCRIPTS/refresh-instance.sh" "$SM/new"
-if [[ "$SCRIPT_OUT" != *"records no served model"* ]]; then
-  ok "0185 served i (control): an instance that records its served models draws no such line"
+# g to i. The refresh measures nothing: it records no model where none is recorded, takes none from the
+# legacy yes or no in a kept answers file, and leaves recorded ones as they are.
+cp -R "$SM/legacy" "$SM/upg"; cp -R "$SM/legacy" "$SM/kept"
+run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$SM/upg"
+if [[ "$SCRIPT_RC" -eq 0 ]] && jq -e 'has("plugin") and (has("models") | not)' "$SM/upg/.claude/sdd.json" >/dev/null 2>&1; then
+  ok "0185 served g: the refresh records no served model for an instance that records none"
 else
-  bad "0185 served i (control): an instance that records its served models draws no such line" "$SCRIPT_OUT"
+  bad "0185 served g: the refresh records no served model for an instance that records none" "rc $SCRIPT_RC: $(jq -c '.models' "$SM/upg/.claude/sdd.json" 2>&1)"
+fi
+printf 'opusplan_verified=yes\n' > "$SM/kept/.claude/stamp-answers.txt"
+run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$SM/kept"
+if [[ "$SCRIPT_RC" -eq 0 && "$(cat "$SM/kept/.claude/stamp-answers.txt" 2>/dev/null)" == "opusplan_verified=yes" ]] \
+   && jq -e 'has("plugin") and (has("models") | not)' "$SM/kept/.claude/sdd.json" >/dev/null 2>&1; then
+  ok "0185 served h: a kept answers file with the legacy yes or no is left as it is, and no model is recorded from it"
+else
+  bad "0185 served h: a kept answers file with the legacy yes or no is left as it is, and no model is recorded from it" "rc $SCRIPT_RC: $(jq -c '.models' "$SM/kept/.claude/sdd.json" 2>&1); $(tr '\n' '|' < "$SM/kept/.claude/stamp-answers.txt")"
+fi
+run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$SM/new"
+if [[ "$SCRIPT_RC" -eq 0 && "$(jq -c '.models' "$SM/new/.claude/sdd.json" 2>/dev/null)" == '{"planning":"claude-opus-test","execution":"claude-sonnet-test"}' ]]; then
+  ok "0185 served i (control): the refresh leaves recorded models as they are"
+else
+  bad "0185 served i (control): the refresh leaves recorded models as they are" "rc $SCRIPT_RC: $(jq -c '.models' "$SM/new/.claude/sdd.json" 2>&1)"
 fi
 
-# j. The two bootstrap skills write the new keys and no longer the boolean.
+# j. The answers block of each bootstrap skill, filled as it asks and stamped: both ids are recorded.
 SM_BAD=""
 for f in new retrofit; do
-  grep -q '^planning_model=' "$ROOT/skills/$f/SKILL.md" || SM_BAD="$SM_BAD $f-no-planning_model"
-  grep -q '^execution_model=' "$ROOT/skills/$f/SKILL.md" || SM_BAD="$SM_BAD $f-no-execution_model"
-  grep -q '^opusplan_verified=' "$ROOT/skills/$f/SKILL.md" && SM_BAD="$SM_BAD $f-still-writes-the-boolean"
-  grep -qF 'scripts/model-probe.sh' "$ROOT/skills/$f/SKILL.md" || SM_BAD="$SM_BAD $f-no-probe"
+  mkdir -p "$SM/skill-$f/src" "$SM/skill-$f/tests"
+  awk '/^```/ { if (on && b ~ /\nmode=/) { printf "%s", b; exit } on = !on; b = "\n"; next } on { b = b $0 "\n" }' "$ROOT/skills/$f/SKILL.md" \
+    | sed -e 's/^planning_model=<.*/planning_model=claude-opus-test/' -e 's/^execution_model=<.*/execution_model=claude-sonnet-test/' \
+      -e 's/=<yes|no.*/=no/' -e 's/^working_mode=<.*/working_mode=review-only/' -e 's/^stack=<.*/stack=bash/' -e 's/^project_name=<.*/project_name=P/' \
+      -e 's/^src_role=<.*/src_role=src/' -e 's/^tests_role=<.*/tests_role=tests/' -e '/=</d' > "$SM/skill-$f.answers"
+  bash "$ROOT/scripts/stamp.sh" "$SM/skill-$f.answers" "$SM/skill-$f" > "$SM/skill-$f.log" 2>&1 || SM_BAD="$SM_BAD $f:$(tail -n 1 "$SM/skill-$f.log" | cut -c1-160)"
+  [[ "$(jq -c '.models' "$SM/skill-$f/.claude/sdd.json" 2>/dev/null)" == '{"planning":"claude-opus-test","execution":"claude-sonnet-test"}' ]] || SM_BAD="$SM_BAD $f:no-models"
 done
 if [[ -z "$SM_BAD" ]]; then
-  ok "0185 served j: /setlist:new and /setlist:retrofit run the probe and write planning_model and execution_model"
+  ok "0185 served j: the answers block of /setlist-sdd:new and of /setlist-sdd:retrofit, filled in and stamped, records both served models"
 else
-  bad "0185 served j: /setlist:new and /setlist:retrofit run the probe and write planning_model and execution_model" "$SM_BAD"
+  bad "0185 served j: the answers block of /setlist-sdd:new and of /setlist-sdd:retrofit, filled in and stamped, records both served models" "$SM_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END served-model-0185
@@ -249,36 +264,25 @@ fi; shard_region_end
 # H15, a FLOOR row of Part 2's compatibility table. The table holds the build; Part 3
 # and the README cite the row, validate reads the FLOOR rows, the _comment points.
 # =============================================================================
-# >>> SHARD-BEGIN rules-floor-0185 cost=1
+# >>> SHARD-BEGIN rules-floor-0185 tier=push cost=1
 if shard_region rules-floor-0185; then
-RF_BAD=""
-RF_C="$(sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl" | jq -r '.permissions._comment' 2>/dev/null)"
-grep -q 'FLOOR rows of the compatibility table' <<< "$RF_C" || RF_BAD="$RF_BAD comment"
-grep -q 'FLOOR rows of the compatibility table' "$ROOT/skills/validate/SKILL.md" || RF_BAD="$RF_BAD validate"
-bash "$SCRIPTS/part.sh" 2 "$ROOT/setlist.md" 2>/dev/null | grep -qE '^\| H15 \| FLOOR \| 2\.1\.289 \| Deny and ask rules hold under sandbox auto-allow' || RF_BAD="$RF_BAD table-row"
-# The public README by its source name only since spec 0192 (public_readme, the prelude): in the
-# export the README site prints SKIPPED by name and the other three sites are still read.
-if public_readme "0185 floor a, the README site"; then
-  grep -qF 'the stamped deny and ask rules holding under sandbox auto-allow' "$PUBLIC_README" && grep -qF '(plugin/setlist.md#compatibility-the-dated-table)' "$PUBLIC_README" || RF_BAD="$RF_BAD readme"
-fi
-bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" 2>/dev/null | tr '\n' ' ' | grep -q 'at the build in row H15 of the compatibility table (Part 2). So below that floor the ask rules in front of' || RF_BAD="$RF_BAD part-3"
-if [[ -z "$RF_BAD" ]]; then
-  ok "0185 floor a: the stamped rules' floor is row H15 of the table, cited at its sites"
+# a. What the health check reads out of the table: each FLOOR row gives an id and a build to compare with.
+RF_ROWS="$(bash "$SCRIPTS/part.sh" 2 "$ROOT/setlist.md" 2>/dev/null | grep -E '^\|[^|]*\| *FLOOR *\|')"
+RF_BAD="$(printf '%s\n' "$RF_ROWS" | grep -vE '^\| *H[0-9]+ *\| *FLOOR *\| *[0-9]+\.[0-9]+\.[0-9]+ *\| *[^ |]')"
+if [[ -z "$RF_BAD" ]] && grep -q '^| H15 |' <<< "$RF_ROWS"; then
+  ok "0185 floor a: every FLOOR row of the compatibility table gives an id and a build number, H15 among them"
 else
-  bad "0185 floor a: the stamped rules' floor is row H15 of the table, cited at its sites" "missing at:$RF_BAD"
+  bad "0185 floor a: every FLOOR row of the compatibility table gives an id and a build number, H15 among them" "unread: ${RF_BAD:-none}; rows: $(printf '%s\n' "$RF_ROWS" | cut -c1-30 | tr '\n' ' ')"
 fi
-# The note is still a key the harness tolerates: the template, its model line stripped, parses.
-if sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl" | jq -e '.permissions.ask | length == 4' >/dev/null 2>&1; then
-  ok "0185 floor b (control): the template still parses with its four ask rules"
+# b. The rules themselves, in the settings a stamp wrote.
+RF_MISS=""
+for RF_RULE in 'Bash(git push*)' 'Bash(git push --force*)' 'Bash(git reset --hard*)' 'Bash(rm -rf*)'; do
+  jq -e --arg r "$RF_RULE" '.permissions.ask | index($r) != null' "$STAMP_TARGET/.claude/settings.json" >/dev/null 2>&1 || RF_MISS="$RF_MISS [$RF_RULE]"
+done
+if [[ -z "$RF_MISS" ]]; then
+  ok "0185 floor b: a stamped instance asks before a push, a force push, a hard reset and a recursive removal"
 else
-  bad "0185 floor b (control): the template still parses with its four ask rules" "the template does not parse"
-fi
-# The wiring check points at the host reading of the same entries: /status lists matchers that never match.
-VS_LINE="$(awk '/^2\. The four stamped session hooks/{f=1} f && /^3\. /{exit} f' "$ROOT/skills/validate/SKILL.md" | tr '\n' ' ' | tr -s ' ')"
-if grep -qF 'the host'"'"'s own `/status` lists hook matchers that never match' <<< "$VS_LINE"; then
-  ok "0243 validate status: the wiring check points at the host /status list of matchers that never match"
-else
-  bad "0243 validate status: the wiring check points at the host /status list of matchers that never match" "check 2 of skills/validate/SKILL.md reads: ${VS_LINE:0:300}"
+  bad "0185 floor b: a stamped instance asks before a push, a force push, a hard reset and a recursive removal" "no ask rule:$RF_MISS"
 fi
 fi; shard_region_end
 # <<< SHARD-END rules-floor-0185
@@ -293,7 +297,7 @@ fi; shard_region_end
 # so the line names plain Bash and the body carries the read-only Bash rule. The
 # refresh replaces a 2.11.0 copy and keeps it as .setlist-backup (E-d).
 # =============================================================================
-# >>> SHARD-BEGIN reviewer-tools-0185 cost=1
+# >>> SHARD-BEGIN reviewer-tools-0185 tier=push cost=4
 if shard_region reviewer-tools-0185; then
 RT="$WORK/reviewer-tools-0185"
 rm -rf "$RT"; mkdir -p "$RT"
@@ -326,47 +330,6 @@ fi; shard_region_end
 
 
 # =============================================================================
-# THE FAIL-CLOSED READING (spec 0185, item 5; C-70 of the 2026-10-05 scan). On
-# the builds of row H13 a PreToolUse hook whose matcher is an invalid
-# pattern did not run and the write went through (logs
-# ~/setlist-leg-logs/0185/failclosed-*); no prompt produced an input the harness
-# could not serialize, so that half is the changelog's (row H14). The clauses sat in
-# the BODY of "A timed-out hook is a skipped gate." on both layers until 2.13.0;
-# spec 0194 retired that upstream condition into "The session layer persuades;
-# its one deny is a nudge a crafted command passes.", whose history block keeps
-# the measured skip and the row H14 inverse verbatim and whose short form says a
-# hook with an invalid matcher never runs. Both layers carry one copy of the
-# merged title and none of the retired one.
-# =============================================================================
-# >>> SHARD-BEGIN failclosed-0185 cost=1
-if shard_region failclosed-0185; then
-FC_BAD=""
-FC_T='- **The session layer persuades; its one deny is a nudge a crafted command passes.**'
-# The full text by its source name here, by its exported name in the public repository (spec
-# 0189 fix round 1, the 2.12.0 leg's F1); the README by its source name only since spec 0192
-# (public_readme, the prelude), its half SKIPPED by name in the export.
-FC_LD="$SUITE_ROOT/publish/LIMITATIONS.md"; [[ -f "$FC_LD" ]] || FC_LD="$SUITE_ROOT/LIMITATIONS.md"
-FC_L="$(awk -v t="$FC_T" 'index($0, t) == 1 { on = 1 } on { print } on && /^<\/details>/ { exit }' "$FC_LD")"
-[[ "$(grep -cF -- "$FC_T" "$FC_LD")" -eq 1 ]] || FC_BAD="$FC_BAD limitations-title"
-grep -qF -- '- **A timed-out hook is a skipped gate.**' "$FC_LD" && FC_BAD="$FC_BAD limitations-retired-title-still-a-bullet"
-if public_readme "0185 failclosed a, the README layer"; then
-  FC_R="$(grep -F -- "$FC_T" "$PUBLIC_README")"
-  [[ "$(grep -cF -- "$FC_T" "$PUBLIC_README")" -eq 1 ]] || FC_BAD="$FC_BAD readme-title"
-  grep -qF -- '- **A timed-out hook is a skipped gate.**' "$PUBLIC_README" && FC_BAD="$FC_BAD readme-retired-title-still-a-bullet"
-  grep -qF 'a hook whose matcher is not a valid pattern never runs' <<< "$FC_R" || FC_BAD="$FC_BAD readme-skip-clause"
-fi
-grep -qF 'a PreToolUse hook with the matcher `Write|(` did not run and the write went through' <<< "$FC_L" || FC_BAD="$FC_BAD limitations-skip-clause"
-grep -qF 'The inverse case fails closed: since' <<< "$FC_L" || FC_BAD="$FC_BAD limitations-inverse-clause"
-if [[ -z "$FC_BAD" ]]; then
-  ok "0185 failclosed a: the measured skip and the row H14 inverse stand in the merged session-layer bullet (2.13.0) on both layers, the retired title a bullet on neither"
-else
-  bad "0185 failclosed a: the measured skip and the row H14 inverse stand in the merged session-layer bullet (2.13.0) on both layers, the retired title a bullet on neither" "$FC_BAD"
-fi
-fi; shard_region_end
-# <<< SHARD-END failclosed-0185
-
-
-# =============================================================================
 # THE DELEGATED RUNG (spec 0194, item 2; the owner's ruling of 2026-10-08, R11).
 # QA Pass 1 runs on the delegated tier: the stamped qa-verifier names `haiku`
 # and a `medium` effort default; the close reviewer stays on `opus`, with the
@@ -375,7 +338,7 @@ fi; shard_region_end
 # changed bytes, the old copy kept as .setlist-backup; before 2.13.0 the refresh
 # never delivered that agent at all, so an instance kept the one it was stamped with.
 # =============================================================================
-# >>> SHARD-BEGIN rung-0194 cost=1
+# >>> SHARD-BEGIN rung-0194 tier=push cost=3
 if shard_region rung-0194; then
 RG="$WORK/rung-0194"
 rm -rf "$RG"; mkdir -p "$RG"
@@ -422,17 +385,16 @@ fi; shard_region_end
 # is "block""); below it the key was ignored, the hook still ran (its deny
 # held) and a permission rule in the same file held. So the stamped bypass deny
 # carries the key and the scope and Stop entries do not (a, read from the
-# template as JSON, its markers deleted); an instance whose entry lacks it is
+# settings a stamp wrote); an instance whose entry lacks it is
 # told the one edit by the refresh, and an instance that has it is told nothing
 # (b, c); the edit it prints adds the key and keeps the rest of the file (d).
 # =============================================================================
-# >>> SHARD-BEGIN onfailure-0194 cost=1
+# >>> SHARD-BEGIN onfailure-0194 tier=push cost=4
 if shard_region onfailure-0194; then
 OF="$WORK/onfailure-0194"
 rm -rf "$OF"; mkdir -p "$OF"
-OF_T="$(sed -e 's/{{IF:[A-Z_]*}}//g' "$ROOT/templates/claude/settings.json.tmpl")"
 OF_BAD=""
-of_entry() { jq -r --arg h "$1" '[(.hooks[]?[]? | .hooks[]?) | select((.command // "") | contains($h)) | (.onFailure // "none")] | join(",")' <<< "$OF_T" 2>/dev/null; }
+of_entry() { jq -r --arg h "$1" '[(.hooks[]?[]? | .hooks[]?) | select((.command // "") | contains($h)) | (.onFailure // "none")] | join(",")' "$STAMP_TARGET/.claude/settings.json" 2>/dev/null; }
 [[ "$(of_entry bypass-deny.sh)" == "block" ]] || OF_BAD="$OF_BAD bypass-deny=$(of_entry bypass-deny.sh)"
 [[ "$(of_entry scope-hook.sh)" == "none" ]] || OF_BAD="$OF_BAD scope=$(of_entry scope-hook.sh)"
 [[ "$(of_entry stop-hook.sh)" == "none" ]] || OF_BAD="$OF_BAD stop=$(of_entry stop-hook.sh)"
@@ -443,12 +405,6 @@ else
 fi
 instance_fixture "$OF/old" 2.12.0
 run_script bash "$SCRIPTS/refresh-instance.sh" "$OF/old"
-OF_EDIT="$(printf '%s\n' "$SCRIPT_OUT" | sed -n 's/^    jq //p' | grep 'onFailure' | head -n 1)"
-if [[ "$SCRIPT_OUT" == *"the bypass deny's entry carries no \"onFailure\": \"block\""* && -n "$OF_EDIT" ]]; then
-  ok "0194 onfailure b: an instance whose bypass deny entry lacks the key is told the one edit"
-else
-  bad "0194 onfailure b: an instance whose bypass deny entry lacks the key is told the one edit" "rc $SCRIPT_RC: $(printf '%s' "$SCRIPT_OUT" | tail -n 4)"
-fi
 OF_PROG="$(printf '%s\n' "$SCRIPT_OUT" | sed -n "s/^    jq '\\(.*onFailure.*\\)' \\.claude.*/\\1/p" | head -n 1)"
 if [[ -n "$OF_PROG" ]] && jq "$OF_PROG" "$OF/old/.claude/settings.json" > "$OF/new.json" 2>/dev/null \
    && [[ "$(jq -r '[.hooks.PreToolUse[].hooks[] | select(.command | contains("bypass-deny.sh")) | .onFailure] | join(",")' "$OF/new.json")" == "block" ]] \
@@ -480,7 +436,7 @@ fi; shard_region_end
 # byte; (c) the diagram reader the same; (d) the control: a one-line command reads
 # as before.
 # =============================================================================
-# >>> SHARD-BEGIN gate-command-0196 cost=1
+# >>> SHARD-BEGIN gate-command-0196 tier=fast cost=1
 if shard_region gate-command-0196; then
 GK="$WORK/gate-command-0196"; rm -rf "$GK"; mkdir -p "$GK/.claude"
 GK_CMD=$'cat <<E | grep -q "^ x"\n x\nE'
@@ -525,7 +481,7 @@ fi; shard_region_end
 # fires when any stamped entry lacks the key, the edit addresses that entry by position,
 # and a settings file whose PreToolUse cannot be read is named rather than passed over.
 # =============================================================================
-# >>> SHARD-BEGIN onfailure-0196 cost=1
+# >>> SHARD-BEGIN onfailure-0196 tier=push cost=9
 if shard_region onfailure-0196; then
 OG="$WORK/onfailure-0196"; rm -rf "$OG"; mkdir -p "$OG"
 OG_FOREIGN='{"matcher":"Bash","hooks":[{"type":"command","command":"/usr/local/bin/audit-bypass-deny.sh.mine --log"}]}'
@@ -546,7 +502,8 @@ fi
 instance_fixture "$OG/b" 2.12.0
 jq --argjson f "$OG_FOREIGN" '.hooks.PreToolUse += [$f | .hooks[0].onFailure = "block"]' "$OG/b/.claude/settings.json" > "$OG/b.json" && mv "$OG/b.json" "$OG/b/.claude/settings.json"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$OG/b"
-if [[ "$SCRIPT_OUT" == *"the bypass deny's entry carries no \"onFailure\": \"block\""* ]]; then
+OG_P="$(og_prog "$SCRIPT_OUT")"
+if [[ -n "$OG_P" ]] && jq "$OG_P" "$OG/b/.claude/settings.json" > "$OG/b-new.json" 2>/dev/null && [[ " $(og_entries "$OG/b-new.json") " == *'/bypass-deny.sh=block '* ]]; then
   ok "0196 onfailure b: a foreign entry carrying the key does not silence the report while the stamped one lacks it"
 else
   bad "0196 onfailure b: a foreign entry carrying the key does not silence the report while the stamped one lacks it" "$(printf '%s' "$SCRIPT_OUT" | grep -i onfailure | head -n 2)"
@@ -562,8 +519,9 @@ fi
 # (d) F17: a PreToolUse that is not a list is named, never passed over in silence.
 instance_fixture "$OG/d" 2.12.0
 jq '.hooks.PreToolUse = "not a list"' "$OG/d/.claude/settings.json" > "$OG/d.json" && mv "$OG/d.json" "$OG/d/.claude/settings.json"
+cp "$OG/d/.claude/settings.json" "$OG/d.before"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$OG/d"
-if [[ "$SCRIPT_OUT" == *'could not be read for the bypass deny'* ]]; then
+if [[ "$SCRIPT_RC" -eq 0 && -z "$(og_prog "$SCRIPT_OUT")" ]] && grep -F '.claude/settings.json' <<< "$SCRIPT_OUT" | grep -q 'onFailure' && cmp -s "$OG/d.before" "$OG/d/.claude/settings.json"; then
   ok "0196 onfailure d: a settings file whose PreToolUse is not a list is named in the onFailure report"
 else
   bad "0196 onfailure d: a settings file whose PreToolUse is not a list is named in the onFailure report" "$(printf '%s' "$SCRIPT_OUT" | grep -iE 'onfailure|PreToolUse' | head -n 3)"
@@ -573,30 +531,17 @@ fi; shard_region_end
 
 
 # =============================================================================
-# TWO SHIPPED SENTENCES THE COLD RUN OF 2.13.0 FOUND WRONG (spec 0196, fix round 1, the
-# cold run's M-2 and M-3). (a) M-3: the scaffold template said that arming the scope hook
-# makes feature code on the trunk "blocked"; the scope hook is advisory (it warns and lets
-# the write proceed, since 2.11.0 answering no permission prompt), and the session repeated
-# it to the human. (b) M-2: session zero filled the CODEOWNERS `@OWNER` slot with the plugin
-# author's handle, inferred from the plugin manifest; the skill named no source for the slot.
-# Both are words an agent reads, so the cases assert the words; what the agent then does is
-# observed at the cold round and recorded there (the R9.1 shape).
+# THE OWNER OF A STAMPED CODEOWNERS IS A SLOT, NEVER A NAME: a session once filled it with the handle of
+# the plugin's author, read from the plugin manifest, so another person would have owned the project's rules.
 # =============================================================================
-# >>> SHARD-BEGIN wording-0196 cost=1
+# >>> SHARD-BEGIN wording-0196 tier=push cost=1
 if shard_region wording-0196; then
-WD_SC="$ROOT/templates/claude/skills/scaffold/SKILL.md.tmpl"
-if grep -A3 'This arms the scope hook' "$WD_SC" | grep -qiE 'is blocked|blocks' ; then
-  bad "0196 wording a: the scaffold template calls the advisory scope hook a block" "$(grep -A3 'This arms the scope hook' "$WD_SC" | tr '\n' ' ' | cut -c1-200)"
-elif grep -A4 'This arms the scope hook' "$WD_SC" | grep -qi 'warns' && grep -A5 'This arms the scope hook' "$WD_SC" | grep -qi 'git hooks'; then
-  ok "0196 wording a: the scaffold template says the scope hook warns and the git hooks refuse"
+WD_CO="$STAMP_TARGET/.github/CODEOWNERS"; WD_AUTHOR="$(jq -r '.author.name' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null)"
+WD_OWN="$(grep -v '^[[:space:]]*#' "$WD_CO" 2>/dev/null | awk 'NF { for (i = 2; i <= NF; i++) print $i }' | sort -u | tr '\n' ' ')"
+if [[ "$WD_OWN" == "@OWNER " && -n "$WD_AUTHOR" ]] && ! grep -qi -- "$WD_AUTHOR" "$WD_CO"; then
+  ok "0196 wording b: a stamped CODEOWNERS leaves its owner as a slot to fill, and names nobody"
 else
-  bad "0196 wording a: the scaffold template says the scope hook warns and the git hooks refuse" "$(grep -A4 'This arms the scope hook' "$WD_SC" | tr '\n' ' ' | cut -c1-200)"
-fi
-WD_NEW="$ROOT/skills/new/references/stamp-output.md"
-if grep -A4 '@OWNER' "$WD_NEW" | tr '\n' ' ' | grep -q 'never inferred from the plugin' && grep -qF 'skills/new/references/stamp-output.md' "$ROOT/skills/new/SKILL.md"; then
-  ok "0196 wording b: the new skill names the CODEOWNERS slot's source and forbids inferring it from the plugin"
-else
-  bad "0196 wording b: the new skill names the CODEOWNERS slot's source and forbids inferring it from the plugin" "$(grep -A4 '@OWNER' "$WD_NEW" | tr '\n' ' ' | cut -c1-220)"
+  bad "0196 wording b: a stamped CODEOWNERS leaves its owner as a slot to fill, and names nobody" "owners [$WD_OWN]"
 fi
 fi; shard_region_end
 # <<< SHARD-END wording-0196

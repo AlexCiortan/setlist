@@ -69,7 +69,7 @@ s32_written_dirs() { # s32_written_dirs <instance> -> each directory a file of t
   done | LC_ALL=C sort -u
 }
 
-# >>> SHARD-BEGIN pf-dirs-0249 cost=2
+# >>> SHARD-BEGIN pf-dirs-0249 tier=push cost=11
 if shard_region pf-dirs-0249; then
 S32="$WORK/s32d"; mkdir -p "$S32"
 # 1. A DIRECTORY THE STAMP WRITES INTO REFUSES WRITES (0246-L1-F1, F2): asked before the first write,
@@ -93,7 +93,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END pf-dirs-0249
 
-# >>> SHARD-BEGIN pf-file-0249 cost=2
+# >>> SHARD-BEGIN pf-file-0249 tier=push cost=11
 if shard_region pf-file-0249; then
 S32="$WORK/s32f"; mkdir -p "$S32"
 # 2. A FILE WHERE THE STAMP WRITES A DIRECTORY (0246-L1-F3): steering and journal were written after the
@@ -112,7 +112,7 @@ else bad "0249 F3: a file where the stamp writes a directory refuses before the 
 fi; shard_region_end
 # <<< SHARD-END pf-file-0249
 
-# >>> SHARD-BEGIN pf-link-0249 cost=1
+# >>> SHARD-BEGIN pf-link-0249 tier=push cost=4
 if shard_region pf-link-0249; then
 S32="$WORK/s32l"; mkdir -p "$S32"
 # 3. A STAMPED DIRECTORY THAT IS A LINK: the .gitkeep of steering, journal and a mode-new role was written
@@ -135,7 +135,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END pf-link-0249
 
-# >>> SHARD-BEGIN pf-config-0249 cost=3
+# >>> SHARD-BEGIN pf-config-0249 tier=slow cost=30
 if shard_region pf-config-0249; then
 S32="$WORK/s32c"; mkdir -p "$S32"
 # 4. THE TWO SETTINGS, READ AS GIT WILL READ THEM (0246-L1-X1 and its shapes). A worktree value, an
@@ -175,7 +175,7 @@ else bad "0249 X1: a value git would read over the one written (worktree, includ
 fi; shard_region_end
 # <<< SHARD-END pf-config-0249
 
-# >>> SHARD-BEGIN pf-armed-0249 cost=2
+# >>> SHARD-BEGIN pf-armed-0249 tier=push cost=11
 if shard_region pf-armed-0249; then
 S32="$WORK/s32a"; mkdir -p "$S32"
 # 5. ARMED ONLY AFTER BOTH SETTINGS READ BACK, AND THE RECORD BEFORE THE CONFIG. A git that answers 0 to
@@ -233,7 +233,7 @@ else bad "0249 ARMED: printed only after both settings read back; a dropped or f
 fi; shard_region_end
 # <<< SHARD-END pf-armed-0249
 
-# >>> SHARD-BEGIN pf-order-0249 cost=1
+# >>> SHARD-BEGIN pf-order-0249 tier=push cost=3
 if shard_region pf-order-0249; then
 S32="$WORK/s32o"; mkdir -p "$S32"
 # 6. THE ORDER, BY AN INJECTED FAILURE, NEVER BY FILE TIMES. A copy that fails at a session hook stops the
@@ -250,7 +250,7 @@ else bad "0249 order: a session hook that fails to copy stops the run before .cl
 fi; shard_region_end
 # <<< SHARD-END pf-order-0249
 
-# >>> SHARD-BEGIN pf-whole-0249 cost=6
+# >>> SHARD-BEGIN pf-whole-0249 tier=slow cost=134
 if shard_region pf-whole-0249; then
 S32="$WORK/s32w"; mkdir -p "$S32"
 # 7. THE LIST IS WHOLE, BY BEHAVIOUR. Every directory a clean stamp writes into (read from its own record,
@@ -303,7 +303,7 @@ else bad "0249 the list is whole: each directory a clean stamp (new, retrofit) o
 fi; shard_region_end
 # <<< SHARD-END pf-whole-0249
 
-# >>> SHARD-BEGIN pf-refresh-0249 cost=2
+# >>> SHARD-BEGIN pf-refresh-0249 tier=push cost=14
 if shard_region pf-refresh-0249; then
 S32="$WORK/s32r"; mkdir -p "$S32"
 # 8. THE REFRESH, A DIRECTORY THAT REFUSES WRITES (0242-c): .claude/hooks named no cause, and with .claude
@@ -325,7 +325,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END pf-refresh-0249
 
-# >>> SHARD-BEGIN pf-msys-0249 cost=1
+# >>> SHARD-BEGIN pf-msys-0249 tier=push cost=4
 if shard_region pf-msys-0249; then
 S32="$WORK/s32m"; mkdir -p "$S32"
 # 9. A VALUE THAT BEGINS WITH A SLASH, HANDED TO A NATIVE jq (row 34). Git for Windows converts an
@@ -344,7 +344,7 @@ else bad "0249 row 34: system_spec, user_email and both model ids beginning /c/ 
 fi; shard_region_end
 # <<< SHARD-END pf-msys-0249
 
-# >>> SHARD-BEGIN pf-spelling-0249 cost=1
+# >>> SHARD-BEGIN pf-spelling-0249 tier=push cost=22
 if shard_region pf-spelling-0249; then
 S32="$WORK/s32s"; mkdir -p "$S32"
 # 10. A DIRECTORY EVERY HOOK READS, TRACKED UNDER ANOTHER SPELLING (0242-a, 0242-b). Built from the index,
@@ -366,7 +366,7 @@ else bad "0249 0242-a, b: a tracked Specs/ is named by the refresh in both modes
 fi; shard_region_end
 # <<< SHARD-END pf-spelling-0249
 
-# >>> SHARD-BEGIN pf-newline-0249 cost=1
+# >>> SHARD-BEGIN pf-newline-0249 tier=push cost=20
 if shard_region pf-newline-0249; then
 S32="$WORK/s32n"; mkdir -p "$S32"
 # 11. A FOREIGN HOOK NAME CARRYING A NEWLINE IS ONE NAME (row 30). Read one name per line, x<newline>pre-push
@@ -396,7 +396,7 @@ esac
 fi; shard_region_end
 # <<< SHARD-END pf-newline-0249
 
-# >>> SHARD-BEGIN pf-second-0249 cost=1
+# >>> SHARD-BEGIN pf-second-0249 tier=push cost=9
 if shard_region pf-second-0249; then
 S32="$WORK/s32x"; mkdir -p "$S32"
 # 13. THE SECOND READING'S SHAPES. A key with no value is true to git: in the worktree file, or in
@@ -424,7 +424,7 @@ else bad "0249 second reading: a valueless merge.ff refuses first; a relative ne
 fi; shard_region_end
 # <<< SHARD-END pf-second-0249
 
-# >>> SHARD-BEGIN pf-global-0249 cost=2
+# >>> SHARD-BEGIN pf-global-0249 tier=slow cost=46
 if shard_region pf-global-0249; then
 S32="$WORK/s32g"; mkdir -p "$S32"
 # 14. A VALUE READ BEFORE THE ONE GIT USES NEVER FAILS THE READ-BACK. Every run here has a scratch HOME of
@@ -497,18 +497,20 @@ else bad "0249 C2 F1: a global or XDG merge.ff git uses no more (only, sometimes
 fi; shard_region_end
 # <<< SHARD-END pf-global-0249
 
-# >>> SHARD-BEGIN pf-gates-0249 cost=1
+# >>> SHARD-BEGIN pf-gates-0249 tier=push cost=29
 if shard_region pf-gates-0249; then
-# 12. THE GATES BLOCK'S STATE, ONE SPELLING (row 60). The refresh reads it with all(...; type == "string")
-# as the read-back does; the old spelling and the new agree on every shape the reader tells apart.
-S32_OLD='if (.gates == null) then "absent" elif ((.gates | type) != "object") then "shape" elif ([.gates.commit, .gates.close, .gates.push] | map(type == "string") | all) then "present" else "shape" end'
-S32_NEW='if (.gates == null) then "absent" elif ((.gates | type) != "object") then "shape" elif all(.gates.commit, .gates.close, .gates.push; type == "string") then "present" else "shape" end'
-S32_BAD=""
-for S32_J in '{}' '{"gates":null}' '{"gates":[]}' '{"gates":{"commit":"","close":"a","push":"b"}}' '{"gates":{"commit":1,"close":"a","push":"b"}}' '{"gates":{"close":"a","push":"b"}}' '{"gates":{}}'; do
-  [[ "$(jq -r "$S32_OLD" <<< "$S32_J")" == "$(jq -r "$S32_NEW" <<< "$S32_J")" ]] || S32_BAD="$S32_BAD $S32_J;"
+# 12. THE GATES BLOCK A REFRESH FINDS: none is given the three tiers, a whole one stands, and one that is
+# there and malformed keeps the bytes a person wrote.
+S32_G="$WORK/s32-gates"; mkdir -p "$S32_G"; s32_repo "$S32_G/base"; s32_stamp "$S32_G/base" 'mode=retrofit\n'; S32_BAD=""; S32_N=0
+[[ "$S32_RC" -eq 0 ]] || S32_BAD=" the stamp: rc $S32_RC;"
+for S32_J in 'del(.gates)' '.gates = null' '.gates = {"commit":"","close":"a","push":"b"}' '.gates = []' '.gates = {"commit":1,"close":"a","push":"b"}'; do
+  S32_N=$((S32_N + 1)); S32_D="$S32_G/i$S32_N"; cp -R "$S32_G/base" "$S32_D"; jq "$S32_J" "$S32_G/base/.claude/sdd.json" > "$S32_D/.claude/sdd.json"
+  S32_WAS="$(jq -c .gates "$S32_D/.claude/sdd.json")"; s32_refresh "$S32_D"; S32_IS="$(jq -c .gates "$S32_D/.claude/sdd.json" 2>&1)"
+  if [[ "$S32_WAS" == null ]]; then
+    jq -e '.gates | [.commit, .close, .push] | all(.[]; type == "string")' "$S32_D/.claude/sdd.json" >/dev/null 2>&1 && [[ "$S32_RC" -eq 0 ]] || S32_BAD="$S32_BAD [$S32_J] rc $S32_RC, now $S32_IS;"
+  else [[ "$S32_IS" == "$S32_WAS" ]] || S32_BAD="$S32_BAD [$S32_J] now $S32_IS;"; fi
 done
-grep -qF 'elif all(.gates.commit, .gates.close, .gates.push; type == "string") then "present"' "$ROOT/scripts/refresh-instance.sh" || S32_BAD="$S32_BAD the refresh does not carry the new spelling;"
-if [[ -z "$S32_BAD" ]]; then ok "0249 row 60: the gates state reads the same in both spellings over seven shapes, and the refresh carries the read-back's"
-else bad "0249 row 60: the gates state reads the same in both spellings over seven shapes, and the refresh carries the read-back's" "$S32_BAD"; fi
+if [[ -z "$S32_BAD" ]]; then ok "0249 row 60: a refresh gives an instance with no gates block the three tiers, and leaves a whole one and a malformed one as they are"
+else bad "0249 row 60: a refresh gives an instance with no gates block the three tiers, and leaves a whole one and a malformed one as they are" "$S32_BAD"; fi
 fi; shard_region_end # the last region of the last shard file closes itself, as shard 31 does
 # <<< SHARD-END pf-gates-0249

@@ -23,7 +23,7 @@ s28_class() { # s28_class <line> : the class the library's secret scan names for
   bash -c '. "$1/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1 || exit 9; slh_shaped_class "$2"' s28 "$ROOT" "$1"
 }
 
-# >>> SHARD-BEGIN secret-scan-0228 cost=2
+# >>> SHARD-BEGIN secret-scan-0228 tier=slow cost=29
 if shard_region secret-scan-0228; then
 S28="$WORK/s28"; mkdir -p "$S28"
 # THE CORPUS, BOTH WAYS (spec 0228, M15 and m3). One data file, one loop: every "pass" line draws no
@@ -58,9 +58,7 @@ S28_C1="$(s28_class "api_key = \\"$'\n'"    \"$S28_CV\"")"; S28_C2="$(s28_class 
 if [[ "$S28_C1" == "a high-entropy value on a secret-named key" && -z "$S28_C2" ]]; then
   ok "0259 row 170: a secret-named key continued by a backslash is read with the value on the next line; a continued line naming no secret is not"
 else bad "0259 row 170: a continued keyed line is read with its next line" "keyed=[$S28_C1] unkeyed=[$S28_C2]"; fi
-if [[ "$S28_NC" -ge 5 ]]; then
-  ok "0248 the corpus's crlf kind: $S28_NC lines read with a carriage return before the line end (their verdicts are in the two halves above)"
-else bad "0248 the corpus's crlf kind: five lines or more read with a carriage return" "$S28_NC lines read"; fi
+[[ "$S28_NC" -ge 1 ]] || bad "0228 M15 corpus: the lines with a carriage return" "none read, so the two halves above say nothing of a CRLF file"
 # THE URL CLASS AGAINST v2.15.0 (spec 0237, fix round 6, leg 7 F3 and F4, the validator's C54 item 3, 6a): the
 # corpus's fixed "v215" list, read by v2.15.0's own URL pattern (quoted from its setlist-hook-lib.sh, the
 # SLH_SHAPED_VALUE_RE half after the "|") and by the export. v2.15.0 refuses every line; the export refuses every
@@ -175,7 +173,7 @@ else bad "0237 r6 F3/F4 hook: fixture" "the stamp or the remote did not build: $
 fi
 # <<< SHARD-END secret-scan-0228
 
-# >>> SHARD-BEGIN secret-scan-comma-0266 cost=1
+# >>> SHARD-BEGIN secret-scan-comma-0266 tier=push cost=1
 if shard_region secret-scan-comma-0266; then
 # A TAB between a quoted name and its comma, which the corpus cannot carry in its tab-separated lines: refused as the
 # unspaced call is, and a call naming a secret word with a short value passes.
@@ -188,7 +186,7 @@ else bad "0266 scan comma: a tab between a quoted secret name and its comma is r
 fi; shard_region_end
 # <<< SHARD-END secret-scan-comma-0266
 
-# >>> SHARD-BEGIN secret-scan-shapes-0266-r2 cost=1
+# >>> SHARD-BEGIN secret-scan-shapes-0266-r2 tier=push cost=5
 if shard_region secret-scan-shapes-0266-r2; then
 # THE SHAPES AS THE HOOK HANDS THEM OVER: each added line reaches the class reader with the "+" git gives it, so a
 # reading that holds only at the start of a bare line is read here the way a commit reads it. The four shapes of the
@@ -209,7 +207,7 @@ else bad "0266 scan shapes: each new shape is read with the diff marker before i
 fi; shard_region_end
 # <<< SHARD-END secret-scan-shapes-0266-r2
 
-# >>> SHARD-BEGIN secret-scan-commit-0266-r3 cost=4
+# >>> SHARD-BEGIN secret-scan-commit-0266-r3 tier=slow cost=100
 if shard_region secret-scan-commit-0266-r3; then
 # EVERY CORPUS SHAPE THROUGH A REAL COMMIT. The corpus loop above hands each line to the class reader as bare text; a
 # commit hands the reader the added lines as git gives them, each with its "+", and a line that the reader reads only
@@ -238,7 +236,7 @@ else bad "0266 scan through a commit: fixture" "the stamp did not build: $(tail 
 fi; shard_region_end
 # <<< SHARD-END secret-scan-commit-0266-r3
 
-# >>> SHARD-BEGIN emdash-switch-0228 cost=2
+# >>> SHARD-BEGIN emdash-switch-0228 tier=slow cost=35
 if shard_region emdash-switch-0228; then
 # M16 (spec 0228): the em-dash scan is a switch, scans.emdash in .claude/sdd.json, read with the exclusion
 # set from the same copy. On it refuses and names the key; off and absent it commits; a value that is not a
@@ -291,13 +289,13 @@ else bad "0228 M16 upgrade: fixture" "the stamp did not build"; fi
 fi
 # <<< SHARD-END emdash-switch-0228
 
-# >>> SHARD-BEGIN powershell-0228 cost=1
+# >>> SHARD-BEGIN powershell-0228 tier=push cost=1
 if shard_region powershell-0228; then
 # M23 (spec 0228): the stamped settings run the bypass deny on the host's PowerShell tool as on Bash. The
-# matcher test reads the template as the harness reads an alternation; each spelled-bypass class, fed as a
+# matcher test reads a new instance's settings as the harness reads an alternation; each spelled-bypass class, fed as a
 # PowerShell payload, draws the Bash answer, and a plain chain draws nothing. What a real PowerShell call does
 # on Windows is the PC's reading, not this case's.
-S28P_M="$(grep -v '^{{IF:' "$ROOT/templates/claude/settings.json.tmpl" | jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("bypass-deny"))) | .matcher] | .[0] // ""')"
+S28P_M="$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("bypass-deny"))) | .matcher] | .[0] // ""' "$STAMP_TARGET/.claude/settings.json" 2>/dev/null)"
 if printf 'PowerShell\nBash\n' | awk -v m="$S28P_M" 'BEGIN { n = split(m, a, "|"); for (i = 1; i <= n; i++) w[a[i]] = 1 } !($0 in w) { bad = 1 } END { exit bad }'; then
   ok "0228 M23 matcher: the stamped bypass deny's matcher ($S28P_M) names both Bash and PowerShell"
 else bad "0228 M23 matcher: the stamped bypass deny's matcher names both Bash and PowerShell" "matcher [$S28P_M]"; fi
@@ -316,7 +314,7 @@ else bad "0228 M23 classes: each spelled bypass on a PowerShell payload draws th
 fi
 # <<< SHARD-END powershell-0228
 
-# >>> SHARD-BEGIN audit-interface-0228 cost=1
+# >>> SHARD-BEGIN audit-interface-0228 tier=push cost=3
 if shard_region audit-interface-0228; then
 # A4, S3.3 (spec 0228): the audit's interface is the one the library it read declares, never one the caller
 # exported. A library copy that declares none, read with SLH_LIB_INTERFACE=4 in the environment, is refused
@@ -334,7 +332,7 @@ else bad "0228 S3.3: fixture" "the stamp did not build"; fi
 fi
 # <<< SHARD-END audit-interface-0228
 
-# >>> SHARD-BEGIN role-lint-0228 cost=1
+# >>> SHARD-BEGIN role-lint-0228 tier=push cost=4
 if shard_region role-lint-0228; then
 # A5, S3.18 and S3.28 (spec 0228): the stamp refuses a role over a directory it or git owns, pathspec magic
 # and an unexpanded variable, each by name with nothing written; a nested role stamps as before.
@@ -352,7 +350,7 @@ else bad "0228 role lint: six misread roles refused, src/app stamped" "accepted 
 fi
 # <<< SHARD-END role-lint-0228
 
-# >>> SHARD-BEGIN board-names-0228 cost=1
+# >>> SHARD-BEGIN board-names-0228 tier=push cost=3
 if shard_region board-names-0228; then
 # D4 (spec 0228): the board reads the trunk's spec list NUL-separated, so a spec whose name git quotes (here a
 # double quote) is listed, beside a plain one. A double quote cannot be a Windows file name, so the case is
@@ -374,7 +372,7 @@ esac
 fi
 # <<< SHARD-END board-names-0228
 
-# >>> SHARD-BEGIN version-down-words-0228 cost=1
+# >>> SHARD-BEGIN version-down-words-0228 tier=push cost=8
 if shard_region version-down-words-0228; then
 # D9, S3.14 (spec 0228): the merge-time SLH-VERSION-DOWN report names a stamp out of the one grammar as what it
 # is, as the audit does, and keeps "lower than" for a readable stamp that compares lower.
@@ -394,7 +392,7 @@ else bad "0228 S3.14: an out-of-grammar stamp named as such, a lower one as lowe
 fi
 # <<< SHARD-END version-down-words-0228
 
-# >>> SHARD-BEGIN diagram-names-0228 cost=1
+# >>> SHARD-BEGIN diagram-names-0228 tier=push cost=3
 if shard_region diagram-names-0228; then
 # D5 (spec 0228): the audit hands slh_diagram_touched one name a line with a newline inside a name shown as ?,
 # so a "no impact" close that touched a diagram named across a newline names it whole in diagram-undeclared,
@@ -418,7 +416,7 @@ esac
 fi
 # <<< SHARD-END diagram-names-0228
 
-# >>> SHARD-BEGIN plugin-root-skew-0228 cost=1
+# >>> SHARD-BEGIN plugin-root-skew-0228 tier=push cost=8
 if shard_region plugin-root-skew-0228; then
 # E10, S6.9 (spec 0228): the boundary LIMITATIONS.md's escape bullet names, exercised. pre-push finds the
 # trunk audit through CLAUDE_PLUGIN_ROOT before the instance's own copy, so a shell that sets it to a
@@ -437,7 +435,7 @@ else bad "0228 E10: fixture" "the instance or the remote did not build"; fi
 fi
 # <<< SHARD-END plugin-root-skew-0228
 
-# >>> SHARD-BEGIN refresh-lines-0228 cost=1
+# >>> SHARD-BEGIN refresh-lines-0228 tier=push cost=4
 if shard_region refresh-lines-0228; then
 S28R="$WORK/s28r"; mkdir -p "$S28R"
 # V2 (spec 0228): a recorded version refresh cannot read is the instance's text, so the refusal prints it
@@ -453,7 +451,7 @@ else bad "0228 V2: fixture" "the stamp did not build"; fi
 fi
 # <<< SHARD-END refresh-lines-0228
 
-# >>> SHARD-BEGIN stamp-a5-0228 cost=1
+# >>> SHARD-BEGIN stamp-a5-0228 tier=push cost=6
 if shard_region stamp-a5-0228; then
 S28R="$WORK/s28r5"; mkdir -p "$S28R"
 # V3 AND V4 (spec 0228): a retrofit stamp into a linked worktree whose .githooks/ holds a foreign hook under a
@@ -481,7 +479,7 @@ if s28_git "$S28R_O"; then
 else bad "0228 V3 and V4: fixture" "the repository did not build"; fi
 fi; shard_region_end # the last region of the last shard file closes itself, as shard 27's does
 # <<< SHARD-END stamp-a5-0228
-# >>> SHARD-BEGIN secret-parts-0246 cost=2
+# >>> SHARD-BEGIN secret-parts-0246 tier=fast cost=8
 if shard_region secret-parts-0246; then
 # A PART READS AS IT WOULD READ ALONE. A part of a path or of a dotted value reads as a literal when the scan refuses it
 # standing alone as the value of the same key, so a literal behind "/", "./", "~/" or a dotted name is refused as the

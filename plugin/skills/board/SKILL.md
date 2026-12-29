@@ -1,12 +1,10 @@
 ---
 name: board
-description: The board, every spec by state with its driver, Owns set, remote branch and age, and the collisions a read of the trunk and the remote can see. Read-only; refuses nothing.
+description: Use before a spec goes ACTIVE, or when asked who is working on which spec, what is claimed, in flight or stale, whether two specs collide, or which spec number is free next.
 argument-hint: "[--offline]"
 ---
 
-You are the board: a read of the instance's trunk and its remote that shows who
-holds which spec. It is a binding over one script, and this file carries all
-of its use; on any conflict the edition wins.
+On any conflict the edition wins.
 
 Run it:
 
@@ -20,23 +18,16 @@ the last fetch and its age, or no remote), every collision it named, the stale
 claims, and the next number. Quote each collision line as the script wrote it;
 do not soften or merge them.
 
-What it reads: the trunk's `.claude/status.json` and every `specs/NNNN-<slug>.md`
-header on the trunk (Status, `Driver:`, `Owns:`), and on each `spec/` branch of
-the remote that branch's own spec file, because `Owns:` lines are appended on the
-branch. The remote is the trunk's upstream, else `origin`, else none. The live
+It reads the trunk and each `spec/` branch of the remote (the trunk's upstream,
+else `origin`). The live
 read fetches remote-tracking refs and changes no working tree and no local
-branch, so it needs no ask.
+branch, so it needs no ask. A stale claim is an ACTIVE spec whose branch has
+had no commit for `stale_days` (`.claude/sdd.json`, default 7); with no branch,
+the last trunk commit of its spec file counts. The count of
+ACTIVE specs per driver is a count and never a limit.
 
-What it names, one line each: a number claimed twice under two slugs; two ACTIVE
-specs whose `Owns:` sets overlap; a `spec/` branch whose spec is not on the trunk;
-an ACTIVE spec with no branch on the remote; a BUILT spec waiting to merge; and a
-stale claim, an ACTIVE spec whose branch has had no commit for `stale_days`
-(`.claude/sdd.json`, default 7). It prints a count of ACTIVE specs per driver,
-which is a count and never a limit.
-
-It decides nothing and fixes nothing. It REFUSES NOTHING: no hook reads it, and
-the guarantee on two specs that declare one file is still the close-time refusal
-(`SLH-OWNS-OVERLAP`). What it cannot see is a claim nobody pushed, so a clean
+It REFUSES NOTHING: the guarantee on two specs that declare one file is the close-time refusal
+(`SLH-OWNS-OVERLAP`). It cannot see a claim nobody pushed, so a clean
 board means nothing pushed collides, not that nothing collides. If the engineer
 wants a collision resolved, that is the checkpoint's work (renumber the later cut
 before it merges, merge the trunk into a branch, park a stale claim with a reason
@@ -48,5 +39,4 @@ as it stands.
 
 ## Gotchas (field-observed)
 
-None recorded yet for this surface. Entries come from dogfood runs and
-instance journals; nothing lands here without a real observed occurrence.
+None observed yet.

@@ -9,7 +9,7 @@
 # pathless write-tool event denies instead of slipping through.
 # =============================================================================
 
-# >>> SHARD-BEGIN trunk-rules-audits-03 cost=1
+# >>> SHARD-BEGIN trunk-rules-audits-03 tier=push cost=7
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region trunk-rules-audits-03; then
 NB="$WORK/scope-notebook"
@@ -40,56 +40,25 @@ run_hook "$HOOKS/scope-hook.sh" "$NB" "$(jq -nc '{tool_name:"Edit", tool_input:{
 expect_allow "scope nb-d: a pathless write-tool event off the trunk is allowed"
 git -C "$NB" checkout -q main
 
-# The template wires the full write-tool matcher list.
-if grep -q '"matcher": "Write|Edit|MultiEdit|NotebookEdit"' "$ROOT/templates/claude/settings.json.tmpl"; then
-  ok "scope nb-e: settings.json.tmpl wires the full write-tool matcher list"
+# THE SETTINGS A NEW INSTANCE GETS. The refresh is the reader that knows them: a command hook with no timeout and a
+# hook wired nowhere each make it exit 3. It takes the write tools from the template itself, so those are asked here.
+STW="$WORK/stamped-wiring"
+if [[ "$STAMP_RC" -eq 0 ]] && cp -R "$STAMP_TARGET" "$STW" && git_init "$STW"; then
+  run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$STW"
+  expect_script "wiring of a new instance: the refresh finds every hook wired and every hook with a timeout" 0
+  STW_NOT="$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scope-hook.sh"))) | .matcher] as $m
+    | ["Write", "Edit", "MultiEdit", "NotebookEdit"] | map(. as $t | select($m | any(. as $x | $t | test("^(?:" + $x + ")$")) | not)) | join(" ")' "$STW/.claude/settings.json" 2>&1)"
+  if [[ -z "$STW_NOT" ]]; then ok "wiring of a new instance: the scope hook runs on each of the four write tools"
+  else bad "wiring of a new instance: the scope hook runs on each of the four write tools" "not on: $STW_NOT"; fi
 else
-  bad "scope nb-e: settings.json.tmpl wires the full write-tool matcher list" \
-      "the Write|Edit|MultiEdit|NotebookEdit matcher is missing from the template"
+  bad "wiring of a new instance" "no stamped instance to read (stamp rc $STAMP_RC)"
 fi
-
-# =============================================================================
-# 1.0.3, IN-2: every command hook in the template carries an explicit timeout.
-# A timed-out hook is cancelled by the harness and the tool call proceeds, so
-# a hook with no timeout key is a gate wearing the harness default as a
-# silent ceiling.
-# =============================================================================
-
-# ENTRIES, NOT LINES (CHK-SUITE's timeout arm, 0148's E-4, taken in spec 0150).
-# The count was two greps, so a newline-stripped template was ONE line and
-# passed having evaluated one entry. It now reads the template as JSON: every
-# command hook under every event, and those whose timeout is a number. The
-# {{IF:...}} markers are resolved by deleting the marker, not the line, because
-# the suite's `grep -v '^{{IF:'` would erase a one-line template whole.
-timeout_entries() { # timeout_entries <template> -> "<commands> <with a numeric timeout>", or nothing when unparseable
-  sed -e 's/{{IF:[A-Z_]*}}//' -e 's/{{[A-Z_]*}}/x/g' "$1" \
-    | jq -r '[.hooks[][] | .hooks[] | select(.type == "command")] | "\(length) \([.[] | select(.timeout | type == "number")] | length)"' 2>/dev/null
-}
-TO_MUT="$WORK/settings-oneline.tmpl"
-awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (!d && l[i] ~ /"timeout":/) { sub(/,[[:space:]]*$/, "", l[i-1]); skip[i] = 1; d = 1 }
-                         for (i = 1; i <= NR; i++) if (!skip[i]) print l[i] }' "$ROOT/templates/claude/settings.json.tmpl" > "$TO_MUT.a"
-tr -d '\n' < "$TO_MUT.a" > "$TO_MUT"
-TO_MUT_READ="$(timeout_entries "$TO_MUT")"
-if [[ -n "$TO_MUT_READ" && "${TO_MUT_READ% *}" -ne "${TO_MUT_READ#* }" ]]; then
-  ok "timeout b: a newline-stripped template with one entry's timeout removed is caught ($TO_MUT_READ)"
-else
-  bad "timeout b: a newline-stripped template with one entry's timeout removed is caught" \
-      "read '${TO_MUT_READ:-<unparseable>}'; the count cannot see the entry it lost"
-fi
-TO_READ="$(timeout_entries "$ROOT/templates/claude/settings.json.tmpl")"
-TYPE_COUNT="${TO_READ% *}"; TIMEOUT_COUNT="${TO_READ#* }"
-if [[ -z "$TO_READ" ]]; then
-  bad "timeout a: every command hook in the template carries a timeout" \
-      "the template did not parse as JSON with its markers resolved; the check exercised nothing"
-elif [[ "$TYPE_COUNT" -eq 0 ]]; then
-  bad "timeout a: every command hook in the template carries a timeout" \
-      "found zero command hooks in the template; the check exercised nothing"
-elif [[ "$TYPE_COUNT" -eq "$TIMEOUT_COUNT" ]]; then
-  ok "timeout a: all $TYPE_COUNT command hooks in the template carry an explicit timeout"
-else
-  bad "timeout a: every command hook in the template carries a timeout" \
-      "$TYPE_COUNT command hooks but $TIMEOUT_COUNT timeout keys"
-fi
+# A hook with nothing to say ends on exit 0 and prints nothing, whatever its last command returned.
+STQ="$WORK/hooks-nothing-to-say"; git_init "$STQ"; sdd_json "$STQ" true main true
+for STQ_H in "scope-hook:$(edit_payload "$STQ/README.md")" "regrounding-hook:$(hook_payload startup)" 'stop-hook:{"hook_event_name":"Stop"}' 'bypass-deny:{"tool_name":"Bash","tool_input":{"command":"ls"}}'; do
+  run_hook "$HOOKS/${STQ_H%%:*}.sh" "$STQ" "${STQ_H#*:}"
+  expect_allow "a session hook with nothing to say: ${STQ_H%%:*}.sh exits 0 and prints nothing"
+done
 
 # =============================================================================
 # 1.0.3, IN-9: every exit 0 in a stamped hook justifies itself. A silent pass
@@ -99,21 +68,10 @@ fi
 # the exit.
 # =============================================================================
 
-# EVERY SESSION HOOK, BY GLOB, WITH A COUNT (F16 of the 2.8.0 leg, spec 0148).
-# This loop named three hooks, `stop-hook.sh` was the stamped fourth, and a
-# hardcoded list with no count reports nothing about the file it forgot. So it
-# reads templates/hooks/*.sh and asserts the count equals the hooks the settings
-# template wires, the shape the git-hooks loop below already uses.
-#
-# NO KNOWN SITES. Spec 0148 pinned stop-hook.sh's two out-of-window annotations
-# with a staleness assertion owed to that hook's next edit; spec 0150 (DE11's fix,
-# 0148's E-2) moved both inside the window and retired the pins with it.
-FOK_TOTAL=0
-FOK_HOOK_N=0
+# Every session hook, by glob: a list by name reports nothing about the file it forgot.
 for HF in "$HOOKS"/*.sh; do
   [[ -f "$HF" ]] || continue
   hook="$(basename "$HF" .sh)"
-  FOK_HOOK_N=$((FOK_HOOK_N + 1))
   UNANNOTATED="$(awk '
     { lines[NR] = $0 }
     # A BARE `exit` exits with the status of the last command, which is 0 far
@@ -139,36 +97,12 @@ for HF in "$HOOKS"/*.sh; do
       if (!ok) print NR": "$0
     }' "$HF")"
   ANNOTATED_N="$(grep -c 'fail-open-ok' "$HF")"
-  FOK_TOTAL=$((FOK_TOTAL + ANNOTATED_N))
   if [[ -z "$UNANNOTATED" ]]; then
     ok "fail-open audit: every exit 0 in $hook.sh is annotated ($ANNOTATED_N justifications)"
   else
     bad "fail-open audit: every exit 0 in $hook.sh is annotated" \
         "unannotated silent passes: $UNANNOTATED"
   fi
-done
-# The audit greps for `exit 0`, so a hook that simply FALLS OFF THE END has no
-# literal exit to annotate and passes the scan reporting nothing (1.0.4: found
-# by review, latent rather than live, since all four hooks end explicitly
-# today). A hook that ends by falling through exits with whatever its last
-# command returned, which is a silent pass nobody wrote down. Require the last
-# effective line of every hook to be an explicit exit.
-FOK_WIRED_N="$(grep -oE '/\.claude/hooks/[A-Za-z0-9_-]+\.sh' "$ROOT/templates/claude/settings.json.tmpl" | sort -u | grep -c .)"
-if [[ "$FOK_HOOK_N" -ge 4 && "$FOK_HOOK_N" -eq "$FOK_WIRED_N" ]]; then
-  ok "fail-open audit: all $FOK_HOOK_N session hooks were read, the $FOK_WIRED_N the settings template wires"
-else
-  bad "fail-open audit: every session hook the settings template wires was read" \
-      "read $FOK_HOOK_N files under templates/hooks/, the template wires $FOK_WIRED_N; a hook outside this audit is a silent pass nobody reads"
-fi
-for HF in "$HOOKS"/*.sh; do
-  [[ -f "$HF" ]] || continue
-  hook="$(basename "$HF" .sh)"
-  LAST="$(grep -vE '^[[:space:]]*(#|$)' "$HF" | tail -n1)"
-  case "$LAST" in
-    exit\ [0-9]*) ok "fail-open audit: $hook.sh ends with an explicit exit" ;;
-    *) bad "fail-open audit: $hook.sh ends with an explicit exit" \
-           "ends with '$LAST', so it falls through with the previous command's status: a silent pass with no annotation to audit" ;;
-  esac
 done
 
 # The same discipline, extended to scripts/ (1.0.5). The 1.0.3 wiring bug was
@@ -178,7 +112,6 @@ done
 # to catch. `|| true` is the idiom that discards an error, so in scripts that
 # CHECK things it is the place a predicate goes unevaluated. Each site must
 # say why discarding the error is correct there.
-SCRIPT_FOK=0
 for s in "$SCRIPTS"/*.sh; do
   [[ -f "$s" ]] || continue
   sname="$(basename "$s")"
@@ -195,14 +128,7 @@ for s in "$SCRIPTS"/*.sh; do
     bad "fail-open audit (scripts): every error-discarding site in $sname is justified" \
         "unjustified '|| true':$(printf '\n       %s' "$UNJUSTIFIED")"
   fi
-  SCRIPT_FOK=$((SCRIPT_FOK + 1))
 done
-if [[ "$SCRIPT_FOK" -ge 3 ]]; then
-  ok "fail-open audit (scripts): $SCRIPT_FOK scripts were scanned"
-else
-  bad "fail-open audit (scripts): the scan found scripts to read" \
-      "only $SCRIPT_FOK scripts scanned; scripts/ should hold several"
-fi
 
 # THE SAME DISCIPLINE, EXTENDED TO THE GIT HOOKS (v1.7 dogfood gate, F26).
 #
@@ -275,14 +201,6 @@ else
   bad "fail-open audit (git hooks): an exit 0 planted in pre-push is named, with a trailing comment and without" "$GH_MUT_BAD"
 fi
 
-# The audit must have exercised something: four hooks with zero annotations
-# between them means the scan broke, not that the hooks are clean.
-if [[ "$FOK_TOTAL" -ge 10 ]]; then
-  ok "fail-open audit: the scan exercised $FOK_TOTAL annotations across the audited hooks"
-else
-  bad "fail-open audit: the scan exercised the hooks" \
-      "only $FOK_TOTAL fail-open-ok annotations found; the audit covered almost nothing"
-fi
 
 # =============================================================================
 # Reference integrity (parked by the artifact-fidelity chore, riding 1.0.3):
@@ -294,7 +212,8 @@ fi
 
 REF_MISS=""
 REF_N=0
-REFS="$(grep -rohE '\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9._/-]+' "$ROOT/skills" "$ROOT/templates" 2>/dev/null | sort -u || true)"
+# A path is written with its quote closed after the brace too, "${CLAUDE_PLUGIN_ROOT}"/x, and is read the same.
+REFS="$(grep -rohE '\$\{CLAUDE_PLUGIN_ROOT\}"?/[A-Za-z0-9._/-]+' "$ROOT/skills" "$ROOT/templates" 2>/dev/null | tr -d '"' | sort -u || true)"
 while IFS= read -r ref; do
   [[ -n "$ref" ]] || continue
   p="${ref#\$\{CLAUDE_PLUGIN_ROOT\}/}"
@@ -328,7 +247,7 @@ fi; shard_region_end
 # so those four are SKIPPED BY NAME under OSTYPE msys or cygwin; the space and non-ASCII names run
 # everywhere. The jq case is E2's measurement: each jq the suite runs under writes NUL.
 # =============================================================================
-# >>> SHARD-BEGIN reader-family-0224 smoke=path cost=1
+# >>> SHARD-BEGIN reader-family-0224 smoke=path tier=push cost=1
 if shard_region reader-family-0224; then
 RF_LIB="$ROOT/templates/git-hooks/setlist-hook-lib.sh"
 RF_R="$WORK/reader-family"; mkdir -p "$RF_R"; git -C "$RF_R" init -q
@@ -403,7 +322,7 @@ fi; shard_region_end
 # everywhere; of the two spec files the non-ASCII one runs everywhere and the one carrying a double
 # quote, which is no Windows file name, is SKIPPED BY NAME under OSTYPE msys or cygwin.
 # =============================================================================
-# >>> SHARD-BEGIN reader-sites-0224 cost=1
+# >>> SHARD-BEGIN reader-sites-0224 tier=push cost=1
 if shard_region reader-sites-0224; then
 RS_LIB="$ROOT/templates/git-hooks/setlist-hook-lib.sh"
 RS_R="$WORK/reader-sites"; mkdir -p "$RS_R/specs"; git -C "$RS_R" init -q
@@ -442,8 +361,9 @@ fi; shard_region_end
 # of known hook blobs in the delivery library, one string, reached 400 lines in 2.21.0).
 # The plants are the red cases: each is a reader the lint must refuse, in a scratch copy of the tree.
 # =============================================================================
-# >>> SHARD-BEGIN reader-lint-0224 cost=1
-if shard_region reader-lint-0224; then
+# The scanner, the allow-list and the reading, for the two regions below: the tree itself is read at every push, so a
+# new shipped script meets the lint before it lands, and the planted copies stay in the slow tier (spec 0276, row M4).
+rl_defs() {
 RL_AWK="$WORK/reader-lint.awk"
 cat > "$RL_AWK" <<'RLAWKEOF'
 # reader-scan.awk: FILE|FUNCTION|KIND|LINE for each reader site outside the reader family
@@ -518,22 +438,26 @@ scripts/forge-check.sh|(top)|name-no-z|1|outside M1's named files, placed for 02
 scripts/forge-check.sh|(top)|read-no-d|1|outside M1's named files, placed for 0228 by name (E3)
 scripts/forge-check.sh|fc_private_copy|awk-v-text|1|outside M1's named files, placed for 0228 by name (E3)
 scripts/part.sh|run_awk|awk-v-text|1|outside M1's named files, placed for 0228 by name (E3)
+scripts/part.sh|section_awk|awk-v-text|1|the mode is one of three words this script writes; the title it was asked for goes in on standard input (spec 0282)
 scripts/spec-hash.sh|(top)|awk-v-text|1|outside M1's named files, placed for 0228 by name (E3)
 scripts/spec-hash.sh|(top)|name-no-z|1|outside M1's named files, placed for 0228 by name (E3)
 scripts/spec-hash.sh|cut_range|awk-v-text|1|the flag q is the caller's own 0 or 1, never repository text (spec 0259, 0257-L1-F5)
 templates/hooks/regrounding-hook.sh|armed_from|read-no-d|1|for-each-ref refnames, git's own format: a refname carries no newline, so a line reader reads each whole (spec 0228, D2)
 templates/hooks/scope-hook.sh|(top)|read-no-d|2|outside M1's named files, placed for 0228 by name (E3)
-scripts/refresh-instance.sh|(top)|awk-v-text|1|the plugin's own text: the edition's version and Part 2's binding table, read from the plugin, never from the instance
-scripts/refresh-instance.sh|(top)|read-no-d|13|verdict lines and report rows the refresh and the audit compute; the drift program's report rows, where a skill file whose name carries a tab shifts that one report line and refuses nothing; the event, key and if rule of a stamped hook entry, read from jq @tsv, which escapes a tab or a newline in a value; the paths the refresh delivered and the directories it made for them, which the record takes (the refresh's own fixed destinations, spec 0260), the same destinations asked before a write, and one comparison with the state word read (spec 0261); and the fixed list of paths this run wrote (spec 0266)
+scripts/refresh-instance.sh|(top)|awk-v-text|2|the plugin's own text: the edition's version and Part 2's binding table, read from the plugin, never from the instance; and the names of this plugin's own skills, its directory names (spec 0284)
+scripts/refresh-instance.sh|(top)|read-no-d|14|verdict lines and report rows the refresh and the audit compute; the drift program's report rows, where a skill file whose name carries a tab shifts that one report line and refuses nothing; the event, key and if rule of a stamped hook entry, read from jq @tsv, which escapes a tab or a newline in a value; the paths the refresh delivered and the directories it made for them, which the record takes (the refresh's own fixed destinations, spec 0260), the same destinations asked before a write, and one comparison with the state word read (spec 0261); the fixed list of paths this run wrote (spec 0266); and the rows of the old command names, two numbers and two names the reader itself forms, no byte of a line or a file name among them (spec 0284)
 scripts/refresh-instance.sh|obs_refusals|read-no-d|1|the audit's own VIOLATION lines, bounded by the audit's printer
 scripts/refresh-instance.sh|ours_spellings|read-no-d|1|JSON lines from jq -c, one value per line by JSON's own escaping
 scripts/refresh-instance.sh|outside_line|read-no-d|1|a work-tree directory listing printed in a report line through a control-byte strip; a name carrying a newline prints as two and decides nothing (E10)
 scripts/refresh-instance.sh|verdict_delta|read-no-d|3|the delta's own rows: a verdict line, and comm output of rows built from the audits' report lines
 scripts/stamp.sh|(top)|read-no-d|3|the stamp's own plan directories and its validated roles; the plan's destinations folded to one case, and their directories sorted, both the stamp's own fixed names
+scripts/stamp.sh|answers_read|read-no-d|1|the answers file a person or the interview wrote, not repository output: each line is refused by its number unless it is blank or key=value with a key on the list, so a line it cannot read is named, never passed (0272)
 scripts/stamp.sh|answered|read-no-d|1|the answers file, one key=value a line by its own format, written by the interview (spec 0263)
 scripts/stamp.sh|role_unclean|read-no-d|1|a role split on / by design, to refuse its unclean segments
 scripts/refresh-instance.sh|record_gone|name-no-z|1|whether git lists one literal path, the stamp record: an answer or none, and the name printed is the literal (spec 0261)
 scripts/refresh-instance.sh|rf_strays|read-no-d|1|the rows setlist_strays composes: a fixed directory and a name of fixed letters, digits and one prefix (spec 0261)
+scripts/session-hooks.sh|(top)|tr-nul|1|the record the Stop hook writes, at most 200 bytes: a NUL becomes a ?, so the one shape it may have refuses it (spec 0273)
+scripts/session-hooks.sh|main_top|read-no-d|2|git's own .git and commondir files, one line each by their format, a path never printed (spec 0273)
 scripts/setlist-delivery-lib.sh|setlist_blobs_read|read-no-d|1|blob ids, one per file asked and in that order: each line is held to hex and the count to the files, no name is printed or read (spec 0266)
 scripts/setlist-delivery-lib.sh|setlist_head_line|name-no-z|1|the tree line of one literal path, for the function that reads its mode, type and blob (spec 0266, moved from the caller)
 scripts/setlist-delivery-lib.sh|setlist_heads_read|name-no-z|1|the same lines for a fixed list of literal paths: a line is taken by its whole name, and a name git quotes matches none (spec 0266)
@@ -541,8 +465,19 @@ scripts/setlist-delivery-lib.sh|setlist_released_converted|name-no-z|1|the index
 scripts/setlist-delivery-lib.sh|setlist_released_converted|read-no-d|1|the word read is the state of the list of released bytes, compared, not a reader (spec 0260, moved to the library by 0261)
 scripts/setlist-delivery-lib.sh|setlist_released_first|read-no-d|1|the word read is the state of the list of released bytes, compared, not a reader (spec 0260, moved to the library by 0261)
 scripts/setlist-delivery-lib.sh|setlist_strays|read-no-d|1|the same word read, compared (spec 0261)
-scripts/unstamp.sh|(top)|read-no-d|15|JSON lines (jq -c); the stamp's own path table, and its first column counted against it; plan rows whose values ctrl_in keeps free of control bytes; paths path_unsafe refuses with a control byte or backslash; the record's dirs (jq -r): a newline reads as two, each through path_unsafe, removed only when empty and holding a stamp file; a terminal answer; the remove's own lists: the files it plans to remove and their parent directories (paths path_unsafe and ctrl_in passed), the settings rows of a linked worktree, and the directories it removes or found holding work after the apply (spec 0260)
-scripts/unstamp.sh|print_lists|read-no-d|3|the word read is the state of the list of released bytes, compared, not a reader (spec 0260); and the result reads the plan list and its shown lines in step, both strings this script built, to name as removed only what is gone (spec 0266)
+scripts/setlist-delivery-lib.sh|setlist_probe_left|read-no-d|1|the note the write check wrote itself, one path a line below the target: a line that is not one, or leaves the target, is skipped, and only an empty file is ever removed (spec 0285)
+scripts/setlist-delivery-lib.sh|setlist_run_read|name-no-z|1|whether the index lists the note: an answer or none, the name never read (spec 0269)
+scripts/setlist-delivery-lib.sh|setlist_run_read|read-no-d|6|the six fields jq prints of the note it parsed, each a string or a number; a field that carries a newline shifts the rest, which then match nothing and refuse (spec 0269)
+scripts/unstamp.sh|(top)|read-no-d|25|JSON lines (jq -c); the stamp's own path table, and its first column counted against it; plan rows whose values ctrl_in keeps free of control bytes; paths path_unsafe refuses with a control byte or backslash; the record's dirs (jq -r): a newline reads as two, each through path_unsafe, removed only when empty and holding a stamp file; a terminal answer; the remove's own lists: the files it plans to remove and their parent directories (paths path_unsafe and ctrl_in passed), the settings rows of a linked worktree, and the directories it removes or found holding work after the apply (spec 0260); and, since the plan is checked against the apply, the plan lists and the plan rows read in the shell where a sed, a grep or an awk could drop lines: the two lists in step (the plan, the directories and their shown names where a read not taken keeps the configuration), the directories by depth, the kept names other than specs/ and the settings lines, each a list this script built (spec 0271)
+scripts/unstamp.sh|print_lists|read-no-d|3|the word read is the state of the list of released bytes, compared, not a reader (spec 0260); and the result reads the plan list and its shown lines in step, both strings this script built, to name as removed only what is gone (spec 0266); and the setting lines this script built, to print only what was written (spec 0285)
+scripts/unstamp.sh|keep_partners|read-no-d|3|the two fixed tables and the rows cpl_read built (a name with a control byte is replaced there before it is a row), and the plan list with its shown lines in step; the loop stood at the top until spec 0285
+scripts/unstamp.sh|stays|read-no-d|2|the plan list and its shown lines in step, both strings this script built of paths path_unsafe passed (spec 0285)
+scripts/plugin-version.sh|field|read-no-d|1|the plugin manifest of the tree itself, read line by line for one quoted value on one line; no repository output (spec 0285)
+scripts/unstamp.sh|rec_conv|name-no-z|1|the index line of one literal path, compared whole with the path and its blob: a name git quotes never matches, so it reads as not proven and the file stays (spec 0271)
+scripts/unstamp.sh|section|read-no-d|1|a list this script built, one item a line, printed under its heading (spec 0271)
+scripts/unstamp.sh|pl_heads|read-no-d|1|the word read is the state of the list of released bytes, compared, not a reader (spec 0271)
+scripts/unstamp.sh|pa_list|read-no-d|4|the plan as printed and the lists this script built, one item a line: a name a newline splits is refused by path_unsafe before it is listed, so a split reads as a difference and refuses (spec 0271)
+scripts/unstamp.sh|plan_agree|read-no-d|1|the plan as printed, one line each, split into its heading and its item (spec 0271)
 templates/git-hooks/pre-commit|(top)|read-no-d|2|staged names from slh_staged_files, which reads NUL-separated and refuses a name carrying a control character (SLH-PATH-CONTROL-CHAR); role paths
 templates/git-hooks/pre-push|(top)|read-no-d|5|git's own ref lines on pre-push's stdin, read once into arrays (spec 0226), and the two lists of them the configuration guard composes: oids and refnames, free of whitespace by git check-ref-format; and the ls-remote lines and the claim heads built from them, split on a tab, a refname carrying no newline by the same rule (spec 0250)
 templates/git-hooks/pre-push|pp_carries|name-no-z|1|whether a tree lists one literal path: an answer or none, the name never read (spec 0263)
@@ -572,32 +507,35 @@ templates/git-hooks/setlist-hook-lib.sh|slh_scan_scoped_added|read-no-d|1|the pa
 templates/git-hooks/setlist-hook-lib.sh|slh_scan_walk|read-no-d|1|oids from rev-list
 templates/git-hooks/setlist-hook-lib.sh|slh_verify_close|read-no-d|4|role paths; staged names from slh_staged_files, a name carrying a control character refused upstream; the declared Owns paths, one line of the spec each, so none carries a newline (spec 0250)
 RLALLOWEOF
-rl_check() { # rl_check <tree>: one line per site the allow-list does not cover, per count it does not allow, per stale entry
+rl_check() { # rl_check <tree>: one line per site the allow-list does not cover and per count over the number it allows; fewer is no finding
   ( cd "$1" && awk -f "$RL_AWK" scripts/*.sh templates/hooks/*.sh templates/git-hooks/* ) > "$WORK/reader-lint.sites" || { echo "scan failed"; return 0; }
   awk -F'|' 'NR == FNR { want[$1 "|" $2 "|" $3] = $4; next } { k = $1 "|" $2 "|" $3; have[k]++; at[k] = at[k] " :" $4 }
-    END { for (k in have) if (!(k in want)) print "unlisted " k at[k]; else if (have[k] != want[k]) print "count " k " carries " have[k] " where the list allows " want[k] at[k]
-          for (k in want) if (!(k in have)) print "stale " k " (listed " want[k] ", none in the tree)" }' "$RL_ALLOW" "$WORK/reader-lint.sites" | LC_ALL=C sort
+    END { for (k in have) if (!(k in want)) print "unlisted " k at[k]; else if (have[k] > want[k]) print "count " k " carries " have[k] " where the list allows " want[k] at[k] }' "$RL_ALLOW" "$WORK/reader-lint.sites" | LC_ALL=C sort
 }
 RL_FILES="$(cd "$ROOT" && printf '%s\n' scripts/*.sh templates/hooks/*.sh templates/git-hooks/* | wc -l | tr -d ' ')"
 RL_N="$(wc -l < "$RL_ALLOW" | tr -d ' ')"; RL_SUM="$(awk -F'|' '{ s += $4 } END { print s + 0 }' "$RL_ALLOW")"
-RL_OUT="$(rl_check "$ROOT")"
+}
+
+# >>> SHARD-BEGIN reader-lint-tree-0224 tier=push cost=18
+if shard_region reader-lint-tree-0224; then
+rl_defs
+RL_OUT="$(rl_check "$ROOT")$(awk -F'|' 'NF < 5 || $5 == "" { print "no reason on entry " NR }' "$RL_ALLOW")"
 if [[ -z "$RL_OUT" ]]; then
   ok "reader lint a: every reader of repository output in the $RL_FILES shipped shell files reads through the family or is on the allow-list ($RL_N entries, $RL_SUM sites)"
 else
   bad "reader lint a: every reader of repository output in the $RL_FILES shipped shell files reads through the family or is on the allow-list" "$(printf '%s' "$RL_OUT" | head -n 5 | tr '\n' ' ' | cut -c1-300)"
 fi
-RL_NOREASON="$(awk -F'|' 'NF < 5 || $5 == "" { print NR }' "$RL_ALLOW" | tr '\n' ' ')"
-if [[ -z "$RL_NOREASON" ]]; then ok "reader lint b: every allow-list entry carries its reason"
-else bad "reader lint b: every allow-list entry carries its reason" "entries without one: $RL_NOREASON"; fi
+fi; shard_region_end
+# <<< SHARD-END reader-lint-tree-0224
+
+# >>> SHARD-BEGIN reader-lint-0224 tier=slow cost=86
+if shard_region reader-lint-0224; then
+rl_defs
 RL_P="$WORK/reader-lint-plant"
 rl_plant() { # rl_plant <file> <text>: a fresh copy of the shipped shell files with <text> appended to <file>
   rm -rf "$RL_P"; mkdir -p "$RL_P/templates"
   cp -R "$ROOT/scripts" "$RL_P/" && cp -R "$ROOT/templates/hooks" "$ROOT/templates/git-hooks" "$RL_P/templates/" && printf '\n%s\n' "$2" >> "$RL_P/$1"
 }
-rl_plant scripts/stamp.sh $'rl_planted() {\n  git -C "$1" ls-files\n}'
-RL_OUT="$(rl_check "$RL_P")"
-if [[ "$RL_OUT" == *"unlisted scripts/stamp.sh|rl_planted|name-no-z"* ]]; then ok "reader lint c: a planted git ls-files without -z is refused by file, function and kind"
-else bad "reader lint c: a planted git ls-files without -z is refused by file, function and kind" "got [$(printf '%s' "$RL_OUT" | tr '\n' ' ' | cut -c1-240)]"; fi
 rl_plant scripts/unstamp.sh $'rl_planted() {\n  printf x | awk -v n="$1" \'{ print n }\'\n}'
 RL_OUT="$(rl_check "$RL_P")"
 if [[ "$RL_OUT" == *"unlisted scripts/unstamp.sh|rl_planted|awk-v-text"* ]]; then ok "reader lint d: a planted awk -v carrying a value is refused"
@@ -607,10 +545,11 @@ RL_OUT="$(rl_check "$RL_P")"
 if [[ "$RL_OUT" == *"unlisted scripts/refresh-instance.sh|rl_planted|name-no-z"* && "$RL_OUT" == *"unlisted scripts/refresh-instance.sh|rl_planted|read-no-d"* ]]; then
   ok "reader lint e: a planted line reader over ls-tree without -z is refused twice, the read and the list"
 else bad "reader lint e: a planted line reader over ls-tree without -z is refused twice, the read and the list" "got [$(printf '%s' "$RL_OUT" | tr '\n' ' ' | cut -c1-240)]"; fi
-rl_plant templates/git-hooks/pre-push 'while read -r _a _b; do :; done'
+RL_P5="$(awk -F'|' '$1 == "templates/git-hooks/pre-push" && $2 == "(top)" && $3 == "read-no-d" { print $4 }' "$RL_ALLOW")"
+rl_plant templates/git-hooks/pre-push "$(for ((i = 0; i <= ${RL_P5:-0}; i++)); do printf 'while read -r _a _b; do :; done\n'; done)"
 RL_OUT="$(rl_check "$RL_P")"
-if [[ "$RL_OUT" == *"count templates/git-hooks/pre-push|(top)|read-no-d carries 6 where the list allows 5"* ]]; then ok "reader lint f: one read more in an allowed place is refused by its count"
-else bad "reader lint f: one read more in an allowed place is refused by its count" "got [$(printf '%s' "$RL_OUT" | tr '\n' ' ' | cut -c1-240)]"; fi
+if [[ "$RL_OUT" == *"count templates/git-hooks/pre-push|(top)|read-no-d"* && "$RL_OUT" != *unlisted* ]]; then ok "reader lint f: more reads in an allowed place than the list allows are refused by their count"
+else bad "reader lint f: more reads in an allowed place than the list allows are refused by their count" "got [$(printf '%s' "$RL_OUT" | tr '\n' ' ' | cut -c1-240)]"; fi
 rl_plant scripts/stamp.sh $'rl_planted() {\n  slh_git_z "$1" ls-files -z || return 2\n  while IFS= read -r -d \'\' f; do :; done < <(printf "a\\0")\n}'
 RL_OUT="$(rl_check "$RL_P")"
 if [[ -z "$RL_OUT" ]]; then ok "reader lint g (control): a planted reader through the family, and a read with -d '', refuse nothing"

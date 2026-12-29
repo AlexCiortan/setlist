@@ -37,7 +37,7 @@ f62_fc() { # f62_fc <instance> <branch> <pass|TOKEN> [text wanted in stderr...]
   for t in "$@"; do [[ "$S36_ERR" == *"$t"* ]] || F62_BAD="$F62_BAD [$b: missing: $t]"; done
 }
 
-# >>> SHARD-BEGIN forge-add-0262 cost=2
+# >>> SHARD-BEGIN forge-add-0262 tier=push cost=11
 if shard_region forge-add-0262; then
 # AN ADD THAT STOPS LEAVES NOTHING IT MADE (0257-L1-F2), at each of its five writes: no file, no directory, and the
 # same command run again completes.
@@ -73,7 +73,7 @@ s36_verdict "0262 add c: over an empty record git never held, the refresh and th
 fi; shard_region_end
 # <<< SHARD-END forge-add-0262
 
-# >>> SHARD-BEGIN forge-names-0262 cost=5
+# >>> SHARD-BEGIN forge-names-0262 tier=slow cost=30
 if shard_region forge-names-0262; then
 # A PRINTED COMMAND CARRIES A NAME ONLY WHERE A SHELL READS IT AS ONE WORD (0257-L2-F2). The branch names are ones git
 # takes; each line is searched for a command that holds one bare, and for the step in words.
@@ -109,7 +109,7 @@ s36_verdict "0262 names b: the push hook's fetch line prints the remote and the 
 fi; shard_region_end
 # <<< SHARD-END forge-names-0262
 
-# >>> SHARD-BEGIN forge-base-rules-0262 cost=9
+# >>> SHARD-BEGIN forge-base-rules-0262 tier=slow cost=47
 if shard_region forge-base-rules-0262; then
 # A CHANGE TO THE RULES LANDS ALONE AND TAKES EFFECT FROM THE NEXT PULL REQUEST (row 91): the scan keys and the push
 # gate are read from the base beside the merged file, on the profile that asks no spec question and on the full set.
@@ -166,7 +166,7 @@ s36_verdict "0262 base g: the enforcement-path report names the ownership file i
 fi; shard_region_end
 # <<< SHARD-END forge-base-rules-0262
 
-# >>> SHARD-BEGIN forge-signers-0262 cost=10
+# >>> SHARD-BEGIN forge-signers-0262 tier=slow cost=95
 if shard_region forge-signers-0262; then
 # THE SIGNATURES OF A PULL REQUEST ARE VERIFIED AGAINST THE SIGNERS FILE ITS BASE HOLDS (row 92), at the close and at
 # the walk, where the base's approval block judges and its custody is a key.
@@ -268,7 +268,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END forge-signers-0262
 
-# >>> SHARD-BEGIN forge-grow-0262 cost=7
+# >>> SHARD-BEGIN forge-grow-0262 tier=push cost=23
 if shard_region forge-grow-0262; then
 # THE GROW REFUSES WHAT IT CANNOT MERGE BEFORE ITS FIRST WRITE (rows 105, 107, 172), and its roles line names a step
 # that can be taken (row 160). Each refusal leaves the tree as it was, and the step its Next line names completes.
@@ -308,7 +308,7 @@ s36_verdict "0262 grow c: where the recorded roles are not in the tree, or are a
 fi; shard_region_end
 # <<< SHARD-END forge-grow-0262
 
-# >>> SHARD-BEGIN forge-grow-base-0262 cost=3
+# >>> SHARD-BEGIN forge-grow-base-0262 tier=push cost=16
 if shard_region forge-grow-base-0262; then
 # THE BASELINE A GROW RECORDS IS THE TRUNK TIP (row 78): a set this repository had and took out is no frame for it.
 F6="$WORK/f62gb"; mkdir -p "$F6"; F62_D="$F6/was"; F62_BAD=""
@@ -332,7 +332,7 @@ s36_verdict "0262 baseline b: a grow over a standing pre-push is refused, and it
 fi; shard_region_end
 # <<< SHARD-END forge-grow-base-0262
 
-# >>> SHARD-BEGIN forge-grow-stop-0262 cost=6
+# >>> SHARD-BEGIN forge-grow-stop-0262 tier=slow cost=39
 if shard_region forge-grow-stop-0262; then
 # WHAT A GROW THAT STOPS LEAVES (rows 77, 76). The mv that puts the config in its place fails, the last write of both.
 F6="$WORK/f62gs"; mkdir -p "$F6/bin"
@@ -351,7 +351,7 @@ done
 F62_D="$F6/full"; s36_full "$F62_D" 'profile=solo\n'; F62_BAD=""; up_rf() { S36_RC=0; S36_OUT="$(s36_env "$@" 2>&1)" || S36_RC=$?; }
 up_rf env PATH="$F6/bin:$PATH" bash "$ROOT/scripts/refresh-instance.sh" --apply --grow "$F62_D"
 [[ "$S36_RC" -eq 1 && -z "$(f62_left "$F62_D")" && "$(jq -r .profile "$F62_D/.claude/sdd.json")" == solo ]] || F62_BAD="[$(s36_why) left: $(f62_left "$F62_D")]"
-f62_has "$S36_OUT" "then run /setlist:upgrade grow again"
+f62_has "$S36_OUT" "then run /setlist-sdd:upgrade grow again"
 up_rf bash "$ROOT/scripts/refresh-instance.sh" --apply --grow "$F62_D"; [[ "$S36_RC" -eq 0 && "$(jq -r '.profile // "full"' "$F62_D/.claude/sdd.json")" == full ]] || F62_BAD="$F62_BAD [again: $(s36_why)]"
 [[ "$(jq -r '.files[".github/CODEOWNERS"] // "unnamed"' "$F62_D/.claude/stamp-record.json")" == "$(git hash-object --no-filters "$F62_D/.github/CODEOWNERS")" ]] || F62_BAD="$F62_BAD [the record does not name the ownership file]"
 s36_verdict "0262 grow stop b: a grow to the full set that stops at the config leaves no ownership file, names the grow in its Next line, and the grow again reaches the full set with the file recorded" "$F62_BAD"
@@ -365,7 +365,7 @@ done
 fi; shard_region_end
 # <<< SHARD-END forge-grow-stop-0262
 
-# >>> SHARD-BEGIN forge-record-0262 cost=4
+# >>> SHARD-BEGIN forge-record-0262 tier=push cost=19
 if shard_region forge-record-0262; then
 # THE RECORD OF THE ADD, read and no longer taken at its word (rows 88, 101, 86).
 F6="$WORK/f62rec"; mkdir -p "$F6"; f62_n=0; F62_BAD=""
@@ -403,7 +403,7 @@ s36_verdict "0262 record d: a forge add at the bytes of a listed release is refr
 fi; shard_region_end
 # <<< SHARD-END forge-record-0262
 
-# >>> SHARD-BEGIN forge-reads-0262 cost=1
+# >>> SHARD-BEGIN forge-reads-0262 tier=push cost=6
 if shard_region forge-reads-0262; then
 # WHAT THE ADD READS OF THE REPOSITORY (rows 168 with 0257-L2-F6, 82, 188, 28): the hooks path wherever it is set, a
 # repository with no commit, and a bare one. Nothing is written by any of them.
@@ -431,7 +431,7 @@ s36_verdict "0262 reads b: a repository with no commit, its trunk answered or no
 fi; shard_region_end
 # <<< SHARD-END forge-reads-0262
 
-# >>> SHARD-BEGIN forge-words-0262 cost=7
+# >>> SHARD-BEGIN forge-words-0262 tier=slow cost=44
 if shard_region forge-words-0262; then
 # PRINTED LINES THAT WERE UNTRUE OF THE SHAPE THAT MET THEM (rows 71, 79, 87, 89, 109, 159, the custody words).
 F6="$WORK/f62words"; mkdir -p "$F6"; F62_W=.github/workflows/setlist-forge-check.yml
@@ -469,17 +469,18 @@ f62_has "$S36_ERR" "[FC-FORGE-UNPROTECTED]"; f62_has "$S36_ERR" "land on it. The
 printf '#!/usr/bin/env bash\nprintf "500\\n{}\\n"\n' > "$F6/stub.sh"; s36_fc "$F62_D" pr --forge github --repo owner/repo --forge-query "$F6/stub.sh"
 [[ "$S36_RC" -eq 0 ]] || F62_BAD="$F62_BAD [no answer: $(s36_fwhy)]"; f62_has "$S36_ERR" "did not answer the protection query"; f62_not "$S36_ERR" "none declared"
 s36_verdict "0262 words e: an unprotected trunk, and a forge that does not answer, are reported to the forge check alone without a custody it never asks" "$F62_BAD"
-# f: the pass line says whether a push gate ran (row 108), read for each way a config names one or none
+# f: a configured push gate runs, for each way a config names one or none: the gate leaves a mark outside the tree
 F62_BAD=""; F62_D="$F6/gate"; f62_add "$F62_D"; cp "$F62_D/.claude/sdd.json" "$F6/plain.json"; f62_n=0
-for F62_T in '.|no push gate named' '.gates={commit:"",close:"true",push:""}|no push gate named' '.gates={commit:"",close:"",push:"true"}|the push gate ran' '.gate_command="true"|the push gate ran'; do
-  f62_n=$((f62_n + 1)); s36_branch "$F62_D" "g$f62_n"; jq "${F62_T%|*}" "$F6/plain.json" > "$F62_D/.claude/sdd.json"; printf '%s\n' "$f62_n" > "$F62_D/docs/n.md"; s36_commit "$F62_D" gate; s36_fc "$F62_D" "g$f62_n"
-  [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS (profile: forge; no spec question asked; ${F62_T#*|})" ]] || F62_BAD="$F62_BAD [${F62_T%|*}: $(s36_fwhy)]"
+for F62_T in '.|no' '.gates={commit:"",close:$g,push:""}|no' '.gates={commit:"",close:"",push:$g}|yes' '.gate_command=$g|yes'; do
+  f62_n=$((f62_n + 1)); s36_branch "$F62_D" "g$f62_n"; jq --arg g "printf ran > '$F6/mark$f62_n'" "${F62_T%|*}" "$F6/plain.json" > "$F62_D/.claude/sdd.json"; printf '%s\n' "$f62_n" > "$F62_D/docs/n.md"; s36_commit "$F62_D" gate; s36_fc "$F62_D" "g$f62_n"
+  F62_G=no; [[ ! -e "$F6/mark$f62_n" ]] || F62_G=yes
+  [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS ("* && "$F62_G" == "${F62_T#*|}" ]] || F62_BAD="$F62_BAD [${F62_T%|*}: the gate ran: $F62_G, $(s36_fwhy)]"
 done
-s36_verdict "0262 words f: the pass line of the forge check alone says whether a push gate ran, named by gates.push or by gate_command" "$F62_BAD"
+s36_verdict "0262 words f: the forge check alone runs the push gate that gates.push or gate_command names, and no other" "$F62_BAD"
 fi; shard_region_end
 # <<< SHARD-END forge-words-0262
 
-# >>> SHARD-BEGIN forge-second-0262 cost=14
+# >>> SHARD-BEGIN forge-second-0262 tier=slow cost=58
 if shard_region forge-second-0262; then
 # WHAT THE SECOND READING FOUND IN THE BYTES OF THIS SPEC, each case red on them.
 F6="$WORK/f62second"; mkdir -p "$F6/bin" "$F6/mv"; F62_BAD=""
@@ -498,13 +499,14 @@ s36_branch "$F62_D" both; f62_gate "$F62_D" 'test ! -e out.d && mkdir out.d && t
 s36_branch "$F62_D" ren; cp "$F62_D/.claude/sdd.json" "$F62_D/docs/big.json"; s36_commit "$F62_D" big; git -C "$F62_D" checkout -q main; git -C "$F62_D" -c core.hooksPath=/dev/null merge -q --no-ff ren -m ren
 s36_branch "$F62_D" onto; f62_gate "$F62_D" 'true'; git -C "$F62_D" rm -q docs/big.json; : > "$F62_D/out.d"; s36_commit "$F62_D" onto; f62_fc "$F62_D" onto GATE-RED "is the push gate of the base"
 s36_verdict "0262 second b: the push gate of the base runs in a tree the merged gate has not touched, both ways, and a config beside a file taken out is not a config alone" "$F62_BAD"
-# c: the stray audit taken out on a branch: the step the check gives is one that ends in a pass
+# c: the stray audit taken out on a branch is judged with the trunk's audit, which the trunk carries (since 0272; before,
+# the check could not run and gave the step below); the step itself still ends in a pass
 F62_BAD=""; F62_D="$F6/stray"; f62_add "$F62_D"; cp "$ROOT/scripts/trunk-audit.sh" "$F62_D/.claude/hooks/trunk-audit.sh"; s36_commit "$F62_D" stray
 s36_branch "$F62_D" out; git -C "$F62_D" rm -q .claude/hooks/trunk-audit.sh; s36_commit "$F62_D" out; s36_fc "$F62_D" out
-[[ "$S36_RC" -eq 2 && -z "$S36_TOK" ]] || F62_BAD="[$(s36_fwhy)]"; f62_has "$S36_ERR" "cannot find trunk-audit.sh on this branch"; f62_has "$S36_ERR" "take .claude/stamp-record.json out where it is the forge add's"; f62_not "$S36_ERR" "take out what the reason names"; f62_has "$S36_ERR" "a branch that mends it and keeps the forge check alone stops here as well"
+[[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS ("* ]] || F62_BAD="[$(s36_fwhy)]"; f62_has "$S36_ERR" "[FC-PROFILE-FORGE-OVER-SET]"; f62_not "$S36_ERR" "SLH-AUDIT-MISSING"
 f62_cfg "$F62_D" '.profile = "solo"'; git -C "$F62_D" rm -q --cached .claude/stamp-record.json; mv "$F62_D/.claude/stamp-record.json" "$F6/stray.rec"; s36_refresh "$F62_D" --apply; s36_commit "$F62_D" "the step given"; s36_fc "$F62_D" out
 [[ "$S36_RC" -eq 0 && "$S36_TOK" == "PASS ("* ]] || F62_BAD="$F62_BAD [the step given: $(s36_fwhy)]"
-s36_verdict "0262 second c: a branch that takes a stray audit out of a forge add is told a step that ends in a pass" "$F62_BAD"
+s36_verdict "0262 second c: a branch that takes a stray audit out of a forge add is judged with the trunk's audit and passes, and the solo step still ends in a pass" "$F62_BAD"
 # d: a record whose mode is spelled another way: the refresh names the spelling and the one letter to mend, and arms nothing
 F62_BAD=""; F62_D="$F6/mode"; f62_add "$F62_D"; jq '.mode = "Forge"' "$F62_D/.claude/stamp-record.json" > "$F62_D.j"; cat "$F62_D.j" > "$F62_D/.claude/stamp-record.json"; s36_commit "$F62_D" mode
 s36_refresh "$F62_D" --apply; [[ "$S36_RC" -eq 1 ]] || F62_BAD="[$(s36_why)]"; f62_has "$S36_OUT" "spells its mode another way"; f62_has "$S36_OUT" 'set "mode" to "forge"'; f62_not "$S36_OUT" 'set it to "solo"'
@@ -517,18 +519,17 @@ f62_cfg "$F62_D" '.plugin.version = "2.19.0"'; s36_commit "$F62_D" older; f62_sh
 s36_refresh "$F62_D" --apply; [[ "$S36_RC" -eq 0 ]] || F62_BAD="$F62_BAD [retry: $(s36_why)]"
 for F62_T in .githooks/setlist-hook-lib.sh .claude/hooks/forge-check.sh; do [[ "$(jq -r --arg p "$F62_T" '.files[$p]' "$F62_D/.claude/stamp-record.json")" == "$(git hash-object --no-filters "$F62_D/$F62_T")" ]] || F62_BAD="$F62_BAD [the record names other bytes of $F62_T]"; done
 s36_verdict "0262 second e: a forge refresh stopped at the config and run again leaves a record that names the bytes on disk" "$F62_BAD"
-# f: a grow to full stopped at any file before the config names the grow in its Next line
+# f: a grow to full stopped at any file before the config is finished by the same command run again
 F62_BAD=""; f62_n=0; s36_seed "$F6/g"; mkdir -p "$F6/g/tests"; printf 't\n' > "$F6/g/tests/t.py"; s36_commit "$F6/g" t; s36_stamp "$F6/g" "${F62_SA}trunk=main\n"; s36_commit "$F6/g" solo
 for F62_T in .claude/hooks/scope-hook.sh .claude/agents/spec-reader.md .githooks/pre-push; do
-  f62_n=$((f62_n + 1)); F62_D="$F6/g$f62_n"; cp -R "$F6/g" "$F62_D"; printf '# older\n' >> "$F62_D/$F62_T"; s36_commit "$F62_D" older; mkdir -p "$F6/s$f62_n"
-  printf '#!/bin/bash\ncase "${@: -1}" in */%s) exit 1 ;; esac\nexec %q "$@"\n' "$F62_T" "$(command -v mv)" > "$F6/s$f62_n/mv"; chmod +x "$F6/s$f62_n/mv"
-  PATH="$F6/s$f62_n:$PATH" s36_refresh "$F62_D" --apply --grow; [[ "$S36_RC" -ne 0 && "$S36_OUT" == *"run /setlist:upgrade grow again"* ]] || F62_BAD="$F62_BAD [$F62_T: $(s36_why)]"
+  f62_n=$((f62_n + 1)); F62_D="$F6/g$f62_n"; cp -R "$F6/g" "$F62_D"; mkdir -p "$F6/s$f62_n"
+  # an edited git hook is refused before any write, so that one is met missing
+  case "$F62_T" in .githooks/*) git -C "$F62_D" rm -q "$F62_T" ;; *) printf '# older\n' >> "$F62_D/$F62_T" ;; esac; s36_commit "$F62_D" older
+  printf '#!/bin/bash\ncase "${@: -1}" in */%s) : > %q; exit 1 ;; esac\nexec %q "$@"\n' "$F62_T" "$F6/s$f62_n/hit" "$(command -v mv)" > "$F6/s$f62_n/mv"; chmod +x "$F6/s$f62_n/mv"
+  PATH="$F6/s$f62_n:$PATH" s36_refresh "$F62_D" --apply --grow; [[ "$S36_RC" -ne 0 && -e "$F6/s$f62_n/hit" && "$(jq -r .profile "$F62_D/.claude/sdd.json")" == solo ]] || F62_BAD="$F62_BAD [$F62_T: $(s36_why)]"
+  s36_refresh "$F62_D" --apply --grow; [[ "$S36_RC" -eq 0 && "$(jq -r '.profile // "full"' "$F62_D/.claude/sdd.json")" == full && -f "$F62_D/$F62_T" ]] && ! grep -q '^# older$' "$F62_D/$F62_T" || F62_BAD="$F62_BAD [$F62_T, run again: $(s36_why)]"
 done
-s36_verdict "0262 second f: a grow to the full set stopped at a session hook, a stamped file or a git hook says to run the grow again" "$F62_BAD"
-# g: the sentences: a config changed alone is not told to land alone, and no path of the scratch is printed
-F62_BAD=""; F62_D="$F6/say"; f62_add "$F62_D"; f62_gate "$F62_D" true; s36_commit "$F62_D" gate; s36_branch "$F62_D" al; f62_gate "$F62_D" 'true && true'; s36_commit "$F62_D" al; s36_fc "$F62_D" al
-f62_has "$S36_ERR" "and no other file, which is how a change to the rules lands"; f62_not "$S36_ERR" "land it in a pull request that changes"
-s36_verdict "0262 second g: a pull request that changes the config alone is told that it is how the rules land" "$F62_BAD"
+s36_verdict "0262 second f: a grow to the full set stopped at a session hook, a stamped file or a git hook is finished by the grow run again" "$F62_BAD"
 # h: the copy the gate of the base runs in answers git as the clone does
 F62_D="$F6/stat"; f62_add "$F62_D"; F62_BAD=""
 for F62_T in 'git diff-files --quiet' 'git diff-index --quiet MERGE_HEAD'; do

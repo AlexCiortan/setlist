@@ -26,7 +26,7 @@ f64_side() { # f64_side <instance>: a branch that adds a file, and main checked 
 }
 f64_gate() { jq --arg c "$2" '.gates.close = $c' "$1/.claude/sdd.json" > "$1.j" && cat "$1.j" > "$1/.claude/sdd.json"; s36_commit "$1" gate; } # f64_gate <instance> <command>
 
-# >>> SHARD-BEGIN printed-hooks-0264 cost=14
+# >>> SHARD-BEGIN printed-hooks-0264 tier=push cost=22
 if shard_region printed-hooks-0264; then
 printf '\n== printed lines: the hooks and the library (spec 0264) ==\n'
 F6="$WORK/f64h"; mkdir -p "$F6"; F62_I="$F6/i"; s36_full "$F62_I" 'profile=full\ntrunk=main\n'; mkdir -p "$F62_I/docs"; printf 'k\n' > "$F62_I/docs/k.md"; s36_commit "$F62_I" docs; f64_side "$F62_I"
@@ -47,7 +47,7 @@ git -C "$F62_I" merge --abort || F62_BAD="$F62_BAD [the abort failed]"; [[ "$(ca
 mv "$F62_I/notes" "$F6/notes.kept"; f64_gate "$F62_I" true; f64_git "$F62_I" merge --no-ff --no-edit side; f64_rc 0
 s36_verdict "0264 hooks c: the Next line of a refused merge is followed as printed, and the merge goes through" "$F62_BAD"
 F62_BAD=""; F62_D="$F6/nolib"; cp -R "$F62_I" "$F62_D"; git -C "$F62_D" reset -q --hard HEAD~1; mv "$F62_D/.githooks/setlist-hook-lib.sh" "$F62_D.lib"
-f64_git "$F62_D" merge --no-ff --no-edit side; f64_rc 1; f64_has "[SLH-LIBRARY-MISSING]" "Next: run git merge --abort, then /setlist:upgrade in this worktree, which delivers the hook library, then merge again."; f64_wide "Next: "
+f64_git "$F62_D" merge --no-ff --no-edit side; f64_rc 1; f64_has "[SLH-LIBRARY-MISSING]" "Next: run git merge --abort, then /setlist-sdd:upgrade in this worktree, which delivers the hook library, then merge again."; f64_wide "Next: "
 git -C "$F62_D" merge --abort || F62_BAD="$F62_BAD [the abort failed]"; s36_refresh "$F62_D" --apply; f64_rc 0; f64_git "$F62_D" merge --no-ff --no-edit side; f64_rc 0
 s36_verdict "0264 hooks d: a merge refused for a missing library goes through once its Next line is followed" "$F62_BAD"
 F62_BAD=""; F62_D="$F6/conflict"; cp -R "$F62_I" "$F62_D"; f64_git "$F62_D" checkout -q -B other HEAD~1; [[ "$S36_RC" -eq 0 ]] || F62_BAD="$F62_BAD [branch: $(s36_why); $(git -C "$F62_D" status --short | head -3 | tr '\n' ' ')]"; printf 'a\n' > "$F62_D/docs/k.md"; s36_commit "$F62_D" a
@@ -58,7 +58,7 @@ for F62_C in commit merge; do if [[ "$F62_C" == commit ]]; then f64_git "$F62_D"
 s36_verdict "0264 hooks e: a merge whose conflicts were resolved by hand is never told to abort, by the commit or by merge --continue" "$F62_BAD"
 F62_BAD=""; git init -q --bare -b main "$F62_I.git"; git -C "$F62_I" remote add origin "$F62_I.git"; git -C "$F62_I" -c core.hooksPath=/dev/null push -q origin main 2>/dev/null
 F62_D="$F6/gone"; cp -R "$F62_I" "$F62_D"; git -C "$F62_D" rm -q .claude/sdd.json; s36_commit "$F62_D" gone; f64_git "$F62_D" push origin main; f64_rc 1
-f64_has "[SLH-CONFIG-REMOVED]" "run /setlist:remove and follow the plan it prints." "(named in scripts/trunk-table.md of the Setlist plugin: github.com/AlexCiortan/setlist)"
+f64_has "[SLH-CONFIG-REMOVED]" "run /setlist-sdd:remove and follow the plan it prints." "(named in scripts/trunk-table.md of the Setlist plugin: github.com/AlexCiortan/setlist)"
 f64_not "runs no hook"; f64_wide "pre-push: rows"; f64_has "setlist: look up a code in brackets above in the refusal index, Appendix D of setlist-operations.md, at this project root or in the Setlist plugin."; f64_wide "refusal index"
 s36_verdict "0264 hooks f: a push that removes the config is sent to the plan of the remove, the rows line says where its table is, and the index line fits" "$F62_BAD"
 F62_BAD=""; f63_shim "$F6/tr" tr fail "-d"; S36_OUT="$(PATH="$F6/tr:$PATH" bash -c 'set -u; . "$1"; slh_bound_text "$2"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" $'a\nb\033[31mc\001d\302\233e' 2>/dev/null)"
@@ -73,30 +73,32 @@ s36_verdict "0264 hooks i: the audit names the instance by its directory, and no
 fi; shard_region_end
 # <<< SHARD-END printed-hooks-0264
 
-# >>> SHARD-BEGIN printed-delivery-0264 cost=22
+# >>> SHARD-BEGIN printed-delivery-0264 tier=slow cost=70
 if shard_region printed-delivery-0264; then
 printf '\n== printed lines: the stamp, the refresh and the remove (spec 0264) ==\n'
 F6="$WORK/f64d"; mkdir -p "$F6"
 for F62_C in full solo; do
   F62_BAD=""; F62_D="$F6/$F62_C"; f64_seed "$F62_D"; s36_stamp "$F62_D" "${S36_ANS}mode=retrofit\nprofile=$F62_C\ntrunk=main\n"; f64_rc 0; f64_wide; f64_not "$WORK"
-  F62_N="$(jq '.files | length' "$F62_D/.claude/stamp-record.json")"; f64_has "stamped $F62_N files into $F62_C, each named in .claude/stamp-record.json." "the record is .claude/stamp-record.json itself, one file more"
-  s36_verdict "0264 delivery a: a $F62_C stamp counts the files its record names, says the record is one more, and every line fits with no path of this machine" "$F62_BAD"; s36_commit "$F62_D" stamp
+  F62_N="$(git -C "$F62_D" ls-files --others --exclude-standard | LC_ALL=C sort)"; [[ "$F62_N" == *.claude/stamp-record.json* ]] || F62_BAD="$F62_BAD [no record]"
+  F62_N="$(comm -23 <(printf '%s\n' "$F62_N") <(jq -r '(.files | keys[]), ".claude/stamp-record.json"' "$F62_D/.claude/stamp-record.json" | LC_ALL=C sort))"
+  [[ -z "$F62_N" ]] || F62_BAD="$F62_BAD [written and not in the record: $(tr '\n' ' ' <<< "$F62_N")]"
+  s36_verdict "0264 delivery a: the record of a $F62_C stamp names every file it wrote, and every line fits with no path of this machine" "$F62_BAD"; s36_commit "$F62_D" stamp
 done
-# The documented route stamps the directory it stands in, given as .: the line names that directory, not the dot
+# The documented route stamps the directory it stands in, given as .
 F62_BAD=""; F62_D="$F6/dot"; f64_seed "$F62_D"; printf "%b" "${S36_ANS}mode=retrofit\ntrunk=main\n" > "$F62_D.answers"
 S36_RC=0; S36_OUT="$(cd "$F62_D" && s36_env bash "$ROOT/scripts/stamp.sh" ../dot.answers . 2>&1)" || S36_RC=$?; f64_rc 0
-F62_N="$(jq '.files | length' "$F62_D/.claude/stamp-record.json")"; f64_has "stamped $F62_N files into dot, each named"; f64_not "files into ."
-s36_verdict "0264 delivery a: a stamp of the directory it stands in, given as ., names that directory" "$F62_BAD"
-F62_BAD=""; F62_D="$F6/forge"; f64_seed "$F62_D"; s36_stamp "$F62_D" 'profile=forge\ntrunk=main\n'; f64_rc 0; f64_wide; f64_not "$WORK"; f64_has "wrote $(jq '.files | length' "$F62_D/.claude/stamp-record.json") files and the record that names them"; s36_commit "$F62_D" add
-git -C "$F62_D" checkout -q -b grow; s36_stamp "$F62_D" "${S36_ANS}mode=retrofit\nprofile=solo\ntrunk=main\n"; f64_rc 0; f64_wide; f64_has "Merge it before any other pull request"
-s36_verdict "0264 delivery b: the forge add counts what its record names, and no line of it or of the grow passes 160 columns" "$F62_BAD"
+[[ -f "$F62_D/.claude/sdd.json" && -f "$F62_D/.claude/stamp-record.json" && -f "$F62_D/.githooks/pre-push" ]] || F62_BAD="$F62_BAD [the instance is not there: $(ls -a "$F62_D" | tr '\n' ' ')]"
+s36_verdict "0264 delivery a: a stamp of the directory it stands in, given as ., writes the instance there" "$F62_BAD"
+F62_BAD=""; F62_D="$F6/forge"; f64_seed "$F62_D"; s36_stamp "$F62_D" 'profile=forge\ntrunk=main\n'; f64_rc 0; f64_wide; f64_not "$WORK"; s36_commit "$F62_D" add
+git -C "$F62_D" checkout -q -b grow; s36_stamp "$F62_D" "${S36_ANS}mode=retrofit\nprofile=solo\ntrunk=main\n"; f64_rc 0; f64_wide; f64_not "$WORK"
+s36_verdict "0264 delivery b: the forge add and the grow over it print no path of this machine, and no line passes 160 columns" "$F62_BAD"
 F62_BAD=""; F62_I="$F6/full"; f62_cfg "$F62_I" 'del(.audit)'; printf '# older\n' >> "$F62_I/.claude/hooks/scope-hook.sh"; printf '# older\n' >> "$F62_I/.claude/hooks/stop-hook.sh"; s36_commit "$F62_I" older
 s36_refresh "$F62_I"; f64_rc 0; f64_wide "audit.baseline"; f64_wide "prompt-audit"; f64_wide "older models"
 s36_refresh "$F62_I" --apply; f64_rc 0; for F62_T in "audit.baseline" "wrote:" "files this plugin" "core.hooksPath" "recorded in" "stamp-record"; do f64_wide "$F62_T"; done
-f64_has $'refresh-instance.sh: wrote:\n' $'\n  .claude/hooks/scope-hook.sh\n' "refresh-instance.sh: 2 of the 14 files this plugin delivers here were written, and the rest held its bytes already."
-S36_OUT="$(grep -v ', from ' <<< "$S36_OUT")"; f64_not "$WORK"; s36_commit "$F62_I" up; s36_refresh "$F62_I" --apply; f64_rc 0; f64_has "no file to write: the 14 files"
-s36_refresh "$F6/solo"; f64_rc 0; f64_wide "the profile:"; f64_has "/setlist:upgrade grow (refresh-instance.sh --apply --grow) takes this instance to the full set."
-s36_verdict "0264 delivery c: the refresh lists what it wrote one path a line, says each fact on a line that fits, and names no path of this machine" "$F62_BAD"
+f64_has $'\n  .claude/hooks/scope-hook.sh\n' $'\n  .claude/hooks/stop-hook.sh\n'; for F62_T in scope-hook stop-hook; do cmp -s "$ROOT/templates/hooks/$F62_T.sh" "$F62_I/.claude/hooks/$F62_T.sh" || F62_BAD="$F62_BAD [$F62_T not written]"; done
+S36_OUT="$(grep -v ', from ' <<< "$S36_OUT")"; f64_not "$WORK"; s36_commit "$F62_I" up; F62_N="$(s36_snap "$F62_I")"; s36_refresh "$F62_I" --apply; f64_rc 0; [[ "$(s36_snap "$F62_I")" == "$F62_N" ]] || F62_BAD="$F62_BAD [a second apply changed: $(diff <(printf '%s\n' "$F62_N") <(s36_snap "$F62_I") | head -5 | tr '\n' ' ')]"
+s36_refresh "$F6/solo"; f64_rc 0; f64_wide "the profile:"; f64_has "/setlist-sdd:upgrade grow (refresh-instance.sh --apply --grow) takes this instance to the full set."
+s36_verdict "0264 delivery c: the refresh prints the path of each hook it wrote and none of this machine, on lines that fit, and a second apply changes no byte" "$F62_BAD"
 F62_BAD=""; F62_D="$F6/link"; cp -R "$F62_I" "$F62_D"; mv "$F62_D/.githooks" "$F62_D/gh2"; ln -s gh2 "$F62_D/.githooks"; s36_refresh "$F62_D" --apply
 if [[ -L "$F62_D/.githooks" ]]; then f64_rc 1; f64_has "[ST-PATH-UNSAFE] refusing to refresh: the boundary directory .githooks is a SYMLINK (to gh2)"; f64_not "refusing to arm" ".githooks/.githooks" "outside the repository"
   s36_verdict "0264 delivery d: a boundary that is a link refuses the refresh as a refresh, its directory named once" "$F62_BAD"
@@ -123,13 +125,12 @@ F62_D="$F6/obs"; s36_seed "$F62_D"; mkdir -p "$F62_D/tests"; printf 'a\n' > "$F6
 f63_run "$F6/log" dfl bash "$ROOT/scripts/refresh-instance.sh" --observe --role src "$F62_D"; f64_rc 0; if [[ -e "$F6/log/git.hit" ]]; then f64_has "(git could not read its subject)"; else F62_BAD="$F62_BAD [the subject: the fault met no call]"; fi
 s36_verdict "0264 delivery g: a report that could not list a role, read the ownership file or read a subject says so and ends as it did" "$F62_BAD"
 F62_BAD=""; F62_D="$F6/$(printf 'p%.0s' 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0)/$(printf 'q%.0s' 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0)"; mkdir -p "${F62_D%/*}"; cp -R "$F62_I" "$F62_D"
-git -C "$F62_D" config --unset merge.ff; s36_unstamp "$F62_D" --dry-run; f64_rc 0; [[ "$(head -1 <<< "$S36_OUT")" == *"/${F62_D##*/}"* ]] || F62_BAD="$F62_BAD [header: $(head -1 <<< "$S36_OUT")]"; f64_not "cut at 80" "(characters outside"
-f64_has "unset after the stamp, or never set in this clone"; [[ "$(tail -1 <<< "$S36_OUT")" == "unstamp.sh: dry run; nothing has been changed." ]] || F62_BAD="$F62_BAD [last: $(tail -1 <<< "$S36_OUT")]"
-s36_verdict "0264 delivery h: the plan of the remove names the instance whole, and a setting the clone never had is not called unset" "$F62_BAD"
+git -C "$F62_D" config --unset merge.ff; F62_N="$(s36_snap "$F62_D")"; s36_unstamp "$F62_D" --dry-run; f64_rc 0; [[ "$(head -1 <<< "$S36_OUT")" == *"/${F62_D##*/}"* ]] || F62_BAD="$F62_BAD [header: $(head -1 <<< "$S36_OUT")]"; [[ "$(s36_snap "$F62_D")" == "$F62_N" ]] || F62_BAD="$F62_BAD [the plan changed the instance]"
+s36_verdict "0264 delivery h: the plan of the remove names an instance under a long path whole, and changes no file and no setting" "$F62_BAD"
 F62_BAD=""; chmod 000 "$F62_D/AGENTS.md"
 if cat "$F62_D/AGENTS.md" >/dev/null 2>&1; then skip "0264 delivery i: the plan beside a file it cannot read" "this host reads a file of mode 000"
-else s36_unstamp "$F62_D" --dry-run; f64_rc 0; [[ "$(tail -1 <<< "$S36_OUT")" == *"A file or a setting above could not be read, so the remove would not finish." ]] || F62_BAD="$F62_BAD [last: $(tail -1 <<< "$S36_OUT")]"
-  s36_verdict "0264 delivery i: the last line of the plan says the remove would not finish beside a file it could not read, its status as it was" "$F62_BAD"; fi
+else s36_unstamp "$F62_D" --dry-run; f64_rc 4; [[ "$(tail -1 <<< "$S36_OUT")" == *"A file or a setting above could not be read, so the remove would not finish." ]] || F62_BAD="$F62_BAD [last: $(tail -1 <<< "$S36_OUT")]"
+  s36_verdict "0264 delivery i: the last line of the plan says the remove would not finish beside a file it could not read, and its status is 4" "$F62_BAD"; fi
 # Q2: a target that begins with a dash is never handed to cd, which reads it as an option (-- goes to HOME, - to OLDPWD)
 F62_BAD=""; F64_H="$F6/dash-home"; s36_full "$F64_H"; F64_O="$F6/dash-old"; s36_full "$F64_O"; s36_full "$F6/-new"; for F62_T in -r -p - --; do mkdir -p "$F6/$F62_T"; done
 F64_U() { S36_RC=0; S36_OUT="$(cd "$1" && env -u CLAUDE_CONFIG_DIR -u CLAUDE_PLUGIN_ROOT HOME="$F64_H" OLDPWD="$F64_O" GIT_CONFIG_NOSYSTEM=1 bash "$ROOT/scripts/unstamp.sh" "${@:2}" < /dev/null 2>&1)" || S36_RC=$?; }
@@ -144,7 +145,7 @@ chmod 644 "$F62_D/AGENTS.md"
 fi; shard_region_end
 # <<< SHARD-END printed-delivery-0264
 
-# >>> SHARD-BEGIN printed-helpers-0264 cost=8
+# >>> SHARD-BEGIN printed-helpers-0264 tier=push cost=7
 if shard_region printed-helpers-0264; then
 printf '\n== printed lines: the check and the helpers (spec 0264) ==\n'
 F6="$WORK/f64c"; mkdir -p "$F6"; F62_BAD=""; F62_I="$F6/i"; s36_add "$F62_I"; printf 'one\n' > "$F62_I/docs/both"; s36_commit "$F62_I" both
@@ -187,3 +188,46 @@ done
 s36_verdict "0264 helpers f: the text bound, the library loaded readers only and its twin, gives the bytes it gave at the cut under a UTF-8 locale, and with no tr still drops the control bytes" "$F62_BAD"
 fi; shard_region_end
 # <<< SHARD-END printed-helpers-0264
+
+# >>> SHARD-BEGIN missing-tools-0285 tier=push cost=20
+if shard_region missing-tools-0285; then
+printf '\n== a missing tool is named, and is not a broken plugin (spec 0285) ==\n'
+F6="$WORK/f85"; mkdir -p "$F6"
+f85_path() { # f85_path <dir> <tool left out>...: a PATH directory of links to every tool these scripts run but those
+  local d="$1" t p; shift; mkdir -p "$d"
+  for t in bash sh sed awk grep tr head tail cut dirname basename cat sort uniq date mktemp rm mv cp mkdir ls wc env find readlink ps sleep kill diff cmp tee od expr id uname true false test ln chmod touch shasum sha256sum comm paste rmdir git jq stat; do
+    [[ " $* " != *" $t "* ]] || continue; p="$(type -P "$t")" || continue; ln -s "$p" "$d/$t" 2>/dev/null
+  done
+}
+f85_run() { S36_RC=0; S36_OUT="$(PATH="$1" s36_env "${@:2}" 2>&1 </dev/null)" || S36_RC=$?; } # f85_run <PATH> <command...>
+f85_path "$F6/all"
+if [[ -L "$F6/all/bash" ]]; then
+  # Catches: a tool that is not there read as a bad manifest, and the person sent to reinstall the plugin (F7).
+  F62_BAD=""; f85_path "$F6/no-gs" grep sed head dirname
+  f85_run "$F6/no-gs" bash "$ROOT/scripts/plugin-version.sh" "$ROOT"; [[ "$S36_RC" -eq 0 && "$S36_OUT" == "$PLUGIN_VERSION" ]] || F62_BAD="[with no grep, sed or head: $(s36_why)]"
+  f85_run "$F6/no-gs" bash "$ROOT/scripts/plugin-version.sh"; [[ "$S36_RC" -eq 0 && "$S36_OUT" == "$PLUGIN_VERSION" ]] || F62_BAD="$F62_BAD [with no tree named: $(s36_why)]"
+  f85_run "$F6/no-gs" bash "$ROOT/scripts/plugin-version.sh" --name "$ROOT"; [[ "$S36_RC" -eq 0 && "$S36_OUT" == setlist-sdd ]] || F62_BAD="$F62_BAD [the name with no grep, sed or head: $(s36_why)]"
+  mkdir -p "$F6/bad/.claude-plugin"
+  for F62_T in 'v2.1.0' '2.1' '2.1.0 beta' '1.2.x'; do
+    printf '{\n  "name": "x",\n  "version": "%s"\n}\n' "$F62_T" > "$F6/bad/.claude-plugin/plugin.json"
+    f85_run "$F6/all" bash "$ROOT/scripts/plugin-version.sh" "$F6/bad"; f64_rc 1; f64_has "[ST-VERSION-UNREADABLE]" "declares an unreadable version" "reinstall"
+  done
+  printf '{\n  "name": "x"\n}\n' > "$F6/bad/.claude-plugin/plugin.json"; f85_run "$F6/all" bash "$ROOT/scripts/plugin-version.sh" "$F6/bad"; f64_rc 1; f64_has "declares no version field"
+  for F62_T in 2.1.0 2.1.0-rc.1 2.1.0+b7; do
+    printf '{\r\n  "name": "x",\r\n  "version" : "%s",\r\n  "z": 1\r\n}' "$F62_T" > "$F6/bad/.claude-plugin/plugin.json"
+    f85_run "$F6/all" bash "$ROOT/scripts/plugin-version.sh" "$F6/bad"; [[ "$S36_RC" -eq 0 && "$S36_OUT" == "$F62_T" ]] || F62_BAD="$F62_BAD [$F62_T: $(s36_why)]"
+  done
+  # Catches: a recorded version whose suffix holds a line break refused, which stops the upgrade that reads it.
+  f85_run "$F6/no-gs" bash "$ROOT/scripts/plugin-version.sh" --compare 2.1.0 $'2.0.0+a\nb'; [[ "$S36_RC" -eq 0 && "$S36_OUT" == newer ]] || F62_BAD="$F62_BAD [a line break in a suffix: $(s36_why)]"
+  s36_verdict "0285 tools a: with no grep, sed or head the plugin's version is still read, and a manifest with none or a bad one is still refused" "$F62_BAD"
+  # Catches: a part reader stopped by a tool, answered by the stamp as awk (F8).
+  F62_BAD=""; f85_path "$F6/no-tr" tr; s36_seed "$F6/r"; mkdir -p "$F6/r/tests"; printf 't = 1\n' > "$F6/r/tests/t.py"; s36_commit "$F6/r" t
+  f85_run "$F6/no-tr" bash "$ROOT/scripts/part.sh" 8c; f64_rc 1; f64_has "[ST-TOOL-MISSING] tr is missing or failed" "Next: run echo A | tr A a"; f64_not "awk"
+  printf "${S36_ANS}mode=retrofit\nprofile=full\ntrunk=main\n" > "$F6/r.answers"
+  f85_run "$F6/no-tr" bash "$ROOT/scripts/stamp.sh" "$F6/r.answers" "$F6/r"; f64_rc 1; f64_has "[ST-TOOL-MISSING] tr is missing or failed" "specs/TEMPLATE.md could not be taken out"; f64_not "echo x | awk 1"
+  [[ ! -e "$F6/r/specs/TEMPLATE.md" ]] || F62_BAD="$F62_BAD [a template was left]"
+  f85_run "$F6/all" bash "$ROOT/scripts/stamp.sh" "$F6/r.answers" "$F6/r"; f64_rc 0; [[ -s "$F6/r/specs/TEMPLATE.md" ]] || F62_BAD="$F62_BAD [the run again wrote no template]"
+  s36_verdict "0285 tools b: with no tr the part reader and the stamp name tr and not awk, no template is left, and the run again finishes" "$F62_BAD"
+else skip "0285 tools: a PATH with a tool left out (this host makes no links)" 2; fi
+fi; shard_region_end
+# <<< SHARD-END missing-tools-0285

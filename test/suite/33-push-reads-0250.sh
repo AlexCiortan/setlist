@@ -60,7 +60,7 @@ s33_active_unapproved() { # s33_active_unapproved <branch>: on a new branch, spe
 # The audit stand-in for the crash cases: a plugin root holding only scripts/trunk-audit.sh.
 s33_fake_audit() { mkdir -p "$WORK/s33-fake/scripts"; printf '#!/usr/bin/env bash\n%s\n' "$1" > "$WORK/s33-fake/scripts/trunk-audit.sh"; }
 
-# >>> SHARD-BEGIN crash-0250 cost=3
+# >>> SHARD-BEGIN crash-0250 tier=fast cost=7
 if shard_region crash-0250; then
 # F4. An audit that ends at exit 3 or more (a signal, an interpreter crash) printed the history-violation
 # sentence and a Next line pointing at violations never printed; the forge check printed AUDIT-VIOLATION.
@@ -95,7 +95,7 @@ else bad "0250 F4: fixture" "the stamped base was not built"; fi
 fi; shard_region_end
 # <<< SHARD-END crash-0250
 
-# >>> SHARD-BEGIN roles-empty-0250 cost=3
+# >>> SHARD-BEGIN roles-empty-0250 tier=fast cost=13
 if shard_region roles-empty-0250; then
 # F5. A role that names no directory guarded nothing: "./", "/", "//" and "././" audited clean, "" beside
 # another role was skipped, and the library dropped "." in silence.
@@ -136,7 +136,7 @@ done
 fi; shard_region_end
 # <<< SHARD-END roles-empty-0250
 
-# >>> SHARD-BEGIN fold-0250 cost=3
+# >>> SHARD-BEGIN fold-0250 tier=fast cost=11
 if shard_region fold-0250; then
 # 0241-a. A text tool that dies mid-read turned a role, an owner or the live page into an empty answer.
 S33_SH="$WORK/s33-shims"; s33_shim "$S33_SH/s" tr '-s'; s33_shim "$S33_SH/u" tr '[:upper:]'; s33_shim "$S33_SH/live" awk '__para'
@@ -175,22 +175,28 @@ if s33_copy fold-heads; then
     ok "0250 0241-a: the remote's branches are read in the shell, so an awk that dies leaves a remote that holds main read as one (D6, not D5)"
   else bad "0250 0241-a: the remote's branches are read in the shell" "$(s33_why)"; fi
 fi
-# THE LINT: no tr folds case or squeezes slashes in the push path's files; the one fold and the one normaliser
-# are the library's. The audit's case probe keeps its tr because it dies by name on the same line.
-S33_LINT_AWK='FNR == 1 { f = FILENAME; sub(/.*\//, "", f) }
-  /^[[:space:]]*#/ { next }
-  /tr +(-[a-z]+ +)?\047?(\[:upper:\]|\[:lower:\]|A-Z|a-z)/ || /tr +-s +\047?\/\047?/ { if (index($0, "tool_died tr")) next; print f ":" FNR ": " $0 }'
-s33_lint() { awk "$S33_LINT_AWK" "$@"; }
-S33_LINT="$(s33_lint "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$ROOT/templates/git-hooks/pre-push" "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" "$ROOT/scripts/trunk-audit.sh" "$ROOT/scripts/forge-check.sh")"
-mkdir -p "$WORK/s33-lint"; sed 's/slh_role_norm_v "\$rp"; rp="\$SLH_ROLE_NORMED"/rp="$(printf "%s" "$rp" | tr -s '"'\/'"')"/' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" > "$WORK/s33-lint/setlist-hook-lib.sh"
-S33_PLANT="$(s33_lint "$WORK/s33-lint/setlist-hook-lib.sh" | grep -c .)"
-if [[ -z "$S33_LINT" && "$S33_PLANT" -ge 1 ]]; then
-  ok "0250 0241-a lint: no tr folds case or squeezes slashes in the push path outside the library's fold and normaliser (a planted tr -s is found: $S33_PLANT)"
-else bad "0250 0241-a lint: no tr folds case or squeezes slashes in the push path" "found: $(printf '%s' "$S33_LINT" | head -3 | tr '\n' '|') planted=$S33_PLANT"; fi
+# The commit and the merge, under the same dying tr: role code while the active spec has no approval, and role
+# code landing on the trunk with no spec closed, are refused by their own codes.
+if s33_copy fold-land; then
+  S33_LAND=""; s33 git -C "$S33_D" checkout -q -b land; mkdir -p "$S33_D/src"; echo y > "$S33_D/src/a.js"; s33_c "$S33_D" "role code"
+  s33 git -C "$S33_D" checkout -q main
+  for S33_K in s u; do
+    S33_OUT="$(cd "$S33_D" && s33 env PATH="$S33_SH/$S33_K:$PATH" git merge --no-ff -m "land" land 2>&1)"; S33_RC=$?
+    [[ "$S33_RC" -ne 0 ]] && s33_has '[SLH-CLOSES-NO-SPEC]' || S33_LAND="$S33_LAND merge $S33_K: $(s33_why);"
+    s33 git -C "$S33_D" merge --abort >/dev/null 2>&1; s33 git -C "$S33_D" reset -q --hard origin/main
+  done
+  s33_attest_on; s33_active_unapproved work; echo z > "$S33_D/src/a.js"; s33 git -C "$S33_D" add src/a.js
+  for S33_K in s u; do
+    S33_OUT="$(cd "$S33_D" && s33 env PATH="$S33_SH/$S33_K:$PATH" git commit -m "role code" 2>&1)"; S33_RC=$?
+    [[ "$S33_RC" -ne 0 ]] && s33_has '[SLH-ATTEST-MISSING]' || S33_LAND="$S33_LAND commit $S33_K: $(s33_why);"
+  done
+  if [[ -z "$S33_LAND" ]]; then ok "0250 0241-a: a merge of role code with no spec closed, and a commit of it with no approval, are refused by their own codes with a tr that dies"
+  else bad "0250 0241-a: a merge of role code with no spec closed, and a commit of it with no approval, are refused by their own codes with a tr that dies" "$S33_LAND"; fi
+fi
 fi; shard_region_end
 # <<< SHARD-END fold-0250
 
-# >>> SHARD-BEGIN base-block-0250 cost=4
+# >>> SHARD-BEGIN base-block-0250 tier=slow cost=54
 if shard_region base-block-0250; then
 # 0241-b. A pull request that deletes the approval block was judged under the block it wrote.
 s33_fc() { # s33_fc <dir> <head>: the whole forge check under custody forge, the stub answering ok
@@ -321,7 +327,7 @@ s33_offbase off '.attestation = {"required": false, "custody": "forge", "verify_
 fi; shard_region_end
 # <<< SHARD-END base-block-0250
 
-# >>> SHARD-BEGIN symref-0250 cost=2
+# >>> SHARD-BEGIN symref-0250 tier=fast cost=10
 if shard_region symref-0250; then
 # Row 5. A branch the remote holds as a symbolic ref onto its trunk: a push to it moves the trunk.
 if s33_copy symref; then
@@ -373,7 +379,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END symref-0250
 
-# >>> SHARD-BEGIN fork-config-0250 cost=2
+# >>> SHARD-BEGIN fork-config-0250 tier=fast cost=7
 if shard_region fork-config-0250; then
 # Row 54. A branch that drops .claude/sdd.json was scanned under the checkout's uncommitted copy.
 if s33_copy drop; then
@@ -409,7 +415,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END fork-config-0250
 
-# >>> SHARD-BEGIN gitlink-0250 cost=2
+# >>> SHARD-BEGIN gitlink-0250 tier=fast cost=7
 if shard_region gitlink-0250; then
 # Row 11. A submodule setting hid a gitlink bump under a role from every name list.
 s33_gl() { # s33_gl <dir>: an instance whose src/lib is a gitlink, then a direct bump of it on main
@@ -455,7 +461,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END gitlink-0250
 
-# >>> SHARD-BEGIN tilde-0250 cost=2
+# >>> SHARD-BEGIN tilde-0250 tier=push cost=5
 if shard_region tilde-0250; then
 # Row 6. A hooks path spelled ~user/ was joined to the repository root, so the chained layer never ran.
 if s33_copy tilde; then
@@ -480,7 +486,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END tilde-0250
 
-# >>> SHARD-BEGIN retired-fork-0250 cost=1
+# >>> SHARD-BEGIN retired-fork-0250 tier=push cost=7
 if shard_region retired-fork-0250; then
 # Row 21. The printed retired-hooks edit removed a fork entry the report said it leaves alone.
 if s33_copy retired; then
@@ -498,7 +504,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END retired-fork-0250
 
-# >>> SHARD-BEGIN status-active-0250 cost=1
+# >>> SHARD-BEGIN status-active-0250 tier=push cost=9
 if shard_region status-active-0250; then
 # Row 14. A commented or fenced example row above the real one was read as the active spec.
 S33_R="$WORK/s33-reground"; mkdir -p "$S33_R/.claude" "$S33_R/specs"; printf '{"trunk":"main"}\n' > "$S33_R/.claude/sdd.json"
@@ -517,36 +523,46 @@ S33_HOOK_LIVE="$(grep -m1 "^RG_LIVE_TEXT_AWK='" "$ROOT/templates/hooks/regroundi
 S33_LIB_LIVE="$(grep -m1 "^SLH_LIVE_TEXT_AWK='" "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^SLH_LIVE_TEXT_AWK='//" -e "s/'\$//")"
 if [[ -n "$S33_HOOK_LIVE" && "$S33_HOOK_LIVE" == "$S33_LIB_LIVE" ]]; then ok "0259 row 40: the session start's copy of the live-text program is byte-equal to the library's"
 else bad "0259 row 40: the session start's copy of the live-text program is byte-equal to the library's" "hook ${#S33_HOOK_LIVE} bytes, library ${#S33_LIB_LIVE} bytes"; fi
-S33_HOOK_ROW="$(awk '/^SPEC_NUM="\$\(awk "\$RG_LIVE_TEXT_AWK"/ { f = 1; next } f && /^\047 2>\/dev\/null \|\| true\)"$/ { exit } f' "$ROOT/templates/hooks/regrounding-hook.sh")"
-S33_LIB_AWK="$( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1; printf '%s' "$SLH_LIVE_TEXT_AWK" )"
+# ONE PAGE, ONE ACTIVE SPEC: on each page the session start names the spec whose recorded hash drifted, and the
+# commit of role code is refused for want of that spec's approval; where the page shows none, neither names one.
+s33_first() { grep -oE 'specs?/?"?000[012]-[a-z]+|000[012]-[a-z]+' <<< "$1" | grep -oE '000[012]' | head -n 1; }
 S33_PAR_BAD=""; S33_PAR_N=0
-for S33_PRE in '' '<!-- | 0000 | E | ACTIVE | x | -->\n' '<!--\n| 0000 | E | ACTIVE | x |\n-->\n' 'text <!-- open\n| 0000 | E | ACTIVE | x |\nstill -->\n' '```\n| 0000 | E | ACTIVE | x |\n```\n' '~~~\n| 0000 | E | ACTIVE | x |\n~~~\n' '````\n```\n| 0000 | E | ACTIVE | x |\n````\n' '```\n| 0000 | E | ACTIVE | x |\n' '| 0001 | First | ACTIVE | x |\n' '# Status\n\nThe fence opener on its own, indented as code:\n\n    ```\n' '# Status\n\n- an example of a fence:\n\n      ```sh\n' '```\n| 0000 | E | ACTIVE | x |\n    ```\n' '\t```\n'; do
-  S33_PAR_N=$((S33_PAR_N + 1)); printf '%b\n%b' "$S33_PRE" "$S33_ROW" > "$WORK/s33-page.md"
-  S33_H1="$(awk "$S33_HOOK_LIVE" "$WORK/s33-page.md" 2>/dev/null | awk "$S33_HOOK_ROW" 2>/dev/null)"
-  S33_L1="$(awk "$S33_LIB_AWK" "$WORK/s33-page.md" | awk -F'|' 'function t(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x } NF >= 4 && toupper(t($4)) == "ACTIVE" { print t($2); exit }')"
-  [[ "$S33_H1" == "$S33_L1" ]] || S33_PAR_BAD="$S33_PAR_BAD [page $S33_PAR_N: hook=$S33_H1 library=$S33_L1]"
-done
-if [[ -n "$S33_HOOK_ROW" && -z "$S33_PAR_BAD" ]]; then ok "0250 row 14 parity: the hook's active row and the library's live text agree on $S33_PAR_N pages (comments, fences, an unclosed fence, the real row, fence characters indented four spaces or under a list item or after a tab, a closing line indented four spaces)"
-else bad "0250 row 14 parity: the hook's active row and the library's live text agree" "${S33_PAR_BAD:- no program found in the hook}"; fi
-# Row 40: the pages where the two readers differed. A four-space fence line inside a list item hides the row after
-# it, and the session start named it; now both read through one program. The library's program is a frozen reader
-# (shard 14), so the two pages it hides that a rendered page shows, a quote's fence and a four-space line in a
-# paragraph, are read alike by both and carried; this case holds the agreement. Red first: the session start named
-# the row on all three.
-S33_R40_BAD=""
-for S33_P in '- an item\n\n    ```\n    | 0002 | Two | ACTIVE | x |\n' '> ```\n> quoted\n\n    ```\n| 0002 | Two | ACTIVE | x |\n' 'a paragraph\n    ```\n| 0002 | Two | ACTIVE | x |\n'; do
-  printf '%b' "$S33_P" > "$WORK/s33-r40.md"
-  S33_H1="$(awk "$S33_HOOK_LIVE" "$WORK/s33-r40.md" 2>/dev/null | awk "$S33_HOOK_ROW" 2>/dev/null)"
-  S33_L1="$(awk "$S33_LIB_AWK" "$WORK/s33-r40.md" | awk -F'|' 'function t(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x } NF >= 4 && toupper(t($4)) == "ACTIVE" { print t($2); exit }')"
-  [[ "$S33_H1" == "$S33_L1" ]] || S33_R40_BAD="$S33_R40_BAD [hook=${S33_H1:-none} library=${S33_L1:-none}]"
-  case "$S33_P" in -*) [[ -z "$S33_H1" ]] || S33_R40_BAD="$S33_R40_BAD [list item: hook=$S33_H1]" ;; esac
-done
-if [[ -n "$S33_HOOK_ROW" && -z "$S33_R40_BAD" ]]; then ok "0259 row 40: the session start and the library read the three pages alike, and a list item's four-space fence hides its row"
-else bad "0259 row 40: the session start and the library read the three pages alike" "${S33_R40_BAD:- no row reader found in the hook}"; fi
+if s33_copy pages; then
+  s33_attest_on; s33 git -C "$S33_D" checkout -q -b work main; s33 git -C "$S33_D" rm -q .claude/status.json
+  for S33_S in 0000-zero 0001-one 0002-two; do printf '# Spec %s\nStatus: ACTIVE\nSpec-hash: %064d\n\nbody\n' "${S33_S%%-*}" 0 > "$S33_D/specs/$S33_S.md"; done
+  mkdir -p "$S33_D/src"; echo seed > "$S33_D/src/a.js"
+  while IFS='^' read -r S33_WANT S33_PRE S33_ROWS; do
+    S33_PAR_N=$((S33_PAR_N + 1)); [[ "$S33_ROWS" == row ]] && S33_ROWS="\n$S33_ROW"
+    printf '%b%b' "$S33_PRE" "$S33_ROWS" > "$S33_D/specs/STATUS.md"; s33_c "$S33_D" "page $S33_PAR_N"
+    S33_H1="$(s33_first "$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$S33_D" s33 bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>&1 | jq -r '.hookSpecificOutput.additionalContext' | grep 'SPEC DRIFT')")"
+    echo "$S33_PAR_N" > "$S33_D/src/a.js"; s33 git -C "$S33_D" add src/a.js
+    S33_OUT="$(cd "$S33_D" && s33 git commit -qm "role code" 2>&1)"; S33_L1="$(s33_first "$(grep 'SLH-ATTEST-MISSING' <<< "$S33_OUT")")"
+    [[ "${S33_H1:-none}" == "$S33_WANT" && "${S33_L1:-none}" == "$S33_WANT" ]] || S33_PAR_BAD="$S33_PAR_BAD [page $S33_PAR_N, $S33_WANT: session ${S33_H1:-none}, commit ${S33_L1:-none}]"
+  done <<'PAGES'
+0002^^row
+0002^<!-- | 0000 | E | ACTIVE | x | -->\n^row
+0002^<!--\n| 0000 | E | ACTIVE | x |\n-->\n^row
+0002^text <!-- open\n| 0000 | E | ACTIVE | x |\nstill -->\n^row
+0002^```\n| 0000 | E | ACTIVE | x |\n```\n^row
+0002^~~~\n| 0000 | E | ACTIVE | x |\n~~~\n^row
+0002^````\n```\n| 0000 | E | ACTIVE | x |\n````\n^row
+none^```\n| 0000 | E | ACTIVE | x |\n^row
+0001^| 0001 | First | ACTIVE | x |\n^row
+0002^# Status\n\nThe fence opener on its own, indented as code:\n\n    ```\n^row
+0002^# Status\n\n- an example of a fence:\n\n      ```sh\n^row
+none^```\n| 0000 | E | ACTIVE | x |\n    ```\n^row
+0002^\t```\n^row
+none^- an item\n\n    ```\n    | 0002 | Two | ACTIVE | x |\n^
+none^> ```\n> quoted\n\n    ```\n| 0002 | Two | ACTIVE | x |\n^
+none^a paragraph\n    ```\n| 0002 | Two | ACTIVE | x |\n^
+PAGES
+else S33_PAR_BAD=" the stamped base was not built"; fi
+if [[ "$S33_PAR_N" -eq 16 && -z "$S33_PAR_BAD" ]]; then ok "0250 row 14 parity: the session start and the commit take the same spec as active on sixteen pages"
+else bad "0250 row 14 parity: the session start and the commit take the same spec as active on sixteen pages" "$S33_PAR_N pages;$S33_PAR_BAD"; fi
 fi; shard_region_end
 # <<< SHARD-END status-active-0250
 
-# >>> SHARD-BEGIN owns-driver-0250 cost=1
+# >>> SHARD-BEGIN owns-driver-0250 tier=fast cost=1
 if shard_region owns-driver-0250; then
 # Row 15. An empty driver field merged with its neighbour, so the next field was printed as the driver.
 S33_B="$WORK/s33-board"; mkdir -p "$S33_B/.claude" "$S33_B/specs"; s33 git -C "$S33_B" init -q -b main
@@ -563,17 +579,30 @@ else bad "0250 row 15: board --owns keeps an empty driver field empty" "$(grep -
 fi; shard_region_end
 # <<< SHARD-END owns-driver-0250
 
-# >>> SHARD-BEGIN strnum-0250 cost=1
+# >>> SHARD-BEGIN strnum-0250 tier=push cost=6
 if shard_region strnum-0250; then
 # Rows 31 and 32. awk compares two numeric strings as numbers, and two different 40-digit ids read as equal.
 S33_K1=1111111111111111111111111111111111111111; S33_K2=1111111111111111111111111111111111111112
-S33_NUM="$(printf '%s x c\n' "$S33_K2" | SLH_REC_DIGEST="$S33_K1" awk '$1 == ENVIRON["SLH_REC_DIGEST"] { print "EQUAL" }')"
-S33_REC="$(grep -c 'ENVIRON\["SLH_REC_DIGEST"\]' "$ROOT/scripts/trunk-audit.sh")"
-S33_RECS="$(grep -c '(\$1 "") == (ENVIRON\["SLH_REC_DIGEST"\] "")' "$ROOT/scripts/trunk-audit.sh")"
-S33_FCS="$(grep -c '(\$1 "") == (t "") && \$2 == d' "$ROOT/scripts/forge-check.sh")"
-S33_RUN="$(printf '%s x c\n' "$S33_K2" | SLH_REC_DIGEST="$S33_K1" awk '($1 "") == (ENVIRON["SLH_REC_DIGEST"] "") { print "EQUAL" }')"
-if [[ "$S33_NUM" == EQUAL && -z "$S33_RUN" && "$S33_REC" -ge 2 && "$S33_REC" -eq "$S33_RECS" && "$S33_FCS" -eq 1 ]]; then
-  ok "0250 rows 31 and 32: the record's digest and the private copy's id compare as strings (two 40-digit keys a number compare calls equal differ)"
-else bad "0250 rows 31 and 32: the digest and the id compare as strings" "numeric=$S33_NUM string=$S33_RUN record=$S33_RECS/$S33_REC forge=$S33_FCS"; fi
+S33_N="$WORK/s33-num"; mkdir -p "$S33_N/bin"
+printf '#!/bin/sh\ncase " $* " in\n  *" hash-object --stdin "*) cat >/dev/null; echo %s ;;\n  *) exec "%s" "$@" ;;\nesac\n' "$S33_K1" "$(command -v git)" > "$S33_N/bin/git"; chmod +x "$S33_N/bin/git"
+# The audit's record, with a git that answers a key of digits alone: a direct commit named clean under a key one
+# digit away is refused, and under the key itself the line is believed.
+ac_hist "$S33_N/t" 1; printf 'x\n' > "$S33_N/t/src/direct.js"; ac_commit "$S33_N/t" "feature straight on the trunk"
+S33_BAD=""; mkdir -p "$S33_N/t/.git/setlist"
+for S33_K in "$S33_K1" "$S33_K2"; do
+  printf '%s %s c\n' "$S33_K" "$(git -C "$S33_N/t" rev-parse main)" > "$(ar_rec "$S33_N/t")"; PATH="$S33_N/bin:$PATH" ar_run "$S33_N/t" --record
+  if [[ "$S33_K" == "$S33_K1" ]]; then [[ "$AR_RC" -eq 0 ]] || bad "0250 row 31 fixture: a line under the key itself is believed" "$(ac_detail "$AR_OUT")"
+  elif [[ "$AR_RC" -ne 1 ]] || ! grep -q 'SLH-DIRECT-COMMIT' <<< "$AR_OUT"; then S33_BAD="rc $AR_RC: $(ac_detail "$AR_OUT")"; fi
+done
+if [[ -z "$S33_BAD" ]]; then ok "0250 row 31: a record line under a key of digits one away from the audit's own hides no direct commit"
+else bad "0250 row 31: a record line under a key of digits one away from the audit's own hides no direct commit" "$S33_BAD"; fi
+# The forge check's private copy of a detached checkout, its two branches at commits one digit apart: the branch it
+# puts HEAD on is the one at the checkout's own commit, read from the refs it writes.
+printf '#!/bin/sh\ncase " $* " in\n  *"rev-parse -q --verify HEAD^{commit} "*) echo %s ;;\n  *"--format=%%(objectname) %%(refname) refs/heads "*) printf "%s refs/heads/main\\n%s refs/heads/topic\\n" ;;\n  *" update-ref refs/heads/"*) printf "%%s\\n" "$*" >> "%s"; exit 1 ;;\n  *) exec "%s" "$@" ;;\nesac\n' \
+  "$S33_K1" "$S33_K2" "$S33_K1" "$S33_N/refs" "$(command -v git)" > "$S33_N/bin/git"
+git -C "$S33_N/t" branch topic; git -C "$S33_N/t" checkout -q --detach
+(cd "$S33_N/t" && PATH="$S33_N/bin:$PATH" bash "$ROOT/scripts/forge-check.sh" --instance "$S33_N/t" --base main --head topic --forge none >/dev/null 2>&1)
+if grep -q "update-ref refs/heads/topic $S33_K1\$" "$S33_N/refs" 2>/dev/null; then ok "0250 row 32: the forge check's private copy takes the branch at the checkout's own commit, not one whose id is one digit away"
+else bad "0250 row 32: the forge check's private copy takes the branch at the checkout's own commit, not one whose id is one digit away" "$(cat "$S33_N/refs" 2>&1 | head -2 | cut -c1-240)"; fi
 fi; shard_region_end
 # <<< SHARD-END strnum-0250

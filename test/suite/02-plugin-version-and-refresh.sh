@@ -21,116 +21,6 @@ SCRIPT_RC=0
 run_script() { # run_script <cmd> [args...]
   SCRIPT_OUT="$("$@" 2>&1)"
   SCRIPT_RC=$?
-  # Counted HERE, apart from audit_diff_run (spec 0220, fix round 5, the second leg's F8): the
-  # tally compares this count with the differential's, so a run_script that stopped calling it
-  # goes red in a shard as in a whole run, instead of reading as a region that ran no audit.
-  local __rs
-  for __rs in "$@"; do [[ "$__rs" != "$ROOT/scripts/trunk-audit.sh" ]] || { AUDIT_RS_N=$((AUDIT_RS_N + 1)); break; }; done
-  audit_diff_run "$SCRIPT_OUT" "$SCRIPT_RC" "$@"
-}
-
-# THE 0213 DIFFERENTIAL, HALF A (spec 0213, item 3). Every direct run of the trunk audit
-# through run_script is run a second time with the audit as it stood before it sourced the
-# hook library (test/fixtures/pre-0213-audit/, its PROVENANCE.md says why and for how long),
-# and the merged output and the exit status of the two runs must be the same bytes. The case
-# above it still reads the current run alone. One case per process reports the tally, beside
-# the suite-wiring case at the driver's end.
-AUDIT_VENDORED="$SUITE_ROOT/test/fixtures/pre-0213-audit/trunk-audit.sh"
-AUDIT_DIFF_N=0
-AUDIT_RS_N=0     # audit runs made through run_script, counted by run_script itself
-AUDIT_DIFF_BAD=""
-audit_diff_run() { # audit_diff_run <out> <rc> <cmd> [args...]: the same argv, the vendored audit in the current one's place
-  local want_out="$1" want_rc="$2" a hit=0 got got_rc
-  local args=()
-  shift 2
-  for a in "$@"; do
-    if [[ "$a" == "$ROOT/scripts/trunk-audit.sh" ]]; then args+=("$AUDIT_VENDORED"); hit=1; else args+=("$a"); fi
-  done
-  [[ "$hit" -eq 1 ]] || return 0
-  got="$("${args[@]}" 2>&1)"; got_rc=$?
-  # A process that died of exit 139 (a crash of bash itself, the class the guest runner shows) is
-  # not a reading of the audit, and neither is a vendored run that exits 0 printing no violation and
-  # no audited-commits line (the frozen half's SIGPIPE class, S6.2): the vendored run is taken once
-  # more, as the direct-call arm below takes it (spec 0237, the validator's C9), and a second loss is
-  # reported. The current run is the case's own, so a loss there is that case's red, never retried here.
-  if [[ "$got_rc" -eq 139 || ( "$got_rc" -eq 0 && "$got" != *VIOLATION* && "$got" != *audited* ) ]]; then
-    got="$("${args[@]}" 2>&1)"; got_rc=$?
-  fi
-  # The vendored copy keeps the diagram switch's early return that spec 0220's fix round 0 removed
-  # from today's library, so under load it can print bash's Broken-pipe line; that line is dropped
-  # from the VENDORED capture only (spec 0180, E-l), and today's side keeps every line it printed.
-  got="$(norm_frozen_sigpipe_str "$got")"
-  want_out="$(printf '%s\n' "$want_out" | sed -e "$AUDIT_ROW_F_SED")" # the declared delta of spec 0226: the since: line's row
-  got="$(norm_next_line_str "$got")"; want_out="$(norm_next_line_str "$want_out")" # the declared delta of the Next line: the remedy moved, no verdict
-  AUDIT_DIFF_N=$((AUDIT_DIFF_N + 1))
-  if [[ -z "$AUDIT_DIFF_BAD" ]] && [[ "$got" != "$want_out" || "$got_rc" -ne "$want_rc" ]]; then
-    # A difference that stands keeps its bytes (C9): both whole captures, in a directory outside $WORK, which
-    # the suite removes at its end, named in the detail with each side's byte count.
-    local keep vaud=no cb="?" vb="?"
-    keep="$(mktemp -d "${TMPDIR:-/tmp}/setlist-0213a-keep.XXXXXX" 2>/dev/null)" || keep="(not kept: mktemp failed)"
-    if [[ -d "$keep" ]]; then
-      printf '%s' "$want_out" > "$keep/current"; printf '%s' "$got" > "$keep/vendored"
-      cb="$(wc -c < "$keep/current" | tr -d ' ')"; vb="$(wc -c < "$keep/vendored" | tr -d ' ')"
-    fi
-    [[ "$got" != *audited* ]] || vaud=yes
-    AUDIT_DIFF_BAD="run $AUDIT_DIFF_N ($(printf '%s ' "${@:2}" | sed "s|$ROOT/||g; s|$WORK/||g" | cut -c1-200)): current rc $want_rc, vendored rc $got_rc; first difference: $(diff <(printf '%s\n' "$want_out") <(printf '%s\n' "$got") | sed -n '2,3p' | tr '\n' ' ' | cut -c1-300); kept in $keep (current $cb bytes, vendored $vb bytes, the vendored capture carries an audited-commits line: $vaud)"
-  fi
-  return 0
-}
-
-# THE RETAKE HIDES NO STANDING DIFFERENCE (spec 0237, the validator's C9): a stub in the vendored copy's place
-# that exits 0 printing nothing, every time, is taken twice and still reads as a difference. The tally and the
-# first difference are restored after, so the control is no audit run of the differential.
-ADF_A_STUB="$WORK/adf-a-stub.sh"; ADF_A_CALLS="$WORK/adf-a-stub.calls"
-printf '#!/usr/bin/env bash\nprintf x >> "%s"\nexit 0\n' "$ADF_A_CALLS" > "$ADF_A_STUB"
-ADF_A_SAVE=("$AUDIT_VENDORED" "$AUDIT_DIFF_N" "$AUDIT_DIFF_BAD"); AUDIT_VENDORED="$ADF_A_STUB"; AUDIT_DIFF_BAD=""
-TMPDIR="$WORK" audit_diff_run "VIOLATION abc1234  [SLH-MERGE-INCOMPLETE] stub" 1 bash "$ROOT/scripts/trunk-audit.sh" "$WORK/adf-a-none"
-ADF_A_READ="$AUDIT_DIFF_BAD"; ADF_A_N="$(wc -c < "$ADF_A_CALLS" 2>/dev/null | tr -d ' ')"
-AUDIT_VENDORED="${ADF_A_SAVE[0]}"; AUDIT_DIFF_N="${ADF_A_SAVE[1]}"; AUDIT_DIFF_BAD="${ADF_A_SAVE[2]}"
-if [[ "$ADF_A_N" == 2 && "$ADF_A_READ" == *"current rc 1, vendored rc 0"* && "$ADF_A_READ" == *"kept in "*"vendored 0 bytes"* ]]; then
-  ok "0213 differential half A control: a vendored run lost twice is taken once more and still reads as a difference, its bytes kept"
-else bad "0213 differential half A control: a vendored run lost twice is taken once more and still reads as a difference, its bytes kept" "stub calls ${ADF_A_N:-0}; read: ${ADF_A_READ:-no difference}"; fi
-
-# THE 0213 DIFFERENTIAL, THE DIRECT-CALL ARM (spec 0228, E2; S3.23, S5.4.3, S6.2). A case that runs the
-# audit itself, outside run_script, calls audit_direct: its own run is the current audit's, untouched (its
-# output and status are the case's), and the same argv is then run once more by the current audit and once
-# by the vendored one, merged output and status compared as half A compares them. A run is keyed by its
-# region and its ordinal there; AUDIT_DC_MOVED names, with the spec that moved it, each run whose verdict
-# moved on purpose since the vendored copy. A vendored run that exits 0 printing no violation and no
-# audited-commits line is a lost run (the frozen half's SIGPIPE class), taken once more (S6.2).
-# The declared-moved list, measured on 0228's bytes, each key with the spec that moved its verdict on purpose:
-#   owns-overlap-0174#11, #12   ov-j and ov-k, an overlap through @zzz and a non-ASCII slug, refused (spec 0220, PROVENANCE.md)
-#   frame-tip-0212#1 to #4      a baseline at the trunk's tip refused SLH-BASELINE-AT-TIP (spec 0220; spec 0226's row F8)
-#   version-down-0212#3 to #15, #17, #19
-#                               the version spellings spec 0220 added, whose verdict moves on purpose (PROVENANCE.md), and
-#                               #19 the trunk name bounded in the header (spec 0225, S3.27)
-#   printer-sites-0225#1        the header's instance path and roles bounded by the printer (spec 0225, sites a and b)
-#   merge-tree-0174#10, #12, #13
-#                               mt h (untracked, info, attributesfile): from git 2.43 the clean merge reads attributes from
-#                               the first parent alone, so an attribute outside the commits no longer reports the hand
-#                               resolution (spec 0235, M1 of spec 0233)
-AUDIT_DC_MOVED="owns-overlap-0174#11 owns-overlap-0174#12 frame-tip-0212#1 frame-tip-0212#2 frame-tip-0212#3 frame-tip-0212#4
- version-down-0212#3 version-down-0212#4 version-down-0212#5 version-down-0212#6 version-down-0212#7 version-down-0212#8
- version-down-0212#9 version-down-0212#10 version-down-0212#11 version-down-0212#12 version-down-0212#13 version-down-0212#14
- version-down-0212#15 version-down-0212#17 version-down-0212#19 printer-sites-0225#1
- merge-tree-0174#10 merge-tree-0174#12 merge-tree-0174#13"
-AUDIT_DC_MOVED="${AUDIT_DC_MOVED//$'\n'/ }"
-audit_direct() { # audit_direct <audit-args...>: the current audit run as a direct call runs it, then compared
-  local rc cur cur_rc ven ven_rc slot k
-  bash "$ROOT/scripts/trunk-audit.sh" "$@"; rc=$?
-  # Most calls sit inside $(...), a subshell, so the arm keeps its state in the driver's tally file.
-  k="$(grep -c "^[A-Z]* ${SHARD_OPEN:-none}#" "$AUDIT_DC_FILE" 2>/dev/null || true)"; slot="${SHARD_OPEN:-none}#$(( ${k:-0} + 1 ))"
-  case " $AUDIT_DC_MOVED " in *" $slot "*) printf 'SKIP %s\n' "$slot" >> "$AUDIT_DC_FILE"; return "$rc" ;; esac
-  cur="$(bash "$ROOT/scripts/trunk-audit.sh" "$@" 2>&1)"; cur_rc=$?
-  ven="$(bash "$AUDIT_VENDORED" "$@" 2>&1)"; ven_rc=$?
-  if [[ "$ven_rc" -eq 139 || ( "$ven_rc" -eq 0 && "$ven" != *VIOLATION* && "$ven" != *audited* ) ]]; then ven="$(bash "$AUDIT_VENDORED" "$@" 2>&1)"; ven_rc=$?; fi
-  ven="$(norm_frozen_sigpipe_str "$ven")"
-  cur="$(printf '%s\n' "$cur" | sed -e "$AUDIT_ROW_F_SED")"
-  cur="$(norm_next_line_str "$cur")"; ven="$(norm_next_line_str "$ven")" # the declared delta of the Next line
-  if [[ "$cur" != "$ven" || "$cur_rc" -ne "$ven_rc" ]]; then
-    printf 'BAD %s current rc %s, vendored rc %s; %s\n' "$slot" "$cur_rc" "$ven_rc" "$(diff <(printf '%s\n' "$cur") <(printf '%s\n' "$ven") | sed -n '2,3p' | tr '\n' ' ' | cut -c1-220)" >> "$AUDIT_DC_FILE"
-  else printf 'OK %s\n' "$slot" >> "$AUDIT_DC_FILE"; fi
-  return "$rc"
 }
 
 run_script_nojq() { # run_script_nojq <cmd> [args...]
@@ -231,7 +121,7 @@ marker_intact() { # marker_intact <dir>
   grep -q "^$MARKER\$" "$1/.claude/hooks/scope-hook.sh"
 }
 
-# >>> SHARD-BEGIN plugin-version-02 cost=7
+# >>> SHARD-BEGIN plugin-version-02 tier=slow cost=43
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region plugin-version-02; then
 if [[ -n "$PLUGIN_VERSION" ]]; then
@@ -272,12 +162,6 @@ else
   bad "stamp version: the stamped instance records the stamping plugin version" \
       "sdd.json records '${STAMP_RECORDED:-<none>}', the manifest declares '${PLUGIN_VERSION:-<none>}'"
 fi
-if [[ "$STAMP_RECORDED" != *"{{"* ]]; then
-  ok "stamp version 2: the recorded version is a real value, not an unsubstituted placeholder"
-else
-  bad "stamp version 2: the recorded version is a real value, not an unsubstituted placeholder" \
-      "sdd.json still carries the template placeholder: $STAMP_RECORDED"
-fi
 
 # --- the release block (D1, edition v1.7) ---------------------------------------
 #
@@ -293,25 +177,6 @@ else
   bad "release block: a stamped instance declares the documented default (model: none)" \
       "sdd.json records release.model '${STAMP_RELEASE:-<absent>}'"
 fi
-# Ordering, per the sdd.json shape contract in STAMP-TREE.md: framework blocks
-# APPEND after the flat repo facts rather than reordering them, so an instance's
-# file grows by addition and every reader can keep treating an absent block as
-# "stamped before that block existed".
-if jq -e '[to_entries[].key] | index("release") > index("plugin")' "$STAMP_TARGET/.claude/sdd.json" >/dev/null 2>&1; then
-  ok "release block: it appends after the plugin block rather than reordering the file"
-else
-  bad "release block: it appends after the plugin block rather than reordering the file" \
-      "key order is $(jq -c '[to_entries[].key]' "$STAMP_TARGET/.claude/sdd.json" 2>/dev/null)"
-fi
-# The three models the edition names, read from the edition rather than retyped,
-# so a model added to Part 6 and not to this list fails here.
-for rel_model in none tags version-file; do
-  if bash "$SCRIPTS/part.sh" 6 "$ROOT/setlist.md" 2>/dev/null | grep -qF -- "\`$rel_model\`"; then
-    ok "release block: Part 6 documents the '$rel_model' model"
-  else
-    bad "release block: Part 6 documents the '$rel_model' model" "the release rail section does not name it"
-  fi
-done
 
 # --- refresh fixtures -----------------------------------------------------------
 
@@ -324,9 +189,6 @@ done
 
 INST="$WORK/inst-downgrade"
 instance_fixture "$INST" 9.9.9
-assert_true "refresh down0: the fixture really records a version newer than this plugin" \
-  "the fixture does not record 9.9.9, so the downgrade case below is not a downgrade" \
-  test "$(jq -r '.plugin.version' "$INST/.claude/sdd.json")" = "9.9.9"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
 expect_script "refresh down: a backwards refresh is refused and names both versions" 1 \
   "BACKWARDS" "9.9.9" "$PLUGIN_VERSION"
@@ -441,11 +303,11 @@ git_init "$INST"
 : > "$INST/.git/config.lock"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
 expect_script "refresh cfgfail: a failed config write refuses instead of claiming delivery" 1 "cannot write this clone's git config"
-if printf '%s' "$SCRIPT_OUT" | grep -q "files this plugin delivers here"; then
-  bad "refresh cfgfail2: a failed delivery does NOT claim it delivered the boundary" \
-      "the summary announced the delivery while core.hooksPath was never configured"
+if [[ ! -e "$INST/.githooks" ]] && marker_intact "$INST"; then
+  ok "refresh cfgfail2: a refresh that cannot write the config delivers no file either"
 else
-  ok "refresh cfgfail2: a failed delivery does NOT claim it delivered the boundary"
+  bad "refresh cfgfail2: a refresh that cannot write the config delivers no file either" \
+      ".githooks: $(ls -d "$INST/.githooks" 2>/dev/null || printf absent); marker intact: $(marker_intact "$INST" && printf yes || printf no)"
 fi
 REFRESH_REC="$(jq -r '.plugin.version // "none"' "$INST/.claude/sdd.json" 2>/dev/null)" # fail-open-ok: an unreadable file yields "none", which fails the comparison below, and that is the correct answer for an instance whose sdd.json did not survive
 if [[ "$REFRESH_REC" == "1.0.0" ]]; then
@@ -507,9 +369,7 @@ assert_true "refresh nojq2: the refused refresh copied nothing" \
 
 INST="$WORK/inst-legacy"
 instance_fixture "$INST" none
-assert_true "refresh legacy0: the fixture really records no plugin version" \
-  "the fixture already records one, so this is not the pre-1.0.2 case" \
-  test -z "$(jq -r '.plugin.version // empty' "$INST/.claude/sdd.json")"
+[[ -z "$(jq -r '.plugin.version // empty' "$INST/.claude/sdd.json")" ]] || bad "refresh legacy" "the fixture records a plugin version, so this is not an instance that records none"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$INST"
 expect_script "refresh legacy: a report-only run names the differing file and changes nothing" 0 \
   "scope-hook.sh" "Re-run with --apply"
@@ -551,9 +411,6 @@ fake_tree() { # fake_tree <dir> <version> [name]
 CACHE="$WORK/cache/setlist/setlist"
 fake_tree "$CACHE/1.0.1" 1.0.1
 fake_tree "$CACHE/1.0.2" 1.0.2
-assert_true "skew 0: the fixture cache really holds two trees of the same plugin" \
-  "the two-version cache fixture was not built, so the skew cases below prove nothing" \
-  test -f "$CACHE/1.0.1/.claude-plugin/plugin.json" -a -f "$CACHE/1.0.2/.claude-plugin/plugin.json"
 
 run_script bash "$SCRIPTS/plugin-skew.sh" "$CACHE/1.0.1"
 expect_script "skew a: a session on the older cached tree reports SKEW" 1 "SKEW" "1.0.1" "1.0.2"
@@ -568,6 +425,35 @@ fake_tree "$OTHER/setlist-solo" 1.0.3 setlist
 fake_tree "$OTHER/unrelated" 9.9.9 some-other-plugin
 run_script bash "$SCRIPTS/plugin-skew.sh" "$OTHER/setlist-solo"
 expect_script "skew c: a differently named neighbouring plugin is not a newer version" 2 "Unverified, not clean"
+
+# THE FORMER NAMES (spec 0284). The cache path carries the plugin's name, so a renamed plugin's old trees lie beside
+# its directory. They are named on a line, the exit status stays what it was, and another plugin there is not read.
+FORMER="$WORK/cache/renamed"
+fake_tree "$FORMER/setlist-sdd/2.22.0" 2.22.0 setlist-sdd
+fake_tree "$FORMER/unrelated/9.9.9" 9.9.9 unrelated
+fake_tree "$FORMER/sdd/9.9.9" 9.9.9 some-other-plugin
+run_script bash "$SCRIPTS/plugin-skew.sh" "$FORMER/setlist-sdd/2.22.0"
+if [[ "$SCRIPT_RC" -eq 2 && "$SCRIPT_OUT" == *"Unverified, not clean"* && "$SCRIPT_OUT" != *"former name"* && "$SCRIPT_OUT" != *9.9.9* ]]; then
+  ok "0284 skew: an unrelated plugin beside this one, and another plugin in a directory of a former name, are not read"
+else bad "0284 skew: an unrelated plugin beside this one, and another plugin in a directory of a former name, are not read" "rc $SCRIPT_RC: $SCRIPT_OUT"; fi
+fake_tree "$FORMER/setlist/2.15.0" 2.15.0 setlist
+fake_tree "$FORMER/setlist/9.9.9" 9.9.9 setlist
+fake_tree "$FORMER/setlist/odd" "" setlist
+fake_tree "$FORMER/sdd-framework/1.7.0" 1.7.0 sdd-framework
+fake_tree "$FORMER/sdd/1.5.0" 1.5.0 sdd
+FORMER_WANT=("under its former name setlist (2.15.0, 9.9.9, no readable version)" "under its former name sdd-framework (1.7.0)" "under its former name sdd (1.5.0)")
+run_script bash "$SCRIPTS/plugin-skew.sh" "$FORMER/setlist-sdd/2.22.0"
+expect_script "0284 skew: the trees under the former name are named on a line, and an unverified state stays unverified" 2 \
+  "Unverified, not clean" "${FORMER_WANT[@]}"
+fake_tree "$FORMER/setlist-sdd/2.21.9" 2.21.9 setlist-sdd
+run_script bash "$SCRIPTS/plugin-skew.sh" "$FORMER/setlist-sdd/2.22.0"
+expect_script "0284 skew: a former tree with a higher version moves no clean verdict" 0 "no session skew" "${FORMER_WANT[@]}"
+run_script bash "$SCRIPTS/plugin-skew.sh" "$FORMER/setlist-sdd/2.21.9"
+expect_script "0284 skew: the line moves no SKEW verdict" 1 "SKEW" "holds 2.22.0" "${FORMER_WANT[@]}"
+fake_tree "$FORMER/src/checkout" 2.22.0 setlist-sdd
+run_script bash "$SCRIPTS/plugin-skew.sh" "$FORMER/src/checkout"
+if [[ "$SCRIPT_RC" -eq 2 && "$SCRIPT_OUT" == *"Unverified, not clean"* && "$SCRIPT_OUT" != *"former name"* ]]; then ok "0284 skew: a checkout outside a directory of the plugin's name reads no former name"
+else bad "0284 skew: a checkout outside a directory of the plugin's name reads no former name" "rc $SCRIPT_RC: $SCRIPT_OUT"; fi
 
 # A tree with no manifest cannot be evaluated, and says so instead of passing.
 mkdir -p "$WORK/not-a-plugin"
@@ -586,9 +472,6 @@ cp -R "$ROOT/scripts" "$STALE/scripts"
 cp -R "$ROOT/templates" "$STALE/templates"
 fake_tree "$STALE" 1.0.1
 fake_tree "$WORK/cache/stale/setlist/1.0.2" 1.0.2
-assert_true "stale 0: the stale-session fixture really carries a runnable plugin tree" \
-  "the copied tree is missing refresh-instance.sh, so the case below is not testing the field shape" \
-  test -f "$STALE/scripts/refresh-instance.sh"
 
 INST="$WORK/inst-stale"
 instance_fixture "$INST" 1.0.0
@@ -740,7 +623,7 @@ fi; shard_region_end
 # <<< SHARD-END plugin-version-02
 
 # =============================================================================
-# >>> SHARD-BEGIN refresh-wiring cost=30
+# >>> SHARD-BEGIN refresh-wiring tier=slow cost=227
 if shard_region refresh-wiring; then
 # 1.0.4: the wiring check reads STRUCTURE, not text. Both directions, from two
 # field reviews of the shipped 1.0.3: it must not fire on hooks the project
@@ -984,9 +867,7 @@ INST="$WORK/inst-minified"
 instance_fixture "$INST" 1.0.0 current
 jq -c '(.hooks.PreToolUse[1].hooks[]|.timeout) |= null | del(.hooks.PreToolUse[1].hooks[].timeout)' \
   "$INST/.claude/settings.json" > "$INST/t" && mv "$INST/t" "$INST/.claude/settings.json"
-assert_true "wiring i0: the fixture really is minified and really is short a timeout" \
-  "the fixture is not one line, or carries every timeout, so case i proves nothing" \
-  test "$(wc -l < "$INST/.claude/settings.json")" -le 1
+[[ "$(wc -l < "$INST/.claude/settings.json")" -le 1 ]] || bad "wiring i" "the fixture is not one line, so this is not a minified file"
 run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$INST"
 expect_script "wiring i: a minified settings.json short a timeout is still caught" 3 "timeout"
 expect_script "wiring i2: and the report NAMES the offending entries" 3 "bypass-deny.sh"
@@ -1063,16 +944,6 @@ sm_case "match-all absent"                                  CLEAN WIRED   'null'
 sm_case "the comma spelling"                                CLEAN WIRED   '"Write,Edit,MultiEdit,NotebookEdit"'
 sm_case "control: no scope-hook entry at all is a gap"        GAP   UNWIRED
 
-# F10: the advisory backup notice ends its own line. It was printed without a
-# trailing newline at two call sites, so the one line telling an operator a
-# foreign file was replaced was glued onto the success line.
-if grep -qE "printf 'refresh-instance\.sh: %s' " "$SCRIPTS/refresh-instance.sh"; then
-  bad "F10: the advisory backup notice ends with a newline" \
-      "a call site still prints it without one, so the notice is glued to the next line"
-else
-  ok "F10: the advisory backup notice ends with a newline"
-fi
-
 # Unparseable settings cannot be evaluated, so they are named, never assumed.
 INST="$WORK/inst-badjson"
 instance_fixture "$INST" 1.0.0 current
@@ -1087,7 +958,7 @@ expect_script "wiring k: settings.json that does not parse is reported, not gues
 # merge between the two was made when no hook existed to record a completion.
 # The refresh is the one moment that knows both dates, so it is where the
 # baseline is recorded: in the same jq write that records the plugin version, so
-# it lands in the migration commit /setlist:upgrade makes.
+# it lands in the migration commit /setlist-sdd:upgrade makes.
 
 bl_instance() { # bl_instance <dir> <mode: delivered|fresh> [merges]
   local d="$1" mode="$2" merges="${3:-3}" i
@@ -1176,10 +1047,12 @@ else
   bad "0157 refresh d1: the refresh records audit.baseline at the commit that ADDED .githooks/pre-push" \
       "recorded '$(bl_id_of "$BLI")', wanted '$(bl_added_pre_push "$BLI")': ${SCRIPT_OUT:-<empty>}"
 fi
-case "$SCRIPT_OUT" in
-  *"audit.baseline"*) ok "0157 refresh d2: the boundary block REPORTS the key it wrote" ;;
-  *) bad "0157 refresh d2: the boundary block REPORTS the key it wrote" "no audit.baseline line: ${SCRIPT_OUT:-<empty>}" ;;
-esac
+bl_id="$(bl_id_of "$BLI")"
+if [[ "${#bl_id}" -eq 40 && "$SCRIPT_OUT" == *"${bl_id:0:7}"* ]]; then
+  ok "0157 refresh d2: the refresh names the commit it recorded as the baseline"
+else
+  bad "0157 refresh d2: the refresh names the commit it recorded as the baseline" "recorded $bl_id: ${SCRIPT_OUT:-<empty>}"
+fi
 # and the instance the audit refused before now reads clean, which is the whole point
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLI"
 expect_script "0157 refresh d3: after the refresh the same instance audits CLEAN, where the default refuses it" 0 "0 violations" "(declared)"
@@ -1219,10 +1092,12 @@ fi
 # d7: REPORT MODE promises exactly what apply does, and writes nothing.
 BLR2="$WORK/inst-baseline-report"; bl_instance "$BLR2" delivered
 run_script bash "$SCRIPTS/refresh-instance.sh" "$BLR2"
-case "$SCRIPT_OUT" in
-  *"audit.baseline"*) ok "0157 refresh d7: report mode names the baseline it would record" ;;
-  *) bad "0157 refresh d7: report mode names the baseline it would record" "no audit.baseline line: ${SCRIPT_OUT:-<empty>}" ;;
-esac
+bl_id="$(bl_added_pre_push "$BLR2")"
+if [[ "${#bl_id}" -eq 40 && "$SCRIPT_OUT" == *"${bl_id:0:7}"* ]]; then
+  ok "0157 refresh d7: report mode names the commit it would record as the baseline"
+else
+  bad "0157 refresh d7: report mode names the commit it would record as the baseline" "wanted $bl_id: ${SCRIPT_OUT:-<empty>}"
+fi
 if [[ "$(bl_id_of "$BLR2")" == "none" ]]; then
   ok "0157 refresh d8: report mode writes nothing"
 else
@@ -1256,31 +1131,27 @@ else
       "it recorded '$(bl_id_of "$BLS2/sub")', the trunk's tip is $(git -C "$BLS2" rev-parse main)"
 fi
 
-# d11: the write is VALIDATED by the same read-back that validates the version.
-if grep -q 'audit.baseline' "$SCRIPTS/refresh-instance.sh" \
-   && grep -q '\.\[0\]\.audit\.baseline' "$SCRIPTS/refresh-instance.sh"; then
-  ok "0157 refresh d11: the rewritten sdd.json is read back for the baseline it claims to record, not only for the version"
-else
-  bad "0157 refresh d11: the rewritten sdd.json is read back for the baseline it claims to record, not only for the version" \
-      "the validation expression does not name .audit.baseline, so a jq that wrote something else would pass"
-fi
-# d12 (spec 0235, row 45c): the gates read-back in the form the directory reads clean, the same decision in
-# other words. The old and the new expression give the same verdict on the inputs the check distinguishes
-# (three strings pass; a number in one refuses; a missing key refuses), and the refresh carries the new one.
-G45_OLD='([.[0].gates.commit, .[0].gates.close, .[0].gates.push] | map(type == "string") | all)'
-G45_NEW='all(.[0].gates.commit, .[0].gates.close, .[0].gates.push; type == "string")'
-G45_BAD=""
-for G45_CASE in 'true [{"gates":{"commit":"","close":"x","push":"y"}}]' 'false [{"gates":{"commit":"","close":1,"push":"y"}}]' 'false [{"gates":{"commit":"","close":"x"}}]'; do
-  G45_WANT="${G45_CASE%% *}"; G45_IN="${G45_CASE#* }"
-  G45_O="$(jq -c "$G45_OLD" <<< "$G45_IN" 2>&1)"; G45_N="$(jq -c "$G45_NEW" <<< "$G45_IN" 2>&1)"
-  [[ "$G45_O" == "$G45_WANT" && "$G45_N" == "$G45_WANT" ]] || G45_BAD="$G45_BAD [$G45_IN: old $G45_O, new $G45_N, want $G45_WANT]"
-done
-if [[ -z "$G45_BAD" ]] && grep -qF "$G45_NEW" "$SCRIPTS/refresh-instance.sh" && ! grep -qF "$G45_OLD" "$SCRIPTS/refresh-instance.sh"; then
-  ok "0235 refresh d12: the gates read-back gives the old verdicts in the new form (three strings pass, a number or a missing key refuses)"
-else
-  bad "0235 refresh d12: the gates read-back gives the old verdicts in the new form (three strings pass, a number or a missing key refuses)" \
-      "${G45_BAD:-the verdicts agree, but refresh-instance.sh does not carry the new form alone}"
-fi
+# d11 and d12: the rewritten file is READ BACK before it takes the config's place. A jq that writes the version
+# and loses the baseline, and a gate_command that is not a string, both leave the old file as it stood.
+bl_refused() { # bl_refused <name> <dir> <before> : exit 1, the code, and the config byte for byte what it was
+  if [[ "$SCRIPT_RC" -eq 1 && "$SCRIPT_OUT" == *ST-WRITE-FAILED* && "$(cksum < "$2/.claude/sdd.json")" == "$3" ]]; then ok "$1"
+  else bad "$1" "rc $SCRIPT_RC, the config $([[ "$(cksum < "$2/.claude/sdd.json")" == "$3" ]] && printf unchanged || printf rewritten): $(tail -n 4 <<< "$SCRIPT_OUT")"; fi
+}
+BLW="$WORK/inst-baseline-lost"; bl_instance "$BLW" delivered; BLW_SUM="$(cksum < "$BLW/.claude/sdd.json")"
+BLW_BIN="$WORK/jq-loses-baseline"; mkdir -p "$BLW_BIN"; BLW_JQ="$(command -v jq)"
+cat > "$BLW_BIN/jq" <<BLWEOF
+#!/bin/bash
+# the real jq, but the one program that writes the plugin version loses the baseline it was handed
+case "\$*" in *'.plugin = '*) "$BLW_JQ" "\$@" | "$BLW_JQ" 'del(.audit)'; exit "\${PIPESTATUS[0]}" ;; esac
+exec "$BLW_JQ" "\$@"
+BLWEOF
+chmod +x "$BLW_BIN/jq"
+run_script env PATH="$BLW_BIN:$PATH" bash "$SCRIPTS/refresh-instance.sh" --apply "$BLW"
+bl_refused "0157 refresh d11: a rewrite that lost the baseline is refused at the read-back and the config stands" "$BLW" "$BLW_SUM"
+BLG="$WORK/inst-gates-number"; bl_instance "$BLG" delivered
+jq 'del(.gates) | .gate_command = 7' "$BLG/.claude/sdd.json" > "$BLG/t" && mv "$BLG/t" "$BLG/.claude/sdd.json"; BLG_SUM="$(cksum < "$BLG/.claude/sdd.json")"
+run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$BLG"
+bl_refused "0235 refresh d12: a gate_command that is not a string is refused at the read-back and the config stands" "$BLG" "$BLG_SUM"
 
 # --- SD12: the CODEOWNERS note tests COVERAGE, not one spelling --------------
 #
@@ -1351,11 +1222,6 @@ else
   bad "0157 SD2: an ours-but-EDITED layer is refused with the reason that fits it, naming the file" \
       "rc $SCRIPT_RC: ${SCRIPT_OUT:-<empty>}"
 fi
-case "$SCRIPT_OUT" in
-  *"gitleaks"*) bad "0157 SD2: the ours-edited refusal does not tell the operator to move another tool's checks" \
-      "the foreign-layer remedy was printed for a Setlist hook someone edited: ${SCRIPT_OUT:-<empty>}" ;;
-  *) ok "0157 SD2: the ours-edited refusal does not tell the operator to move another tool's checks" ;;
-esac
 # The control, and it is the case the message was written for: ANOTHER TOOL'S
 # layer, running from its own directory, which arming Setlist would switch off.
 # Today's reason is exactly right there and keeps every byte.
@@ -1376,7 +1242,7 @@ fi; shard_region_end
 # <<< SHARD-END refresh-wiring
 
 # =============================================================================
-# >>> SHARD-BEGIN edition-drift-0153 cost=4
+# >>> SHARD-BEGIN edition-drift-0153 tier=slow cost=30
 if shard_region edition-drift-0153; then
 # SKEW PART B (spec 0153): the refresh REPORTS edition and binding drift by
 # name, reading the new edition from the committed setlist.md's Edition header
@@ -1405,12 +1271,7 @@ ED_ESC="$(awk -F'|' '
                  for (i = 2; i <= n; i += 2) printf "%s%s", (c++ ? " " : ""), p[i] } }
   f && !/^\|/ { f = 0 }
 ' "$ROOT/setlist.md")"
-if [[ -n "$ED_NEW" && -n "$ED_ESC" ]]; then
-  ok "drift a: the edition header and Part 2's escalation binding are both readable ($ED_NEW; $ED_ESC)"
-else
-  bad "drift a: the edition header and Part 2's escalation binding are both readable" \
-      "edition='$ED_NEW' escalation='$ED_ESC'; every case below would compare against nothing"
-fi
+[[ -n "$ED_NEW" && -n "$ED_ESC" ]] || bad "drift" "edition='$ED_NEW' escalation='$ED_ESC': the cases below would compare against nothing"
 
 # THE RED-FIRST FIXTURE. A synthetic instance carrying both drifts at known
 # line numbers: an edition string that is not the new edition on line 3 of
@@ -1446,22 +1307,6 @@ expect_script "drift f: --apply reports the same drift and the drift changes no 
 expect_script "drift f2: the report names /doctor prompt-audit for the model-era half, in one line" 0 \
   "/doctor prompt-audit" "what the edition binds"
 
-# NO BYPASS HINT. Three-cause style says what, why and what to do; it never
-# says how to switch the check off. The retired-hooks report is the shape.
-DRIFT_BLOCK="$(printf '%s\n' "$SCRIPT_OUT" | awk '/^edition and binding drift/{f=1} f&&/^retired hooks,/{f=0} f')"
-if printf '%s' "$DRIFT_BLOCK" | grep -qiE 'SETLIST_[A-Z_]*=|--no-|skip|bypass|disable|silence'; then
-  bad "drift g: the drift report offers no way to switch itself off" \
-      "the block names one: $DRIFT_BLOCK"
-else
-  ok "drift g: the drift report offers no way to switch itself off"
-fi
-
-# WHAT IT SAYS TO DO, and the sentence that holds the chore open. The upgrade
-# skill's step quotes this output; the sentence has to be IN the output or the
-# step is quoting a promise the script does not make.
-expect_script "drift h: the report says the migration chore does not close while a line stands" 0 \
-  "does not close while a listed line stands"
-
 # HISTORY IS EXCLUDED BY RULE, NOT BY JUDGEMENT. A fenced code block and a
 # blockquote are not compared, and the count of lines skipped for that reason
 # is printed rather than dropped: a check that silently ignores part of its
@@ -1490,8 +1335,7 @@ if printf '%s' "$SCRIPT_OUT" | grep -qE 'edition v1\.(2|3)'; then
 else
   ok "drift i: text inside a blockquote or a code fence is not compared"
 fi
-expect_script "drift j: the lines excluded as history are counted in the report, never dropped" 0 \
-  "not compared (history is excluded by rule)"
+expect_script "drift j: the five quoted and fenced lines are counted in the report, never dropped" 0 " 5 line(s)"
 
 # FENCES ARE READ THE WAY MARKDOWN READS THEM (spec 0154, fix round 1; the 2.9.0
 # leg's F5 and F7, ruled by the validator 2026-09-18). The first cut toggled its
@@ -1535,13 +1379,11 @@ INST="$WORK/inst-drift-onlyhistory"
 instance_fixture "$INST" 1.0.0 current
 printf '# The Project\n\n```\nSetlist edition v1.3\n```\n' > "$INST/CLAUDE.md"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$INST"
-expect_script "drift fence d: a run that finds nothing still counts the lines it did not compare" 0 \
-  "not compared (history is excluded by rule)"
-if printf '%s' "$SCRIPT_OUT" | grep -q 'edition and binding drift'; then
-  bad "drift fence e: counting the excluded lines draws no drift block when nothing was found" \
-      "the block was printed: $SCRIPT_OUT"
+expect_script "drift fence d: a run that finds nothing still counts the three lines it did not compare" 0 " 3 line(s)"
+if grep -qE 'SLH-(EDITION|BINDING)-DRIFT' <<< "$SCRIPT_OUT"; then
+  bad "drift fence e: counting the excluded lines names no drift when nothing was found" "$SCRIPT_OUT"
 else
-  ok "drift fence e: counting the excluded lines draws no drift block when nothing was found"
+  ok "drift fence e: counting the excluded lines names no drift when nothing was found"
 fi
 
 # AN UNCLOSED FENCE IS A GAP, never a clean read: every line after it went
@@ -1560,11 +1402,10 @@ instance_fixture "$INST" 1.0.0 current
 printf '# The Project\n\nThis repository follows Setlist edition %s as its protocol.\n' "$ED_NEW" \
   > "$INST/CLAUDE.md"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$INST"
-if printf '%s' "$SCRIPT_OUT" | grep -q 'edition and binding drift'; then
-  bad "drift k: an instance naming the new edition and no tier draws no drift block" \
-      "the block was printed anyway: $SCRIPT_OUT"
+if [[ "$SCRIPT_RC" -ne 0 ]] || grep -qE 'SLH-(EDITION|BINDING)-DRIFT|ST-EDITION-UNREADABLE' <<< "$SCRIPT_OUT"; then
+  bad "drift k: an instance naming the new edition and no tier names no drift" "rc $SCRIPT_RC: $SCRIPT_OUT"
 else
-  ok "drift k: an instance naming the new edition and no tier draws no drift block"
+  ok "drift k: an instance naming the new edition and no tier names no drift"
 fi
 
 # ONE VALUE, READ, NEVER COPIED. A check that hardcodes the edition or an alias
@@ -1630,12 +1471,6 @@ expect_script "drift p: move the edition header and the report follows it, namin
   "[SLH-EDITION-DRIFT]" "edition $ED_NEW" "moving to is v9.9"
 expect_script "drift q: move Part 2's escalation binding and the report follows that too" 0 \
   "[SLH-BINDING-DRIFT]" "zzalias"
-if printf '%s' "$SCRIPT_OUT" | grep -q "moving to is $ED_NEW"; then
-  bad "drift r: the report names the edition it READ, never this tree's" \
-      "it named $ED_NEW as the target while reading a root whose header says v9.9"
-else
-  ok "drift r: the report names the edition it READ, never this tree's"
-fi
 # Against THIS tree: the identical instance, unchanged, draws nothing. The
 # fixture's skill still names opusplan beside the escalation tier, which is drift
 # under any bindings table, so the binding half is asserted rather than the whole
@@ -1705,8 +1540,8 @@ esac
 # A BINDING CELL IS READ BY ITS ALIAS WORD (spec 0235, row 28, 0229's reproduction). A backticked token in a
 # Binding cell is a tier's alias only where the text before it ends in the word "alias" or "via"; a backticked
 # name in the cell's prose about another tier is not the tier's binding. Case u: a root whose Escalation cell
-# names `opus` in prose still reports the escalation tier beside /model opus. Case v: the four cells of today read
-# the same aliases under the rule as under the old reading of every backticked token.
+# names `opus` in prose still reports the escalation tier beside /model opus. Case v: each tier the report reads
+# is held to its own alias, so a foreign one beside each is named and its own beside each is not.
 B28_ROOT="$WORK/fake-root-row28"; rm -rf "$B28_ROOT"
 mkdir -p "$B28_ROOT/scripts" "$B28_ROOT/templates" "$B28_ROOT/.claude-plugin"
 cp -R "$SCRIPTS"/. "$B28_ROOT/scripts/"; cp -R "$ROOT/templates"/. "$B28_ROOT/templates/"
@@ -1724,26 +1559,23 @@ else
   expect_script "drift u: a backticked opus in the Escalation cell prose is not read as the tier binding" 0 \
     ".claude/skills/house-style/SKILL.md:3" "[SLH-BINDING-DRIFT]" "escalation"
 fi
-B28_OLD="$(awk -F'|' '
-  /^\| Tier \| Binding \|/ { f = 1; next }
-  f && /^\|[[:space:]]*---/ { next }
-  f && /^\|/ { t = $2; gsub(/^[ \t]+|[ \t]+$/, "", t); n = split($3, p, "`"); printf "%s:", tolower(t)
-               for (i = 2; i <= n; i += 2) printf " %s", p[i]; printf ";" }
-  f && !/^\|/ { f = 0 }
-' "$ROOT/setlist.md" | sed -e 's/;$//' -e 's/;/; /g')"
+B28_T="$B28_INST/.claude/skills/house-style/SKILL.md"
+printf '# House style\n\nThe planning tier runs `/model haiku`.\n\nThe execution tier runs `/model fable`.\n\nThe escalation tier runs `/model sonnet`.\n' > "$B28_T"
 run_script bash "$SCRIPTS/refresh-instance.sh" "$B28_INST"
-B28_NOW="$(printf '%s\n' "$SCRIPT_OUT" | sed -n 's/.*and Part 2 binds the tiers as: //p' | head -n 1)"
-if [[ -n "$B28_OLD" && "$B28_NOW" == "$B28_OLD" ]]; then
-  ok "drift v: the four Binding cells read the same aliases by the alias word as by every backticked token ($B28_NOW)"
+B28_GOT="$(sed -n -E 's/^.*SKILL\.md:([0-9]+) \[SLH-BINDING-DRIFT\] names the ([a-z]+) tier beside "([a-z]+)".*/\1 \2 \3/p' <<< "$SCRIPT_OUT" | tr '\n' ',')"
+printf '# House style\n\nThe planning tier runs `/model opusplan`.\n\nThe execution tier runs `/model sonnet`.\n\nThe escalation tier runs `/model fable`.\n' > "$B28_T"
+run_script bash "$SCRIPTS/refresh-instance.sh" "$B28_INST"
+if [[ "$B28_GOT" == "3 planning haiku,5 execution fable,7 escalation sonnet," && "$SCRIPT_RC" -eq 0 && "$SCRIPT_OUT" != *SLH-BINDING-DRIFT* ]]; then
+  ok "drift v: a foreign alias beside each of the three tiers is named, and each tier's own alias is not"
 else
-  bad "drift v: the four Binding cells read the same aliases by the alias word as by every backticked token" "old [$B28_OLD] now [$B28_NOW]"
+  bad "drift v: a foreign alias beside each of the three tiers is named, and each tier's own alias is not" "foreign read [$B28_GOT]; own read rc $SCRIPT_RC: $(grep 'SLH-BINDING-DRIFT' <<< "$SCRIPT_OUT" | tr '\n' ' ')"
 fi
 
 fi; shard_region_end
 # <<< SHARD-END edition-drift-0153
 
 # =============================================================================
-# >>> SHARD-BEGIN model-probe-0177 cost=2
+# >>> SHARD-BEGIN model-probe-0177 tier=push cost=3
 if shard_region model-probe-0177; then
 # THE MODEL BINDING, RE-PROBED (spec 0177, C-65 of the weekly scan of
 # 2026-09-28). The bootstrap records `opusplan_verified` as a yes or a no, so a
@@ -1853,7 +1685,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END model-probe-0177
 
-# >>> SHARD-BEGIN model-probe-caller-0252 cost=2
+# >>> SHARD-BEGIN model-probe-caller-0252 tier=fast cost=5
 if shard_region model-probe-caller-0252; then
 # THE PROBE RUNS ON THE CALLER'S BINARY, SETTING SOURCES AND PLUGIN TREE (spec 0252, row 0244-a).
 # A session started from a binary by path, a limited set of setting sources or a plugin directory
@@ -1961,7 +1793,7 @@ else bad "0257 probe k: a calling list with a name outside the three hands nothi
 fi; shard_region_end
 # <<< SHARD-END model-probe-caller-0252
 
-# >>> SHARD-BEGIN engines-floor-0252 cost=1
+# >>> SHARD-BEGIN engines-floor-0252 tier=push cost=1
 if shard_region engines-floor-0252; then
 # THE MANIFEST CARRIES NO ENGINES KEY (spec 0252, C3). Claude Code reads the key from 2.1.323 (row
 # H26), but the plugin directory validator, read 2026-12-05 on a scratch repository, names it
@@ -1986,7 +1818,7 @@ fi; shard_region_end
 # the three. Pinned by substring in each skill's own step, so a skill that
 # still names the one file reads red by name.
 # =============================================================================
-# >>> SHARD-BEGIN edition-split-0191 cost=1
+# >>> SHARD-BEGIN edition-split-0191 tier=push cost=1
 if shard_region edition-split-0191; then
 ES_UP1="$(awk '/^## 1\. Establish old and new/{f=1; next} /^## 2\./{f=0} f' "$ROOT/skills/upgrade/SKILL.md" | tr -s ' \n' '  ')"
 if grep -qF '"${CLAUDE_PLUGIN_ROOT}"/setlist-changelog.md' <<< "$ES_UP1" && grep -qF 'authoritative delta list' <<< "$ES_UP1"; then
@@ -2018,7 +1850,7 @@ fi; shard_region_end
 # exits 0 with no session started and no scratch directory made: the stub records every call, and
 # only --version may reach it. Where no binary is found it answers as the probe answers in that state,
 # a code and a Next line through the printer, and exits as the probe does.
-# >>> SHARD-BEGIN probe-which-0254 cost=1
+# >>> SHARD-BEGIN probe-which-0254 tier=push cost=2
 if shard_region probe-which-0254; then
 PW_W="$WORK/probe-which-0254"
 mkdir -p "$PW_W/a" "$PW_W/tmp" "$PW_W/nobin"

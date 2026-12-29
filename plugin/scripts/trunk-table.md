@@ -6,8 +6,8 @@ starts, which claims are asked, and what is reported. `pre-push` resolves each p
 table and acts on them, and names the rows it took on one line of its output; the audit names its
 row of table F on its `since:` line. The suite reads this file and checks that every combination of
 each table's domain falls in exactly one row, and runs a case per row. A decision the hooks take
-that no row names is a defect of the hooks or of this file. Known limitations names the rows that
-are boundaries.
+that no row names is a defect of the hooks or of this file. Known limitations names the boundary
+rows a user can act on.
 
 How to read it. Each table opens with a `domain` line: its dimensions, each with every value it can
 take, and after the `;` which pushes enter it. A row's second cell is its condition: `key=value`

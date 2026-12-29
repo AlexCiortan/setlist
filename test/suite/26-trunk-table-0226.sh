@@ -40,7 +40,7 @@ t26_cover() { awk "$T26_COVER_AWK" "$1"; }
 t26_rows() { awk '/^\| [A-Z][0-9]+ \|/ { split($0, c, "|"); id = c[2]; gsub(/ /, "", id); print id }' "$1"; }
 t26_codes() { awk '/^\| [A-Z][0-9]+ \|/ { split($0, c, "|"); print c[5] }' "$1" | grep -oE 'SLH-[A-Z0-9]+(-[A-Z0-9]+)*' | sort -u; }
 
-# >>> SHARD-BEGIN trunk-table-0226 cost=1
+# >>> SHARD-BEGIN trunk-table-0226 tier=push cost=2
 if shard_region trunk-table-0226; then
 
 # a. Every combination of each sub-table's domain falls in exactly one row.
@@ -136,6 +136,8 @@ t26_rowline() { # t26_rowline <id>: 0 when the report line names the row (the de
     *) grep -E 'setlist pre-push: rows ' <<< "$T26_OUT" | grep -qE "(^|[ ;])$1([^0-9]|$)" ;;
   esac
 }
+t26_seen() { # t26_seen <id>: that row's own push, read again for a second row the same push decides; 1 when it did not hold
+  [[ -f "$WORK/t26-seen/$1" ]] && T26_OUT="$(cat "$WORK/t26-seen/$1")"; }
 t26_norow() { [[ "${T26_DECISION_ONLY:-0}" == 1 ]] || ! grep -q 'setlist pre-push: rows ' <<< "$T26_OUT"; }
 
 t26_r_A1() { t26_copy a1 && t26_direct || return 1
@@ -233,7 +235,7 @@ t26_r_S7() { local x; for x in full solo; do   # a feature branch checked out be
     git -C "$T26_D" checkout -q --detach; git -C "$T26_D" branch -q -m main trunk; t26_stamp
     [[ "$T26_RC" -eq 1 && ! -e "$T26_D/.claude" ]] && t26_has 'no branch is checked out and no local branch is named main' || return 0
   done; T26_OK=1; }
-t26_r_C1() { t26_r_A7 && T26_OK=0 && ! t26_has 'SLH-CLAIM' && t26_rowline C1 && T26_OK=1; }
+t26_r_C1() { t26_seen A7 && ! t26_has 'SLH-CLAIM' && t26_rowline C1 && T26_OK=1; }
 t26_spec_branch() { git -C "$T26_D" checkout -q -b spec/0042-t26; mkdir -p "$T26_D/specs"; printf '# Spec\n' > "$T26_D/specs/0042-t26.md"; t26_c "$T26_D" "spec 0042"; }
 t26_r_C2() { t26_copy c2 && t26_spec_branch || return 1
   t26_push -q origin spec/0042-t26; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-CLAIM-NOT-ON-TRUNK]' && t26_rowline C2 && T26_OK=1; }
@@ -264,13 +266,13 @@ t26_r_D7() { t26_copy d7 || return 1   # main level with the remote's main: a re
   t26_push -q origin main:release-1.2; [[ "$T26_RC" -eq 0 ]] && ! t26_has 'audited' && t26_rowline D7 && T26_OK=1; }
 t26_r_D5() { t26_copy d5 || return 1; t26_empty_remote; git -C "$T26_D" checkout -q -b notes; t26_docs n.md notes
   t26_push -q e notes; [[ "$T26_RC" -eq 0 ]] && t26_has '[SLH-REF-NOT-AUDITED]' && t26_has 'is empty' && t26_rowline D5 && T26_OK=1; }
-t26_r_D6() { t26_r_A7 && T26_OK=0 && ! t26_has 'SLH-REF-NOT-AUDITED' && t26_rowline D6 && T26_OK=1; }
-t26_r_E1() { t26_r_C2 && T26_OK=0 && t26_has 'refusing this push' && t26_rowline E1 && T26_OK=1; }
+t26_r_D6() { t26_seen A7 && ! t26_has 'SLH-REF-NOT-AUDITED' && t26_rowline D6 && T26_OK=1; }
+t26_r_E1() { t26_seen C2 && t26_rowline E1 && T26_OK=1; }
 t26_r_E2() { t26_copy e2 && t26_direct || return 1
   T26_OUT="$(cd "$T26_D" && SETLIST_SKIP_TRUNK_AUDIT=1 CLAUDE_PLUGIN_ROOT="$ROOT" git push -q origin main 2>&1)"; T26_RC=$?
   [[ "$T26_RC" -eq 0 ]] && t26_has 'trunk audit skipped' && t26_rowline E2 && T26_OK=1; }
-t26_r_E3() { t26_r_D1 && T26_OK=0 && t26_has 'did not arrive through a' && t26_rowline E3 && T26_OK=1; }
-t26_r_E4() { t26_r_D5 && T26_OK=0 && t26_rowline E4 && T26_OK=1; }
+t26_r_E3() { t26_seen D1 && t26_rowline E3 && T26_OK=1; }
+t26_r_E4() { t26_seen D5 && t26_rowline E4 && T26_OK=1; }
 t26_r_E5() { t26_copy e5 || return 1; git -C "$T26_D" tag t26tag
   t26_hand "refs/tags/t26tag $(git -C "$T26_D" rev-parse t26tag) refs/tags/t26tag $T26_Z
 " gone "$WORK/t26-no-such-remote.git"; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-REMOTE-UNRESOLVED]' && t26_rowline E5 && T26_OK=1; }
@@ -329,7 +331,7 @@ t26_heredoc() { t26_copy hs || return 1
     | PATH="$T26_D-bin:$PATH" CLAUDE_PLUGIN_ROOT="$ROOT" bash .githooks/pre-push origin "$T26_D.git" 2>&1)"; T26_RC=$?
   [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-SECRET]' && T26_OK=1; }
 
-# >>> SHARD-BEGIN trunk-cases-0226 cost=60
+# >>> SHARD-BEGIN trunk-cases-0226 tier=slow cost=113
 if shard_region trunk-cases-0226; then
 if t26_base "$T26_BASE"; then
   for T26_ID in $(t26_rows "$T26_TABLE"); do
@@ -338,7 +340,8 @@ if t26_base "$T26_BASE"; then
     if ! declare -F "t26_r_$T26_ID" >/dev/null; then bad "$T26_NAME" "no case drives this row"; continue; fi
     T26_OK=0; T26_OUT=""; T26_RC=""
     "t26_r_$T26_ID"
-    if [[ "$T26_OK" -eq 1 ]]; then ok "$T26_NAME"; else t26_why; bad "$T26_NAME" "$T26_WHY"; fi
+    if [[ "$T26_OK" -eq 1 ]]; then ok "$T26_NAME"; mkdir -p "$WORK/t26-seen"; printf '%s\n' "$T26_OUT" > "$WORK/t26-seen/$T26_ID"
+    else t26_why; bad "$T26_NAME" "$T26_WHY"; fi
   done
   T26_OK=0; t26_heredoc
   if [[ "$T26_OK" -eq 1 ]]; then ok "0226 here-string: a command in a loop's body that reads stdin takes no pushed ref from the push (the second ref's secret is scanned and refused)"

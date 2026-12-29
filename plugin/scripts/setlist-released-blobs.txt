@@ -306,3 +306,15 @@ setlist.md	c2310ae4fad761c8d97ceec9a40e91f2bdff6a9d	copy	2.19.0
 setlist-changelog.md	e8a2edc78766a66a390d0b1fe8bfdd23345b3c79	copy	2.20.0
 setlist-operations.md	41441c662fca21e46cffc5126ab2ba629514bed1	copy	2.20.0
 setlist.md	cc905f00d83a46492d3ab52d10891ee67c221a33	copy	2.20.0
+.claude/hooks/forge-check.sh	d0030c65b39529946f289ce7ff74eef84b85daac	copy	2.21.0
+.claude/hooks/regrounding-hook.sh	77124bbe5df425ac8456515f3b7a4a1c9ec77804	copy	2.21.0
+.claude/hooks/scope-hook.sh	3454f83a504694f7d26391002dc5eee6aa83b62b	copy	2.21.0
+.claude/hooks/trunk-audit.sh	7a28736d21274663a4000c32471e0e13af43a506	copy	2.21.0
+.githooks/pre-commit	760b45eda310c7e2e16d5ece472874d16eff9dca	copy	2.21.0
+.githooks/pre-merge-commit	45b57591926fa8eb0e6165f75c3733ddee95d252	copy	2.21.0
+.githooks/pre-push	fe1ac1b4f2f7bb53cebd06b3b87d3bbc824df8c6	copy	2.21.0
+.githooks/setlist-hook-lib.sh	94bf5d67c6df88da47e12e1457d9a1db85ac0cfe	copy	2.21.0
+.github/workflows/setlist-forge-check.yml	93879a99e2dfa01c340bd373c69cbdfdda74ca4f	copy	2.21.0
+setlist-changelog.md	7f89579b79126e1ad608f2bd054f9bfe74161aef	copy	2.21.0
+setlist-operations.md	ea41bc0acdb21ef7a6053aacb7212afabf4de594	copy	2.21.0
+setlist.md	2bc09b0917abd398c775420d4731977ea5d6173b	copy	2.21.0

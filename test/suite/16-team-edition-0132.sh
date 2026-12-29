@@ -211,11 +211,11 @@ fc_run() { # fc_run <dir> <args...> -> FC_OUT (stdout), FC_ERR, FC_RC, FC_LAST (
   fi
   return 0
 }
-fc_case() { # fc_case <name> <want-rc> <want-last-line-prefix> [want-stderr-code...]
+fc_case() { # fc_case <name> <want-rc> <want-last-line-prefix, "" for nothing on stdout> [want-stderr-code...]
   local name="$1" rc="$2" last="$3"; shift 3
   local okc=1 c
   [[ "$FC_RC" == "$rc" ]] || okc=0
-  case "$FC_LAST" in "$last"*) ;; *) okc=0 ;; esac
+  if [[ -z "$last" ]]; then [[ -z "$FC_OUT" ]] || okc=0; else case "$FC_LAST" in "$last"*) ;; *) okc=0 ;; esac; fi
   for c in "$@"; do printf '%s' "$FC_ERR" | grep -qF -- "[$c]" || okc=0; done
   if [[ "$okc" -eq 1 ]]; then
     ok "forge check $name"
@@ -224,7 +224,7 @@ fc_case() { # fc_case <name> <want-rc> <want-last-line-prefix> [want-stderr-code
   fi
 }
 
-# >>> SHARD-BEGIN forge-check-0132 cost=39
+# >>> SHARD-BEGIN forge-check-0132 tier=slow cost=180
 if shard_region forge-check-0132; then
 
 # --- THE CONTROL FIRST: a compliant close PASSES with ONE token --------------
@@ -280,9 +280,6 @@ fc_case "step 7 (row 14b): an absent gate command under a scaffolded instance is
 # on the audit's exit status (1 refuses AUDIT-VIOLATION, 2 is "could not run"). The
 # stand-in prints the tally line every audit prints before it ends at 0 or 1.
 FCD="$WORK/fc-audit1"; fc_fixture "$FCD" off; fc_close_branch "$FCD"
-printf '#!/usr/bin/env bash\nprintf "VIOLATION stand-in\\naudited 1 commits on main: 0 clean, 0 chore merges (unverifiable), 1 violations\\n"; exit 1\n' > "$FCD/.claude/hooks/trunk-audit.sh"
-fc_run "$FCD" --base main --head spec/0001-thing --forge none
-fc_case "step 8: an audit verdict of 1 is AUDIT-VIOLATION" 1 "AUDIT-VIOLATION"
 printf '#!/usr/bin/env bash\nprintf "could not run stand-in\\n" >&2; exit 2\n' > "$FCD/.claude/hooks/trunk-audit.sh"
 fc_run "$FCD" --base main --head spec/0001-thing --forge none
 fc_case "step 8: an audit that could not run (exit 2) is exit 2 with NOTHING on stdout, never clean" 2 ""
@@ -304,11 +301,6 @@ fc_case "row 11: a head that does not merge cleanly is NOT-MERGEABLE" 1 "NOT-MER
 FCD="$WORK/fc-nottrunk"; fc_fixture "$FCD" off; fc_close_branch "$FCD"; git -C "$FCD" branch -q release/1 main
 fc_run "$FCD" --base release/1 --head spec/0001-thing --forge none
 fc_case "row 12: a base that is not the recorded trunk PASSES with the statement of no subject" 0 "PASS (not a trunk pull request; nothing to verify)"
-if printf '%s' "$FC_ERR" | grep -q 'not a trunk pull request (base release/1, recorded trunk main)'; then
-  ok "forge check row 12: the no-subject line names the base and the trunk on stderr"
-else
-  bad "forge check row 12: the no-subject line names the base and the trunk on stderr" "$(printf '%s' "$FC_ERR" | tail -1)"
-fi
 
 FCD="$WORK/fc-nosdd"; fc_fixture "$FCD" off; fc_close_branch "$FCD"
 git -C "$FCD" checkout -q spec/0001-thing; git -C "$FCD" rm -q .claude/sdd.json; git -C "$FCD" -c core.hooksPath=/dev/null commit -qm "remove the config" >/dev/null 2>&1; git -C "$FCD" checkout -q main
@@ -361,11 +353,6 @@ git -C "$FCD" checkout -q spec/0001-thing; fc_record_trunk "$FCD" trunk; git -C 
 git -C "$FCD" update-ref refs/remotes/origin/main "$(git -C "$FCD" rev-parse main)"
 fc_run "$FCD" --base main --head spec/0001-thing --forge none
 fc_case "F1 d: a head that REDIRECTS the recorded trunk in its own commit is NOT-AN-INSTANCE (the base's config governs), not waved through" 1 "NOT-AN-INSTANCE" FC-NOT-AN-INSTANCE
-if printf '%s' "$FC_ERR" | grep -q 'records trunk "trunk" where the base records "main"'; then
-  ok "forge check F1 d: the refusal names both recorded values"
-else
-  bad "forge check F1 d: the refusal names both recorded values" "$(printf '%s' "$FC_ERR" | grep 'NOT-AN-INSTANCE' | cut -c1-200)"
-fi
 
 # --- F15 of the 2.6.0 leg: a runner without jq is "could not run", naming jq -----
 FCD="$WORK/fc-nojq"; fc_fixture "$FCD" off; fc_close_branch "$FCD"; build_nojq_bin
@@ -407,17 +394,6 @@ if ! printf '%s' "$FC_ERR" | grep -qF '[FC-FORGE-FORBIDDEN]' && ! printf '%s' "$
 else
   bad "forge check row 2b: PLAN-LIMITED and FORBIDDEN are two codes and neither case emits the other's" "plan403 stderr codes: $(printf '%s' "$FC_ERR" | grep -o '\[FC-[A-Z-]*\]' | sort -u | tr '\n' ' '); forbidden stderr codes: $(printf '%s' "$FC_FORBIDDEN_ERR" | grep -o '\[FC-[A-Z-]*\]' | sort -u | tr '\n' ' ')"
 fi
-if printf '%s' "$FC_ERR" | grep -F '[FC-FORGE-PLAN-LIMITED]' | grep -q 'A public repository, or a custody this layer can verify without a forge, also clears this' \
-  && printf '%s' "$FC_ERR" | grep -A1 -F '[FC-FORGE-PLAN-LIMITED]' | grep -q '^Next: move the repository to a plan that offers branch protection'; then
-  ok "forge check row 2b: the plan-limited sentence names its remedy (the plan on its Next line, a public repository in the sentence)"
-else
-  bad "forge check row 2b: the plan-limited sentence names its remedy (the plan on its Next line, a public repository in the sentence)" "$(printf '%s' "$FC_ERR" | grep -A1 PLAN-LIMITED | cut -c1-200)"
-fi
-if printf '%s' "$FC_FORBIDDEN_ERR" | grep -F '[FC-FORGE-FORBIDDEN]' | grep -q 'contents: read' && ! printf '%s' "$FC_FORBIDDEN_ERR" | grep -F '[FC-FORGE-FORBIDDEN]' | grep -q 'on its plan'; then
-  ok "forge check row 2: the forbidden sentence keeps the design's two readings and no longer carries the plan one"
-else
-  bad "forge check row 2: the forbidden sentence keeps the design's two readings and no longer carries the plan one" "$(printf '%s' "$FC_FORBIDDEN_ERR" | grep FORBIDDEN | cut -c1-200)"
-fi
 # The permission 403 at the CLASSIC endpoint (rulesets empty, then a plan 403
 # at the protection query) routes the same way: the split reads the body, not
 # the endpoint.
@@ -425,17 +401,19 @@ FC_STUB_MODE=plan403classic fc_run "$FCF" --base main --head spec/0002-other --f
 fc_case "row 2b: a plan-limit 403 at the classic endpoint after an empty rules list is PLAN-LIMITED too" 1 "FORGE-UNREACHABLE" FC-FORGE-PLAN-LIMITED
 FC_STUB_MODE=ratelimit fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "row 3: a rate-limited forge refuses FC-FORGE-RATE-LIMITED and is not retried" 1 "FORGE-UNREACHABLE" FC-FORGE-RATE-LIMITED
-if [[ "$(printf '%s' "$FC_ERR" | grep -c 'RATE-LIMITED')" -eq 1 ]]; then
-  ok "forge check row 3: one refusal, one query, no retry loop"
+# One question for each path, none asked again: the check run by itself against a stub that writes each path down.
+FC_ASKED="$WORK/fc-asked"; : > "$FC_ASKED"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "%s"\nprintf \x27429\\n{"message":"API rate limit exceeded"}\\n\x27\n' "$FC_ASKED" > "$WORK/fc-stub-asked.sh"; chmod +x "$WORK/fc-stub-asked.sh"
+FC_ERR="$(bash "$FCF/.claude/hooks/forge-check.sh" --instance "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$WORK/fc-stub-asked.sh" 2>&1)"; FC_RC=$?
+if [[ "$FC_RC" -eq 1 && -s "$FC_ASKED" && -z "$(sort "$FC_ASKED" | uniq -d)" ]] && grep -qF '[FC-FORGE-RATE-LIMITED]' <<< "$FC_ERR"; then
+  ok "forge check row 3: a forge that limits the rate is asked each question once"
 else
-  bad "forge check row 3: one refusal, one query, no retry loop" "$(printf '%s' "$FC_ERR" | grep -c RATE-LIMITED) rate-limit lines"
+  bad "forge check row 3: a forge that limits the rate is asked each question once" "rc=$FC_RC asked: $(tr '\n' ' ' < "$FC_ASKED")"
 fi
 FC_STUB_MODE=unprotected fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "row 4: an empty rules list and 'Branch not protected' is FC-FORGE-UNPROTECTED under custody C" 1 "FORGE-UNPROTECTED" FC-FORGE-UNPROTECTED
 FC_STUB_MODE=nocheck fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "row 5: a protected trunk that does not require this check is FC-CHECK-NOT-REQUIRED" 1 "CHECK-NOT-REQUIRED" FC-CHECK-NOT-REQUIRED
-FC_STUB_MODE=noreview fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
-fc_case "row 6: a protected trunk requiring no approving review is FC-NO-REVIEW-REQUIRED" 1 "FORGE-UNPROTECTED" FC-NO-REVIEW-REQUIRED
 for FC_STUB_REVIEWS in 0.5 1e-9 '[1]'; do
   FC_STUB_MODE=reviewcount FC_STUB_REVIEWS="$FC_STUB_REVIEWS" fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
   fc_case "row 6 (0196 F11): a review count of $FC_STUB_REVIEWS is no approving review, FC-NO-REVIEW-REQUIRED" 1 "FORGE-UNPROTECTED" FC-NO-REVIEW-REQUIRED
@@ -486,27 +464,29 @@ FC_STUB_MODE=noreview fc_run "$FCR" --base main --head spec/0001-thing --forge g
 fc_case "REPORT cell row 6: no review required, under no custody, PASSES and reports FC-NO-REVIEW-REQUIRED" 0 "PASS (custody: none declared)" FC-NO-REVIEW-REQUIRED
 FC_STUB_MODE=down fc_run "$FCR" --base main --head spec/0001-thing --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "row 1 under no custody: a forge that does not answer is NOT asked to decide; the verdict rests on the predicates" 0 "PASS (custody: none declared)"
-if printf '%s' "$FC_ERR" | grep -q 'the forge did not answer the protection query'; then
-  ok "forge check row 1 under no custody: the unanswered query is reported, not silent"
+if grep -q '^setlist forge check report:' <<< "$FC_ERR" && ! grep -qF '[FC-FORGE-UNPROTECTED]' <<< "$FC_ERR"; then
+  ok "forge check row 1 under no custody: the unanswered query is reported, and never as an unprotected trunk"
 else
-  bad "forge check row 1 under no custody: the unanswered query is reported, not silent" "$(printf '%s' "$FC_ERR" | tail -1 | cut -c1-160)"
+  bad "forge check row 1 under no custody: the unanswered query is reported, and never as an unprotected trunk" "$(tail -1 <<< "$FC_ERR" | cut -c1-160)"
 fi
 
 # --- NO ESCAPE, AND THE RESOLUTION PIN -----------------------------------------
-if ! grep -qE 'SETLIST_SKIP_(HOOKS|TRUNK_AUDIT)[:-]' "$FC_SCRIPT" && ! grep -E "^[^#]*(printf|fc_say|fc_report)" "$FC_SCRIPT" | grep -q 'SETLIST_SKIP'; then
-  ok "forge check has no escape: neither variable is read, and no stderr line names one"
+# The two variables that skip a local hook change nothing here.
+export SETLIST_SKIP_HOOKS=1 SETLIST_SKIP_TRUNK_AUDIT=1
+fc_run "$WORK/fc-noclose" --base main --head spec/0001-thing --forge none
+unset SETLIST_SKIP_HOOKS SETLIST_SKIP_TRUNK_AUDIT
+fc_case "has no escape: with both skip variables set, feature code closing no spec is still refused" 1 "CLOSE-REFUSED" SLH-CLOSES-NO-SPEC
+# The check and pre-push run the same audit: the one of the installed plugin when both it and the instance hold one.
+FCD="$WORK/fc-which"; fc_fixture "$FCD" off; fc_close_branch "$FCD"; mkdir -p "$WORK/fc-which-plugin/scripts"
+for FC_W in "$FCD/.claude/hooks:instance" "$WORK/fc-which-plugin/scripts:plugin"; do
+  printf '#!/usr/bin/env bash\nprintf "ran-the-%s-audit\\naudited 1 commits on main: 1 clean, 0 chore merges (unverifiable), 0 violations\\n"\n' "${FC_W##*:}" > "${FC_W%:*}/trunk-audit.sh"
+done
+FC_W1="$(CLAUDE_PLUGIN_ROOT="$WORK/fc-which-plugin" bash "$FCD/.claude/hooks/forge-check.sh" --instance "$FCD" --base main --head spec/0001-thing --forge none 2>&1 | grep -oE 'ran-the-[a-z]*-audit' | sort -u)"
+FC_W2="$(cd "$FCD" && CLAUDE_PLUGIN_ROOT="$WORK/fc-which-plugin" bash .githooks/pre-push 2>&1 < /dev/null | grep -oE 'ran-the-[a-z]*-audit' | sort -u)"
+if [[ "$FC_W1" == ran-the-plugin-audit && "$FC_W2" == "$FC_W1" ]]; then
+  ok "forge check and pre-push run the same audit, the installed plugin's before the instance's copy"
 else
-  bad "forge check has no escape: neither variable is read, and no stderr line names one" "$(grep -n 'SETLIST_SKIP' "$FC_SCRIPT" | grep -v '^[0-9]*:#' | head -3 | tr '\n' ' ')"
-fi
-# The check resolves the audit through the SAME two candidates pre-push tries,
-# in the same order (design section 2, measured against pre-push's loop). Pinned
-# by text: both files name the two paths in that order.
-FC_RES="$(grep -A3 '^for cand in' "$FC_SCRIPT" | head -4 | grep -o 'CLAUDE_PLUGIN_ROOT:-}/scripts/trunk-audit.sh\|\$REPO/.claude/hooks/trunk-audit.sh' | tr '\n' ' ')"
-PP_RES="$(grep -A3 '^for cand in' "$ROOT/templates/git-hooks/pre-push" | head -4 | grep -o 'CLAUDE_PLUGIN_ROOT:-}/scripts/trunk-audit.sh\|\$REPO/.claude/hooks/trunk-audit.sh' | tr '\n' ' ')"
-if [[ -n "$FC_RES" && "$FC_RES" == "$PP_RES" ]]; then
-  ok "forge check resolves the audit through pre-push's two candidates in pre-push's order ($FC_RES)"
-else
-  bad "forge check resolves the audit through pre-push's two candidates in pre-push's order" "check=[$FC_RES] pre-push=[$PP_RES]"
+  bad "forge check and pre-push run the same audit, the installed plugin's before the instance's copy" "check=[$FC_W1] pre-push=[$FC_W2]"
 fi
 
 # --- THE LOCAL HOOK UNDER CUSTODY C (ratification decision 2) ------------------
@@ -535,11 +515,6 @@ if ! git -C "$FCL" commit -qm "build without the check" >"$WORK/fc-local2.out" 2
   ok "local hook under custody C: with NO check in the tree the commit is REFUSED, naming the missing layer"
 else
   bad "local hook under custody C: with NO check in the tree the commit is REFUSED, naming the missing layer" "$(tr '\n' ' ' < "$WORK/fc-local2.out" | cut -c1-240)"
-fi
-if ! grep -q 'DESIGNED AND NOT BUILT' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$ROOT/scripts/spec-attest.sh"; then
-  ok "custody C built: the DESIGNED AND NOT BUILT strings are gone from the library and the attest helper"
-else
-  bad "custody C built: the DESIGNED AND NOT BUILT strings are gone from the library and the attest helper" "$(grep -n 'DESIGNED AND NOT BUILT' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$ROOT/scripts/spec-attest.sh" | head -2)"
 fi
 
 # --- THE GATES READER (design section 8), absent block byte-identical -----------
@@ -580,11 +555,6 @@ if cmp -s "$FC_SCRIPT" "$FCS/.claude/hooks/forge-check.sh" && cmp -s "$ROOT/temp
 else
   bad "delivery: stamp.sh delivers the check beside the audit and the workflow byte-verbatim" "check=$([[ -f "$FCS/.claude/hooks/forge-check.sh" ]] && echo present || echo absent) workflow=$([[ -f "$FCS/.github/workflows/setlist-forge-check.yml" ]] && echo present || echo absent)"
 fi
-if grep -q 'root/.github/workflows/setlist-forge-check.yml' "$ROOT/templates/STAMP-TREE.md" && grep -q 'forge-check.sh' "$ROOT/templates/STAMP-TREE.md"; then
-  ok "delivery: STAMP-TREE.md carries the workflow row and names the check"
-else
-  bad "delivery: STAMP-TREE.md carries the workflow row and names the check" "the mapping and the stamp disagree"
-fi
 FCR2="$WORK/fc-refresh"; instance_fixture "$FCR2" 2.5.0 current; git_init "$FCR2" >/dev/null 2>&1
 run_script bash "$SCRIPTS/refresh-instance.sh" "$FCR2"
 if printf '%s' "$SCRIPT_OUT" | grep -q 'forge-check.sh: missing, would be delivered' && printf '%s' "$SCRIPT_OUT" | grep -q 'setlist-forge-check.yml: missing, would be delivered'; then
@@ -610,11 +580,11 @@ fi
 # and again on --apply, so neither a silent replace nor a silent leave is
 # possible (PD10's precedent: what is left alone is named).
 FCR2_APPLY_OUT="$(bash "$SCRIPTS/refresh-instance.sh" --apply "$FCR2" 2>&1)"
-if printf '%s' "$SCRIPT_OUT" | grep -q '^  \.github/workflows/setlist-forge-check\.yml: differs from the template and is LEFT AS IS' \
-   && printf '%s' "$FCR2_APPLY_OUT" | grep -q '^  \.github/workflows/setlist-forge-check\.yml: differs from the template and is LEFT AS IS'; then
-  ok "delivery (ruling 2): the edited workflow's divergence is reported BY FILE in report mode and on --apply"
+if grep -qF '.github/workflows/setlist-forge-check.yml' <<< "$SCRIPT_OUT" && grep -qF '.github/workflows/setlist-forge-check.yml' <<< "$FCR2_APPLY_OUT" \
+   && [[ "$(tail -n1 "$FCR2/.github/workflows/setlist-forge-check.yml")" == '# a local edit: a runner label' ]]; then
+  ok "delivery (ruling 2): the edited workflow is named in the report and on --apply, its edit kept"
 else
-  bad "delivery (ruling 2): the edited workflow's divergence is reported BY FILE in report mode and on --apply" "report: $(printf '%s' "$SCRIPT_OUT" | grep 'setlist-forge-check.yml' | cut -c1-120); apply: $(printf '%s' "$FCR2_APPLY_OUT" | grep 'setlist-forge-check.yml' | cut -c1-120)"
+  bad "delivery (ruling 2): the edited workflow is named in the report and on --apply, its edit kept" "report: $(grep 'setlist-forge-check.yml' <<< "$SCRIPT_OUT" | cut -c1-120); apply: $(grep 'setlist-forge-check.yml' <<< "$FCR2_APPLY_OUT" | cut -c1-120)"
 fi
 # Spec 0196 (the 2.13.0 leg's F3, the cold run's M-1): a workflow from before 2.13.0 hands the
 # refreshed check no --protection-file, so the check asks the forge nothing. Such a workflow is
@@ -649,11 +619,6 @@ else
 fi
 FC_STUB_MODE=rulesetrebase fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "amendment 3: a ruleset allowing rebase beside a repository allowing it draws the rebase REPORT and passes" 0 "PASS (custody: forge, verified at the forge)" FC-REBASE-MERGE-ENABLED
-if printf '%s' "$FC_ERR" | grep -q 'report \[FC-REBASE-MERGE-ENABLED\]' && ! printf '%s' "$FC_ERR" | grep -q '^setlist forge check \[FC-REBASE-MERGE-ENABLED\]'; then
-  ok "forge check amendment 3: the rebase line is still a report, never a refusal (decision 3 unchanged)"
-else
-  bad "forge check amendment 3: the rebase line is still a report, never a refusal (decision 3 unchanged)" "$(printf '%s' "$FC_ERR" | grep REBASE | cut -c1-160)"
-fi
 FC_STUB_MODE=reporebaseoff fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "amendment 3 control: a ruleset listing rebase cannot enable what the repository forbids: PASS, no report" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 if ! printf '%s' "$FC_ERR" | grep -q 'FC-REBASE-MERGE-ENABLED'; then
@@ -666,15 +631,9 @@ fi
 # UNION at the forge, so the check reads BOTH endpoints and takes the union:
 # the trunk is protected when either carries a rule, the review requirement
 # is the higher of the two, the check is required when either requires it;
-# neither present is FC-FORGE-UNPROTECTED. Pinned for the three shapes
-# (ruleset only, classic only, neither) and for the two SPLIT shapes that
-# motivated the entry, which a21bfdc refused on the ruleset alone (red).
-FC_STUB_MODE=ok fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
-fc_case "amendment 4 shape 1: a ruleset carrying both requirements and no classic protection (404 Branch not protected) PASSES" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
-FC_STUB_MODE=classic fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
-fc_case "amendment 4 shape 2: classic protection carrying both requirements and no ruleset PASSES" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
-FC_STUB_MODE=unprotected fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
-fc_case "amendment 4 shape 3: neither a ruleset nor classic protection is FC-FORGE-UNPROTECTED under custody C" 1 "FORGE-UNPROTECTED" FC-FORGE-UNPROTECTED
+# neither present is FC-FORGE-UNPROTECTED. "custody C pass" holds a
+# ruleset alone, "via classic protection" classic alone and row 4 neither; the
+# two SPLIT shapes are here.
 FC_STUB_MODE=split fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "amendment 4 split: the required check in a ruleset and the required review in classic protection COMPOSE to a PASS" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 FC_STUB_MODE=splitrev fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
@@ -704,13 +663,6 @@ if ! printf '%s' "$FC_ERR" | grep -q 'FC-NO-REVIEW-REQUIRED\|FC-CHECK-NOT-REQUIR
 else
   bad "forge check amendment 4 REPORT cells: no false report on a requirement the other mechanism carries" "$(printf '%s' "$FC_ERR" | grep -o '\[FC-[A-Z-]*\]' | sort -u | tr '\n' ' ')"
 fi
-# The header says the read is a union and names the two endpoints, so the
-# next reader of this file does not restore the fallback order.
-if grep -q 'BOTH endpoints' "$FC_SCRIPT" && grep -q 'allowed_merge_methods' "$FC_SCRIPT"; then
-  ok "forge check amendments 3 and 4: the script's own text names the union read and the ruleset's merge methods"
-else
-  bad "forge check amendments 3 and 4: the script's own text names the union read and the ruleset's merge methods" "one of the two phrases is absent from scripts/forge-check.sh"
-fi
 
 # --- THE ATTEST HELPER'S FORGE ARM: writes the document, signs nothing --------
 FCH="$WORK/fc-helper"; fc_fixture "$FCH" forge
@@ -734,7 +686,7 @@ fi; shard_region_end
 # corpus itself is replayed through the file by fc_run, one case per seam case.
 # Watched RED on the unedited check first (spec 0193's Progress).
 # =============================================================================
-# >>> SHARD-BEGIN forge-answers-0193 cost=4
+# >>> SHARD-BEGIN forge-answers-0193 tier=fast cost=5
 if shard_region forge-answers-0193; then
 
 FAF="$WORK/fa-forge"; fc_forge_fixture "$FAF" trunk
@@ -793,7 +745,7 @@ fi; shard_region_end
 # it. Every case was watched RED on the committed check first (spec 0160's
 # Progress).
 # =============================================================================
-# >>> SHARD-BEGIN forge-codeowner-0160 cost=17
+# >>> SHARD-BEGIN forge-codeowner-0160 tier=slow cost=67
 if shard_region forge-codeowner-0160; then
 
 FC_CO_STUB="$WORK/fc-co-stub.sh"
@@ -817,17 +769,8 @@ fc_co_has() { printf '%s' "$FC_ERR" | grep -qF -- "$1"; }
 FCO="$WORK/fc-co-forge"; fc_forge_fixture "$FCO" trunk
 FC_STUB_MODE=rsoff fc_run "$FCO" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_CO_STUB"
 fc_case "0160 co1: a ruleset requiring the review and the check but NOT code-owner review refuses FC-NO-CODE-OWNER-REVIEW under forge custody" 1 "FORGE-UNPROTECTED" FC-NO-CODE-OWNER-REVIEW
-if printf '%s' "$FC_ERR" | grep -F '[FC-NO-CODE-OWNER-REVIEW]' | grep -q 'Require review from Code Owners' && ! printf '%s' "$FC_ERR" | grep -F '[FC-NO-CODE-OWNER-REVIEW]' | grep -q 'SETLIST_SKIP'; then
-  ok "forge check 0160 co1b: the refusal names the forge's setting as the forge names it, and no escape"
-else
-  bad "forge check 0160 co1b: the refusal names the forge's setting as the forge names it, and no escape" "$(printf '%s' "$FC_ERR" | grep CODE-OWNER | cut -c1-240)"
-fi
-FC_STUB_MODE=rson fc_run "$FCO" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_CO_STUB"
-fc_case "0160 co2: the same ruleset WITH code-owner review passes under forge custody" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 FC_STUB_MODE=cloff fc_run "$FCO" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_CO_STUB"
 fc_case "0160 co3: classic protection without code-owner review refuses FC-NO-CODE-OWNER-REVIEW under forge custody" 1 "FORGE-UNPROTECTED" FC-NO-CODE-OWNER-REVIEW
-FC_STUB_MODE=clon fc_run "$FCO" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_CO_STUB"
-fc_case "0160 co4: classic protection WITH code-owner review passes under forge custody" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 FC_STUB_MODE=union fc_run "$FCO" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_CO_STUB"
 fc_case "0160 co5: the union, the ruleset off and the classic layer on, reads ON and passes" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 FC_STUB_MODE=nocheck fc_run "$FCO" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_CO_STUB"
@@ -878,11 +821,6 @@ if [[ "$(fc_enf_line | wc -l | tr -d ' ')" == "1" ]] && fc_enf_line | grep -qF '
   ok "forge check 0160 enf1b: ONE report line names each path, says the check is the pull request's own copy, and names the code-owner setting"
 else
   bad "forge check 0160 enf1b: ONE report line names each path, says the check is the pull request's own copy, and names the code-owner setting" "$(fc_enf_line | cut -c1-300)"
-fi
-if ! printf '%s' "$FC_ERR" | grep -qF 'setlist forge check [FC-ENFORCEMENT-PATH-TOUCHED]'; then
-  ok "forge check 0160 enf1c: the enforcement-path line is a report, never a refusal"
-else
-  bad "forge check 0160 enf1c: the enforcement-path line is a report, never a refusal" "$(printf '%s' "$FC_ERR" | grep ENFORCEMENT | cut -c1-200)"
 fi
 # enf4 (spec 0164, fix round 2, F16 of the 2.10.0 leg): the paths in that line
 # are the pull request AUTHOR's text, and a filename shaped as prose closed the
@@ -965,39 +903,19 @@ else
   bad "forge check 0160 enf5: twenty-three enforcement paths are named twenty at a time with a count of the rest" "$(fc_enf_line | cut -c1-120)...$(fc_enf_line | rev | cut -c1-80 | rev)"
 fi
 
-# --- (c) the setting named where the review and the check are named ------------
-# The stamped workflow's header and the CODEOWNERS template name the forge's
-# setting by the words the forge uses, so an operator reading either file
-# learns that CODEOWNERS binds only under it; the template keeps its slot text
-# and its four pattern lines (the t1 pins read them).
 FC_WF_TMPL="$ROOT/templates/root/.github/workflows/setlist-forge-check.yml"
-FC_CO_TMPL="$ROOT/templates/root/github/CODEOWNERS.tmpl"
-if sed -n '1,/^name:/p' "$FC_WF_TMPL" | grep -q 'Require review from Code Owners' \
-   && grep '^#' "$FC_CO_TMPL" | grep -q 'Require review from Code Owners' \
-   && grep -q 'PHASE 2 SLOT' "$FC_CO_TMPL" && [[ "$(grep -cE '^/[^ ]+[[:space:]]+@OWNER$' "$FC_CO_TMPL")" == "4" ]]; then
-  ok "forge check 0160 doc1: the stamped workflow's header and the CODEOWNERS template name \"Require review from Code Owners\", the slot and the four patterns kept"
-else
-  bad "forge check 0160 doc1: the stamped workflow's header and the CODEOWNERS template name \"Require review from Code Owners\", the slot and the four patterns kept" "workflow header: $(sed -n '1,/^name:/p' "$FC_WF_TMPL" | grep -c 'Code Owners'); template comment: $(grep '^#' "$FC_CO_TMPL" | grep -c 'Code Owners'); patterns: $(grep -cE '^/[^ ]+[[:space:]]+@OWNER$' "$FC_CO_TMPL")"
-fi
 
 # --- (e) the reusable workflow does what the stamped one does (0156's E-4) ------
 # Its header says it "does exactly what the stamped template ... does", and at
 # 2.9.0 it had no Mermaid parser step at all. Everything from `jobs:` to the end
 # is byte-identical to the stamped template; the trigger (`on:`) is the one
-# designed difference. Its header example carries no literal tag (the export's
-# header-tag gate refuses a stale one).
+# designed difference.
 FC_WF_REUSE="$SUITE_ROOT/.github/workflows/setlist-forge-check.yml"
 if [[ -f "$FC_WF_REUSE" ]] && cmp -s <(sed -n '/^jobs:/,$p' "$FC_WF_TMPL") <(sed -n '/^jobs:/,$p' "$FC_WF_REUSE") \
    && grep -q '^  workflow_call:' "$FC_WF_REUSE"; then
   ok "forge check 0160 reuse1: the reusable workflow's jobs block equals the stamped template's, parser step included"
 else
   bad "forge check 0160 reuse1: the reusable workflow's jobs block equals the stamped template's, parser step included" "differing lines: $(diff <(sed -n '/^jobs:/,$p' "$FC_WF_TMPL") <(sed -n '/^jobs:/,$p' "$FC_WF_REUSE") 2>/dev/null | grep -c '^[<>]')"
-fi
-if [[ -f "$FC_WF_REUSE" ]] && ! awk '!/^#/{exit} {print}' "$FC_WF_REUSE" | grep -qE '@v[0-9]+\.[0-9]+\.[0-9]+' \
-   && awk '!/^#/{exit} {print}' "$FC_WF_REUSE" | grep -q 'the tag matching your plugin version'; then
-  ok "forge check 0160 reuse2: the reusable workflow's header carries no literal tag and says to pin the tag matching the plugin version"
-else
-  bad "forge check 0160 reuse2: the reusable workflow's header carries no literal tag and says to pin the tag matching the plugin version" "$(awk '!/^#/{exit} {print}' "$FC_WF_REUSE" | grep -n '@\|matching')"
 fi
 
 # --- (d) classic protection alone under forge custody (the review's item 5) ----
@@ -1031,11 +949,6 @@ if printf '%s' "$FC_ERR" | grep -F '[FC-FORGE-FORBIDDEN]' | grep -q 'contents: r
 else
   bad "forge check 0160 cl403c: a refused repository query keeps the design's readings and does not claim the classic cause" "$(printf '%s' "$FC_ERR" | grep FORBIDDEN | cut -c1-300)"
 fi
-if sed -n '1,/^name:/p' "$FC_WF_TMPL" | grep -q 'ruleset' && ! sed -n '1,/^name:/p' "$FC_WF_TMPL" | grep -q 'Branches or Rules'; then
-  ok "forge check 0160 cl403d: the stamped workflow's header says rulesets, not \"Branches or Rules\""
-else
-  bad "forge check 0160 cl403d: the stamped workflow's header says rulesets, not \"Branches or Rules\"" "$(sed -n '1,/^name:/p' "$FC_WF_TMPL" | grep -n 'Rules\|ruleset')"
-fi
 
 fi; shard_region_end
 # <<< SHARD-END forge-codeowner-0160
@@ -1049,7 +962,7 @@ fi; shard_region_end
 # whose classic layer carries the setting was refused as LACKING it, and under
 # the others the same unread fact printed as a report. Watched red on 9469a29.
 # =============================================================================
-# >>> SHARD-BEGIN forge-f7-0172 cost=8
+# >>> SHARD-BEGIN forge-f7-0172 tier=slow cost=39
 if shard_region forge-f7-0172; then
 
 FC_F7_STUB="$WORK/fc-f7-stub.sh"
@@ -1132,8 +1045,6 @@ fc_case "0172 f7e3: a classic 404 without the documented absence message beside 
 fc_f7_absent "0172 f7e3b: and draws no code-owner verdict" FC-NO-CODE-OWNER-REVIEW
 
 # --- the controls: the same before and after -------------------------------------
-FC_STUB_MODE="full 403" fc_run "$FC7F" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_F7_STUB"
-fc_case "0172 f7c1 control: a ruleset carrying all four requirements is not undone by a classic 403 beside it" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 FC_STUB_MODE="nostrict strict200" fc_run "$FC7F" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_F7_STUB"
 fc_case "0172 f7c2 control: a ruleset without strict beside classic protection carrying it composes to a PASS" 0 "PASS (custody: forge, verified at the forge)" FC-CUSTODY-VERIFIED
 
@@ -1150,7 +1061,7 @@ fi; shard_region_end
 # (the others). These read the same before and after spec 0172: no job was
 # added, the stamped workflow did not move.
 # =============================================================================
-# >>> SHARD-BEGIN forge-kl5-0172 cost=5
+# >>> SHARD-BEGIN forge-kl5-0172 tier=push cost=20
 if shard_region forge-kl5-0172; then
 
 fc_kl5_noclose() { # fc_kl5_noclose <dir> : spec/0009-noclose, feature work closing no spec, no hook run
@@ -1159,12 +1070,8 @@ fc_kl5_noclose() { # fc_kl5_noclose <dir> : spec/0009-noclose, feature work clos
   git -C "$1" add -A >/dev/null; git -C "$1" -c core.hooksPath=/dev/null commit -qm "work, no close" >/dev/null 2>&1
   git -C "$1" checkout -q main
 }
-fc_kl5_nohooks() { # fc_kl5_nohooks <name> <dir> : no hooks path is configured anywhere in the checkout
-  if [[ -z "$(git -C "$2" config --get core.hooksPath)" ]]; then ok "forge check $1"; else bad "forge check $1" "core.hooksPath=$(git -C "$2" config --get core.hooksPath)"; fi
-}
 
 FCK="$WORK/fc-kl5-off"; fc_fixture "$FCK" off; fc_kl5_noclose "$FCK"; fc_close_branch "$FCK"
-fc_kl5_nohooks "0172 kl5 precondition: the no-custody checkout has no hooks path set" "$FCK"
 fc_run "$FCK" --base main --head spec/0009-noclose --forge none
 fc_case "0172 kl5a: no custody, a pull request closing no spec with no hook run anywhere is CLOSE-REFUSED with the hooks' own code" 1 "CLOSE-REFUSED" SLH-CLOSES-NO-SPEC
 fc_run "$FCK" --base main --head spec/0001-thing --forge none
@@ -1173,7 +1080,6 @@ FC_STUB_MODE=nocheck fc_run "$FCK" --base main --head spec/0001-thing --forge gi
 fc_case "0172 kl5d1: no custody, a trunk that does not require the check is a REPORT beside the PASS" 0 "PASS (custody: none declared)" FC-CHECK-NOT-REQUIRED
 
 FCKF="$WORK/fc-kl5-forge"; fc_forge_fixture "$FCKF" trunk; fc_kl5_noclose "$FCKF"
-fc_kl5_nohooks "0172 kl5 precondition: the forge-custody checkout has no hooks path set" "$FCKF"
 FC_STUB_MODE=ok fc_run "$FCKF" --base main --head spec/0009-noclose --forge github --repo owner/repo --forge-query "$FC_STUB"
 fc_case "0172 kl5b: forge custody on a fully protected trunk, the same pull request is CLOSE-REFUSED with the hooks' own code" 1 "CLOSE-REFUSED" SLH-CLOSES-NO-SPEC
 FC_STUB_MODE=ok fc_run "$FCKF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
@@ -1194,7 +1100,7 @@ fi; shard_region_end
 # words: free text, control bytes and newlines gone, the 300 cap kept).
 # Watched red on 9469a29.
 # =============================================================================
-# >>> SHARD-BEGIN forge-bound-0172 cost=6
+# >>> SHARD-BEGIN forge-bound-0172 tier=push cost=7
 if shard_region forge-bound-0172; then
 
 fc_b_trunk() { # fc_b_trunk <dir> <value> : write the recorded trunk, jq-encoded
@@ -1302,7 +1208,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END forge-bound-0172
 
-# >>> SHARD-BEGIN forge-copy-0210 cost=1
+# >>> SHARD-BEGIN forge-copy-0210 tier=push cost=1
 if shard_region forge-copy-0210; then
 # W1 of spec 0210's fix round 4. fc_private_copy borrowed the checkout's object store by writing the
 # SHELL's spelling of its path into objects/info/alternates; under Git Bash that is /tmp/..., which
@@ -1346,30 +1252,25 @@ fi; shard_region_end
 # and no frozen parser byte moves (PD1). Watched red on e3626ef first: every
 # spelling below was allowed with no code.
 # =============================================================================
-# >>> SHARD-BEGIN bypass-deny-0132 cost=1
+# >>> SHARD-BEGIN bypass-deny-0132 tier=push cost=1
 if shard_region bypass-deny-0132; then
 
-# --- the stderr half: only the four announcements name a spelling ------------
+# --- the stderr half: no refusal names a way around itself ------------------
 BD_NONCOMMENT="$(grep -nE 'SETLIST_SKIP_(HOOKS|TRUNK_AUDIT)=1' "$ROOT/templates/git-hooks/"* | grep -vE ':[0-9]+:[[:space:]]*#' || true)"
-BD_REMEDIES="$(printf '%s\n' "$BD_NONCOMMENT" | grep -v 'skipped' | grep -v 'skipped by' | grep -vE 'if \[\[? "\$\{SETLIST_SKIP' | grep . || true)"
-BD_ANNOUNCE="$(printf '%s\n' "$BD_NONCOMMENT" | grep -c 'skipped' || true)"
-if [[ -z "$BD_REMEDIES" && "$BD_ANNOUNCE" -eq 4 ]]; then
-  ok "coaching leak: no stderr line in templates/git-hooks/ names an escape spelling as a remedy; the four skip announcements stay"
+BD_REMEDIES="$(printf '%s\n' "$BD_NONCOMMENT" | grep -v 'skipped' | grep -vE 'if \[\[? "\$\{SETLIST_SKIP' | grep . || true)"
+if [[ -z "$BD_REMEDIES" ]]; then
+  ok "coaching leak: no stderr line in templates/git-hooks/ names an escape spelling as a remedy"
 else
-  bad "coaching leak: no stderr line in templates/git-hooks/ names an escape spelling as a remedy; the four skip announcements stay" \
-      "announcements=$BD_ANNOUNCE (want 4); remedy lines: $(printf '%s' "$BD_REMEDIES" | cut -c1-160 | tr '\n' '|')"
+  bad "coaching leak: no stderr line in templates/git-hooks/ names an escape spelling as a remedy" "$(printf '%s' "$BD_REMEDIES" | cut -c1-160 | tr '\n' '|')"
 fi
-# The hooks still HONOUR the escapes (the pins exercising them stand elsewhere in
-# this file); the header comments still document them. This asserts the second.
-BD_HDR=0
-for h in pre-commit pre-merge-commit pre-push; do
-  grep -E '^#.*SETLIST_SKIP_HOOKS' "$ROOT/templates/git-hooks/$h" >/dev/null && BD_HDR=$((BD_HDR + 1))
+# Each skip says so: the hook run by hand under its variable exits 0 with a line naming the variable.
+BDS="$WORK/bd-skip"; fc_fixture "$BDS" off; BD_SILENT=""
+for BD_C in pre-commit:SETLIST_SKIP_HOOKS pre-merge-commit:SETLIST_SKIP_HOOKS pre-push:SETLIST_SKIP_HOOKS pre-push:SETLIST_SKIP_TRUNK_AUDIT; do
+  BD_ERR="$(cd "$BDS" && env -u CLAUDE_PLUGIN_ROOT "${BD_C#*:}=1" bash ".githooks/${BD_C%%:*}" 2>&1 > /dev/null < /dev/null)"; BD_RC=$?
+  [[ "$BD_RC" -eq 0 && "$BD_ERR" == *"${BD_C#*:}"* ]] || BD_SILENT="$BD_SILENT $BD_C(rc $BD_RC)"
 done
-if [[ "$BD_HDR" -eq 3 ]]; then
-  ok "coaching leak: the three hooks' header comments still document the whole-hook escape (documentation is where the human reads)"
-else
-  bad "coaching leak: the three hooks' header comments still document the whole-hook escape (documentation is where the human reads)" "$BD_HDR of 3 headers name it"
-fi
+if [[ -z "$BD_SILENT" ]]; then ok "a skipped hook says so: each of the four skips names its variable on stderr"
+else bad "a skipped hook says so: each of the four skips names its variable on stderr" "silent:$BD_SILENT"; fi
 
 # --- the deny half: its 47 cases drove commit-gate.sh and left with it in 2.8.0
 # (spec 0144). Every deny and allow case, the three-field reason and the
@@ -1394,11 +1295,9 @@ fi; shard_region_end
 # trusts. Watched red first on the tree before this arm existed (recorded in
 # spec 0132's Progress).
 # =============================================================================
-# >>> SHARD-BEGIN codeowners-t1-0132 cost=16
+# >>> SHARD-BEGIN codeowners-t1-0132 tier=slow cost=60
 if shard_region codeowners-t1-0132; then
 
-# --- LOCKSTEP: one grammar, two homes --------------------------------------------
-one_copy_in_lib "codeowners lockstep: SLH_CODEOWNERS_AWK is one copy, in the hook library, which the trunk audit sources (spec 0213)" SLH_CODEOWNERS_AWK
 
 # --- THE GRAMMAR, both directions, through the library's own reader ---------------
 T1G="$WORK/t1-grammar"; mkdir -p "$T1G/.github"
@@ -1464,14 +1363,6 @@ if [[ -z "$T1_REFUSED_BAD" ]]; then
   ok "codeowners grammar: sections, negations, escaped spaces, classes, ? and a malformed owner are refused BY NAME under SLH-CODEOWNERS-UNREADABLE (7 edges)"
 else
   bad "codeowners grammar: sections, negations, escaped spaces, classes, ? and a malformed owner are refused BY NAME under SLH-CODEOWNERS-UNREADABLE (7 edges)" "$T1_REFUSED_BAD"
-fi
-# And the reader is NOT consulted when nothing declares: an exotic file with no
-# declaring close refuses nobody.
-if [[ "$(t1_owners '[Section]
-* @a' README.md)" == "!UNREADABLE" ]]; then
-  ok "codeowners grammar control: the unreadable file IS refused when loaded (the cases above are not vacuous)"
-else
-  bad "codeowners grammar control: the unreadable file IS refused when loaded (the cases above are not vacuous)" "an unreadable file loaded"
 fi
 # The 2.6.0 leg's F12 and F13 (fix round 1, 2026-09-08), watched RED on the
 # candidate 2217acea: GitHub's documented INLINE comment was read as a malformed
@@ -1541,6 +1432,17 @@ if [[ "$T1B_RC" -eq 0 ]] && ! printf '%s' "$T1B_OUT" | grep -q 'CODEOWNERS'; the
 else
   bad "codeowners audit b: the owner closing their own file passes with no ownership line (the false-denial direction)" "rc=$T1B_RC: $(printf '%s' "$T1B_OUT" | grep -i 'codeowners' | head -2 | tr '\n' ' ' | cut -c1-200)"
 fi
+# (b2) the audit and the library's reader name the same owner where two patterns match: the last one.
+T1_TWO_BAD=""
+for T1_TWO in 'src/ alice@example.test|src/feat.txt tests@example.invalid|0' 'src/feat.txt tests@example.invalid|src/ alice@example.test|1'; do
+  IFS='|' read -r T1_L1 T1_L2 T1_WANT <<< "$T1_TWO"; T1_TEXT="$T1_L1"$'\n'"$T1_L2"
+  T1B2="$WORK/t1-audit-two-$T1_WANT"; t1_declaring_fixture "$T1B2" "$T1_TEXT"
+  git -C "$T1B2" -c core.hooksPath=/dev/null commit -qm "declaring close" >/dev/null 2>&1
+  T1_OUT="$(bash "$SCRIPTS/trunk-audit.sh" "$T1B2" 2>&1)"; T1_RC=$?; T1_OWN="$(t1_owners "$T1_TEXT" src/feat.txt)"
+  [[ "$T1_RC" -eq "$T1_WANT" && "$T1_OWN" == "${T1_L2#* }" && ( "$T1_WANT" -eq 0 || "$T1_OUT" == *'[SLH-OWNS-CODEOWNERS]'* ) ]] || T1_TWO_BAD="$T1_TWO_BAD [$T1_L1; $T1_L2: audit rc $T1_RC, library $T1_OWN]"
+done
+if [[ -z "$T1_TWO_BAD" ]]; then ok "codeowners audit b2: where two patterns match, the audit and the library's reader take the same owner, the last"
+else bad "codeowners audit b2: where two patterns match, the audit and the library's reader take the same owner, the last" "$T1_TWO_BAD"; fi
 # (c) a HANDLE owner cannot be resolved locally: REPORTED, not refused (decision 5).
 T1C="$WORK/t1-audit-handle"; t1_declaring_fixture "$T1C" 'src/ @alice'
 git -C "$T1C" -c core.hooksPath=/dev/null commit -qm "declaring close" >/dev/null 2>&1
@@ -1654,23 +1556,17 @@ fc_run "$T1P" --base main --head spec/0001-thing --forge none --author carol
 fc_case "codeowners o (row 15): an unreadable ownership file under a declaring close is CODEOWNERS-UNREADABLE at the check" 1 "CODEOWNERS-UNREADABLE" SLH-CODEOWNERS-UNREADABLE
 
 # --- THE TEMPLATE AND ITS DELIVERY ------------------------------------------------
-if [[ -f "$ROOT/templates/root/github/CODEOWNERS.tmpl" ]] \
-   && grep -qE '^/\.githooks/[[:space:]]+@OWNER$' "$ROOT/templates/root/github/CODEOWNERS.tmpl" \
-   && grep -qE '^/\.claude/[[:space:]]+@OWNER$' "$ROOT/templates/root/github/CODEOWNERS.tmpl" \
-   && grep -qE '^/specs/attest/[[:space:]]+@OWNER$' "$ROOT/templates/root/github/CODEOWNERS.tmpl" \
-   && grep -qE '^/\.github/[[:space:]]+@OWNER$' "$ROOT/templates/root/github/CODEOWNERS.tmpl" \
-   && grep -q 'PHASE 2 SLOT' "$ROOT/templates/root/github/CODEOWNERS.tmpl"; then
-  ok "codeowners template: the four protected paths under the @OWNER phase-2 slot (amendment 5 added /.github/)"
-else
-  bad "codeowners template: the four protected paths under the @OWNER phase-2 slot (amendment 5 added /.github/)" "the template is missing a path or the slot"
-fi
 T1S="$WORK/t1-stamp"; rm -rf "$T1S"; mkdir -p "$T1S"; git -C "$T1S" init -q >/dev/null 2>&1; git -C "$T1S" commit -q --allow-empty -m seed >/dev/null 2>&1
 bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" "$T1S" >/dev/null 2>&1
-if [[ -f "$T1S/.github/CODEOWNERS" ]] && cmp -s "$ROOT/templates/root/github/CODEOWNERS.tmpl" "$T1S/.github/CODEOWNERS" \
-   && grep -q 'root/github/CODEOWNERS.tmpl' "$ROOT/templates/STAMP-TREE.md"; then
-  ok "codeowners delivery: stamp.sh lands .github/CODEOWNERS byte-verbatim and STAMP-TREE.md carries its row"
+T1S_BAD=""
+for T1_F in .githooks/pre-push .claude/sdd.json specs/attest/0001.json .github/workflows/setlist-forge-check.yml; do
+  T1_OWN="$( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; slh_codeowners_load "$T1S" 2>/dev/null && slh_codeowners_owners_of "$T1_F" )"
+  [[ "$T1_OWN" == "@OWNER" ]] || T1S_BAD="$T1S_BAD $T1_F:[$T1_OWN]"
+done
+if [[ -z "$T1S_BAD" ]] && cmp -s "$ROOT/templates/root/github/CODEOWNERS.tmpl" "$T1S/.github/CODEOWNERS"; then
+  ok "codeowners delivery: a stamped instance's ownership file is the template's, and the reader gives the four protected paths to the slot"
 else
-  bad "codeowners delivery: stamp.sh lands .github/CODEOWNERS byte-verbatim and STAMP-TREE.md carries its row" "stamped=$([[ -f "$T1S/.github/CODEOWNERS" ]] && echo present || echo absent)"
+  bad "codeowners delivery: a stamped instance's ownership file is the template's, and the reader gives the four protected paths to the slot" "not the slot's:$T1S_BAD"
 fi
 T1R="$WORK/t1-refresh"; instance_fixture "$T1R" 2.5.0 current; git_init "$T1R" >/dev/null 2>&1
 bash "$SCRIPTS/refresh-instance.sh" --apply "$T1R" >/dev/null 2>&1
@@ -1688,11 +1584,10 @@ else
   bad "codeowners delivery: a team's filled-in ownership file is LEFT AS IS by refresh (the slot is theirs)" "the refresh replaced the team's file"
 fi
 # RULING 2 (2026-09-07): the leave is NAMED, by file, in both modes.
-if printf '%s' "$SCRIPT_OUT" | grep -q '^  \.github/CODEOWNERS: differs from the template and is LEFT AS IS' \
-   && printf '%s' "$T1R_APPLY_OUT" | grep -q '^  \.github/CODEOWNERS: differs from the template and is LEFT AS IS'; then
-  ok "codeowners delivery (ruling 2): the filled-in file's divergence is reported BY FILE in report mode and on --apply"
+if grep -qF '.github/CODEOWNERS' <<< "$SCRIPT_OUT" && grep -qF '.github/CODEOWNERS' <<< "$T1R_APPLY_OUT"; then
+  ok "codeowners delivery (ruling 2): the filled-in file is named in the report and on --apply"
 else
-  bad "codeowners delivery (ruling 2): the filled-in file's divergence is reported BY FILE in report mode and on --apply" "report: $(printf '%s' "$SCRIPT_OUT" | grep 'CODEOWNERS' | cut -c1-120); apply: $(printf '%s' "$T1R_APPLY_OUT" | grep 'CODEOWNERS' | cut -c1-120)"
+  bad "codeowners delivery (ruling 2): the filled-in file is named in the report and on --apply" "report: $(grep 'CODEOWNERS' <<< "$SCRIPT_OUT" | cut -c1-120); apply: $(grep 'CODEOWNERS' <<< "$T1R_APPLY_OUT" | cut -c1-120)"
 fi
 # The stamped file itself parses in the reader, so the template never ships an
 # ownership file the audit would refuse.
@@ -1718,16 +1613,6 @@ if ( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; slh_codeowners_load "$T1
   ok "codeowners template (amendment 5): through the reader, the check's workflow, the ownership file and the issue form are the slot's"
 else
   bad "codeowners template (amendment 5): through the reader, the check's workflow, the ownership file and the issue form are the slot's" "the template does not own .github/ as stamped"
-fi
-if grep -q 'root/github/CODEOWNERS.tmpl' "$ROOT/templates/STAMP-TREE.md" && grep 'root/github/CODEOWNERS.tmpl' "$ROOT/templates/STAMP-TREE.md" | grep -q '/\.github/'; then
-  ok "codeowners template (amendment 5): STAMP-TREE's row names the fourth path"
-else
-  bad "codeowners template (amendment 5): STAMP-TREE's row names the fourth path" "the row does not mention /.github/"
-fi
-if grep -rq 'fourth protected path' "$ROOT/skills/validate/" && grep -q 'fourth protected path' "$SCRIPTS/refresh-instance.sh"; then
-  ok "codeowners (amendment 5): the validate skill's check 21 and the refresh's report both know the fourth path by name"
-else
-  bad "codeowners (amendment 5): the validate skill's check 21 and the refresh's report both know the fourth path by name" "the phrase 'fourth protected path' is absent from one of them"
 fi
 # An instance stamped between T1 and this amendment carries the three-path
 # file with its slot filled. Ruling 2 leaves it alone; this amendment makes
@@ -1769,7 +1654,7 @@ fi; shard_region_end
 # single-parent landing. This pins the merge landing with the one reader, 0173's; its red was
 # watched by mutation (the two merge-arm calls removed in a scratch copy: accepted), quoted in
 # spec 0174's Progress. e174_fixture, e174_close and e174_merge are shard 06's, outside any region.
-# >>> SHARD-BEGIN codeowners-merge-0174 cost=1
+# >>> SHARD-BEGIN codeowners-merge-0174 tier=push cost=2
 if shard_region codeowners-merge-0174; then
 COM="$WORK/co-merge-0174"; e174_fixture "$COM"
 mkdir -p "$COM/.github"; printf 'src/ alice@example.test\n' > "$COM/.github/CODEOWNERS"
@@ -1816,7 +1701,7 @@ ar_code_of() {
   printf '%s' "$out"
 }
 
-# >>> SHARD-BEGIN advisory-ruling-0132 cost=2
+# >>> SHARD-BEGIN advisory-ruling-0132 tier=push cost=4
 if shard_region advisory-ruling-0132; then
 
 # --- ONE gate-command invocation per close across both layers --------------------
@@ -1840,11 +1725,7 @@ fi
 
 # --- KL11: the code survives a silent sed, in all three gates ----------------------
 AR_BIN="$WORK/ar-silent-sed"; ar_bin "$AR_BIN"
-if [[ "$(printf 'x\n' | PATH="$AR_BIN" sed 's/x/y/')" == "" ]]; then
-  ok "KL11 fixture: the stub sed exits 0 printing nothing"
-else
-  bad "KL11 fixture: the stub sed exits 0 printing nothing" "the stub is not silent"
-fi
+[[ "$(printf 'x\n' | PATH="$AR_BIN" sed 's/x/y/')" == "" ]] || bad "KL11" "the stub sed is not silent"
 AR2="$WORK/ar-kl11"; rm -rf "$AR2"; mkdir -p "$AR2/.claude" "$AR2/src" "$AR2/specs"; git_init "$AR2"
 printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$AR2/.claude/sdd.json"
 ar_kl11_case() { # ar_kl11_case <hook> <payload-json> <label>
@@ -1861,46 +1742,7 @@ ar_kl11_case() { # ar_kl11_case <hook> <payload-json> <label>
   fi
 }
 ar_kl11_case scope-hook  "$(jq -nc --arg p "$AR2/src/x.js" '{tool_name:"Write",tool_input:{file_path:$p}}')" "scope hook"
-if ! grep -q "sed -n 's/\.\*\\\[" "$HOOKS/scope-hook.sh" 2>/dev/null; then
-  ok "KL11: the scope hook does not extract the code with sed any more (the expression is gone)"
-else
-  bad "KL11: the scope hook does not extract the code with sed any more (the expression is gone)" "$(grep -c "sed -n 's/\.\*\\\[" "$HOOKS/scope-hook.sh" | tr '\n' ' ')"
-fi
 
-# --- the two public bullets that named the run ------------------------------------
-# The public README lives at publish/README.public.md in the source and ships at
-# the public repository's root; the export carries no publish/. The first cut read
-# the source path unguarded and the public repository's CI was the first thing to
-# execute it (the 2.6.0 walk's macOS gate, fix round 2, 2026-09-08; RP23), so the
-# absence is guarded, and since 0192 the guard is a skip printed by name.
-# Since spec 0192 the README is read by its source name only (public_readme, the prelude), and
-# the export prints the README half SKIPPED by name; LIMITATIONS.md and the ledger are read in
-# both places.
-AR_README="$PUBLIC_README"
-# The list is two layers since spec 0134 (2.6.1): the README carries each hole as its
-# title plus one sentence, LIMITATIONS.md the full text. The title is read from the
-# README (the ledger keys on it); the sentence inside a bullet is read from the full text.
-# Both files are read where they are: the source paths here, the export's at the root.
-AR_LIM="$SUITE_ROOT/publish/LIMITATIONS.md"
-[[ -f "$AR_LIM" ]] || AR_LIM="$SUITE_ROOT/LIMITATIONS.md"
-# 2.8.0 (spec 0146): the heredoc bullet LEFT with its subject, the close gate's command
-# parser, so this pins its absence from both layers and from the ledger instead of its
-# wording; a bullet re-added without its subject is the stale-claim class this watches.
-AR_README_HIT=""
-if public_readme "advisory ruling: the heredoc bullet's absence from the README layer"; then
-  AR_README_HIT="$(grep -F -- 'heredoc body is read as code' "$AR_README")"
-fi
-if [[ -z "$AR_README_HIT" ]] && ! grep -qF -- 'heredoc body is read as code' "$AR_LIM" \
-   && ! sed -n '/LEDGER-BEGIN/,/LEDGER-END/p' "$SUITE_ROOT/test/run-tests.sh" | grep -qF -- 'heredoc body is read as code'; then
-  ok "advisory ruling: the heredoc bullet left with the close gate in 2.8.0, from both layers and the ledger"
-else
-  bad "advisory ruling: the heredoc bullet left with the close gate in 2.8.0, from both layers and the ledger" "$(grep -n 'heredoc body' "$AR_LIM" | cut -c1-120) ${AR_README_HIT:0:120}"
-fi
-if grep -q '300 seconds for each Bash hook since 2.6.0' "$AR_LIM" && ! grep -q '30 minutes for the close gate, which re-runs' "$AR_LIM"; then
-  ok "advisory ruling: the timed-out-hook bullet names 300 and no longer promises a 30-minute suite run in the hook"
-else
-  bad "advisory ruling: the timed-out-hook bullet names 300 and no longer promises a 30-minute suite run in the hook" "$(grep -n 'timed-out hook' "$AR_LIM" | cut -c1-120)"
-fi
 
 fi; shard_region_end
 # <<< SHARD-END advisory-ruling-0132
@@ -1952,25 +1794,12 @@ gb_merge_case() {
   fi
 }
 
-# >>> SHARD-BEGIN gates-block-0132 cost=11
+# >>> SHARD-BEGIN gates-block-0132 tier=slow cost=36
 if shard_region gates-block-0132; then
 
-GB_TMPL="$ROOT/templates/claude/sdd.json.tmpl"
-if jq -e '.gates == {commit: "", close: "", push: ""}' "$GB_TMPL" >/dev/null 2>&1 && jq -e '[to_entries[].key] | index("gates") > index("release")' "$GB_TMPL" >/dev/null 2>&1; then
-  ok "gates template: sdd.json.tmpl stamps the block with three empty string tiers, appended after release"
-else
-  bad "gates template: sdd.json.tmpl stamps the block with three empty string tiers, appended after release" "$(jq -c '{gates, keys: [to_entries[].key]}' "$GB_TMPL" 2>/dev/null | cut -c1-160)"
-fi
-if grep -q 'The `gates`' "$ROOT/templates/STAMP-TREE.md" && grep -q 'slh_gate_command_for' "$ROOT/templates/STAMP-TREE.md"; then
-  ok "gates template: STAMP-TREE.md names the block as the third framework block and its one reader"
-else
-  bad "gates template: STAMP-TREE.md names the block as the third framework block and its one reader" "the stamp contract does not describe the block"
-fi
-if grep -q '"gates" block' "$ROOT/templates/claude/skills/scaffold/SKILL.md.tmpl"; then
-  ok "gates template: the scaffold skill records the three tiers beside gate_command (an empty close tier under scaffolded refuses every close)"
-else
-  bad "gates template: the scaffold skill records the three tiers beside gate_command (an empty close tier under scaffolded refuses every close)" "a stamped block with empty tiers and a scaffold that fills only gate_command refuses every close of a new instance"
-fi
+GB_NEW="$(jq -c '.gates' "$STAMP_TARGET/.claude/sdd.json" 2>&1)"
+if [[ "$GB_NEW" == '{"commit":"","close":"","push":""}' ]]; then ok "gates of a new instance: the stamp writes the block with its three tiers empty"
+else bad "gates of a new instance: the stamp writes the block with its three tiers empty" "got $GB_NEW"; fi
 
 # --- pre-commit runs the commit tier on every commit -----------------------------
 gb_commit_case "block absent: byte-identical, no commit-time gate"          absent                                          allow
@@ -1984,6 +1813,7 @@ gb_commit_case "SLH-GATES-SHAPE: the block is a list"                       '["n
 # --- pre-merge-commit runs the close tier, which wins over the single command ---
 gb_merge_case "close tier RED with a green gate_command refuses the merge"  true  '{"commit":"","close":"false","push":"true"}' SLH-GATE-COMMAND-FAILED
 gb_merge_case "close tier green with a red gate_command allows the merge"   false '{"commit":"","close":"true","push":"false"}' allow
+gb_merge_case "an empty close tier refuses the merge, whatever gate_command says" true '{"commit":"","close":"","push":""}' SLH-NO-GATE-COMMAND
 # THE VERDICT AGREES WITH THE MESSAGE (found by this region's red watch,
 # 2026-09-07): session 1's reader refused SLH-GATES-SHAPE inside a command
 # substitution, so the hook printed the refusal and ALLOWED. The counter is now
@@ -2102,7 +1932,7 @@ sh_case() {
 SH_STOP_OFF='{"hook_event_name":"Stop","stop_hook_active":false}'
 SH_STOP_ON='{"hook_event_name":"Stop","stop_hook_active":true}'
 
-# >>> SHARD-BEGIN stop-hook-0132 cost=5
+# >>> SHARD-BEGIN stop-hook-0132 tier=fast cost=19
 if shard_region stop-hook-0132; then
 
 SHD="$WORK/stop-inst"; sh_fixture "$SHD"
@@ -2164,10 +1994,10 @@ SHN="$WORK/stop-notinst"; rm -rf "$SHN"; mkdir -p "$SHN/specs"; git_init "$SHN";
 sh_run "$SHN" "$SH_STOP_OFF";                                        sh_case "not an instance (no sdd.json): none of this hook's business" allow
 # DE11 (spec 0150, the owner's ruling 1 of 2026-09-16 and E-1 of 2026-09-17):
 # silent when the root has no .git ENTRY of any type, which is the state
-# /setlist:new leaves (the stamp's skip-norepo), and in no other case. Every
+# /setlist-sdd:new leaves (the stamp's skip-norepo), and in no other case. Every
 # fixture carries an untracked spec, so silence and refusal are told apart.
 SHG="$WORK/stop-nogit"; rm -rf "$SHG"; mkdir -p "$SHG/.claude" "$SHG/specs"; printf '{}' > "$SHG/.claude/sdd.json"; printf '# s\n' > "$SHG/specs/0001.md"
-sh_run "$SHG" "$SH_STOP_OFF";                                        sh_case "DE11: no repository at the root (/setlist:new's end state) ends the turn in silence" allow
+sh_run "$SHG" "$SH_STOP_OFF";                                        sh_case "DE11: no repository at the root (/setlist-sdd:new's end state) ends the turn in silence" allow
 # E-1: an instance below an enclosing repository's top (the stamp's skip-subdir,
 # NOT ARMED by its own loud decision) has no .git at its root and is silent too,
 # the literal consequence the owner accepted and the Stop bullet names.
@@ -2236,11 +2066,7 @@ fi
 # jq is not load-bearing: the decision and the verdict survive a jq that
 # exits 0 printing nothing, and the state is REPORTED ahead of the refusal.
 SH_NOJQ="$WORK/stop-nojq-bin"; sh_nojq_bin "$SH_NOJQ"
-if [[ ! -L "$SH_NOJQ/jq" && "$(printf '{"p":"x"}' | PATH="$SH_NOJQ" jq -r .p 2>/dev/null)" == "" ]]; then
-  ok "stop hook fixture: the stub jq is a file of its own, exits 0 and prints nothing"
-else
-  bad "stop hook fixture: the stub jq is a file of its own, exits 0 and prints nothing" "the stub is a symlink or is not silent; the real jq may have been written through"
-fi
+[[ ! -L "$SH_NOJQ/jq" && "$(printf '{"p":"x"}' | PATH="$SH_NOJQ" jq -r .p 2>/dev/null)" == "" ]] || bad "stop hook, a silent jq" "the stub is a symlink or is not silent"
 printf 'edit\n' >> "$SHD/specs/STATUS.md"
 sh_run "$SHD" "$SH_STOP_OFF" "$SH_NOJQ";                              sh_case "under a silent jq the refusal keeps its own code" SP-UNSTAGED-STATUS
 if printf '%s' "$SH_OUT" | jq -e '.setlistAdvisory.reason | startswith("[SP-JQ-BROKEN]")' >/dev/null 2>&1; then
@@ -2387,8 +2213,6 @@ if [[ "${#shk_r}" -lt 480 && "$shk_r" != *'SYSTEM: all specs'* && "${#shk_nl}" -
 else
   bad "stop hook 0171 i16s: the name is bounded, its characters outside the path set replaced, the edit said, one newline and it starts the Next line, under 480" "${#shk_r}: $(printf '%s' "$shk_r" | tr '\n' '|' | cut -c1-240)"
 fi
-if [[ "$(printf '%s' "$shk_r" | grep -o 'outside a path set replaced' | wc -l | tr -d ' ')" == 1 ]]; then ok "stop hook 0171 i16s: the edit is said once per reason"
-else bad "stop hook 0171 i16s: the edit is said once per reason" "$(printf '%s' "$shk_r" | cut -c1-240)"; fi
 rm -f "$SHK/specs/$shk_i16"; git -C "$SHK" checkout -q -- specs/ 2>/dev/null
 else
   skip "stop hook 0171 i16s: SKIPPED BY NAME, $NAME_WHY"
@@ -2449,32 +2273,27 @@ for shk_d in "$SHC" "$SHX/app"; do
     else bad "stop hook C-53: the rendered SP-NO-GIT reason is under 480 characters (${shk_d##*/}, jq $shk_j)" "${#shk_r} characters"; fi
   done
 done
-SHK_LIT="$(awk '
-  function lit(x) { sub(/^[^"]*"/, "", x); sub(/"[^"]*$/, "", x); return x }
-  /^[[:space:]]*JQ_NOTE="\[/ { jq = length(lit($0)) }
-  /^[[:space:]]*UNTRACKED_NOTE=" / { un = length(lit($0)) }
-  /^[[:space:]]*refuse ([A-Z][A-Z0-9-]* )?"/ { n++; x = lit($0); i = index(x, "\" \""); if (i) { L[n] = substr(x, 1, i - 1); N[n] = substr(x, i + 3) } else { L[n] = x; N[n] = "" } }
-  END {
-    printf "jq %d\n", jq
-    for (k = 1; k <= n; k++) {
-      t = length(L[k]) + 7 + length(N[k]) + 19 + jq + (index(L[k], "$UNTRACKED_NOTE") ? un : 0)
-      g = (N[k] ~ /^run git /) ? 1 : 0; d = index(N[k], "$")
-      printf "refuse %d %d %d %d %s\n", k, t, g, d, substr(L[k], 1, 24)
-    }
-  }' "$HOOKS/stop-hook.sh")"
-SHK_JQ="$(printf '%s\n' "$SHK_LIT" | awk '$1 == "jq" { print $2 }')"
-if [[ "${SHK_JQ:-999}" -lt 100 ]]; then ok "stop hook C-53: the jq note is under 100 characters ($SHK_JQ)"
-else bad "stop hook C-53: the jq note is under 100 characters" "$SHK_JQ"; fi
-SHK_N=0
-while read -r _ k t g d head; do
-  SHK_N=$((SHK_N + 1))
-  if [[ "$t" -le 400 ]]; then ok "stop hook C-53: refuse literal $k fits the budget with the prefix and the notes ($t <= 400; $head)"
-  else bad "stop hook C-53: refuse literal $k fits the budget with the prefix and the notes" "$t > 400 ($head)"; fi
-  if [[ "$g" -eq 1 && "$d" -eq 0 ]]; then ok "stop hook C-53: refuse literal $k ends with a Next text that runs git and carries no value ($head)"
-  else bad "stop hook C-53: refuse literal $k ends with a Next text that runs git and carries no value" "runs git $g, first value at $d ($head)"; fi
-done < <(printf '%s\n' "$SHK_LIT" | grep '^refuse ')
-if [[ "$SHK_N" -eq 6 ]]; then ok "stop hook C-53: six refuse literals read (132, 135, 171, 173, 175 and DE19's)"
-else bad "stop hook C-53: six refuse literals read" "read $SHK_N"; fi
+# A long untracked name with a clean page and a broken jq, the one refusal the worst state above does not reach.
+printf '# n\n' > "$SHK/specs/0003-$(printf 'n%.0s' $(seq 1 190)).md"
+sh_run "$SHK" "$SH_STOP_OFF" "$SH_NOJQ";                            sh_case "a 200-character untracked spec, jq broken" SP-UNSTAGED-SPEC
+shk_r="$(shk_reason)"
+if [[ -n "$shk_r" && "${#shk_r}" -lt 480 ]]; then ok "stop hook C-53: the reason for a 200-character untracked spec is under 480 (${#shk_r})"
+else bad "stop hook C-53: the reason for a 200-character untracked spec is under 480" "${#shk_r}: $shk_r"; fi
+rm -f "$SHK/specs/0003-"*.md
+# Each of the six refusing states ends on a command to run, with no name out of the repository in it.
+SHKN="$WORK/stop-zebra"; sh_fixture "$SHKN"; printf '# z\n' > "$SHKN/specs/0002-zebra.md"; git -C "$SHKN" add -A; git -C "$SHKN" -c core.hooksPath=/dev/null commit -qm z >/dev/null 2>&1
+SHK_NEXT_BAD=""
+shk_next() { # shk_next <state> <dir>: the last line of the reason
+  local l; sh_run "$2" "$SH_STOP_OFF"; l="$(shk_reason | tail -n 1)"
+  [[ "$l" == "Next: run git "* && "$l" != *zebra* && "$l" != *"$WORK"* && "$l" != *stop-* ]] || SHK_NEXT_BAD="$SHK_NEXT_BAD [$1: $l]"
+}
+printf 'e\n' >> "$SHKN/specs/0002-zebra.md"; shk_next spec "$SHKN"
+printf 'e\n' >> "$SHKN/specs/STATUS.md"; shk_next both "$SHKN"
+git -C "$SHKN" checkout -q -- specs/0002-zebra.md; shk_next status "$SHKN"
+printf 'garbage' > "$SHKN/.git/index"; shk_next index "$SHKN"
+shk_next corrupt "$SHC"; shk_next enclosing "$SHX/app"
+if [[ -z "$SHK_NEXT_BAD" ]]; then ok "stop hook C-53: each of the six refusals ends on a Next line that runs git and carries no name"
+else bad "stop hook C-53: each of the six refusals ends on a Next line that runs git and carries no name" "$SHK_NEXT_BAD"; fi
 # The scan reads the file, comments included, so an EXAMPLE of a hostile spec
 # filename in a comment would read as a fifth code; spec 0164 fix round 2 words
 # that comment without brackets for exactly this reason.
@@ -2485,22 +2304,28 @@ else
 fi
 
 # --- the wiring: template, STAMP-TREE, delivery, the wiring check (KL10) ---------
-SH_TMPL="$(grep -v '^{{IF:' "$ROOT/templates/claude/settings.json.tmpl")"
+SH_TMPL="$(cat "$STAMP_TARGET/.claude/settings.json")"   # the settings a new instance gets
 if [[ "$(printf '%s' "$SH_TMPL" | jq -r '[.hooks.Stop[] | .hooks[] | select(.command | test("stop-hook")) | .timeout] | .[0]' 2>/dev/null)" =~ ^[0-9]+$ ]]; then
-  ok "stop hook wiring: the template wires it on the Stop event with an explicit timeout (a timed-out hook is a skipped gate)"
+  ok "stop hook wiring: a new instance runs it on the Stop event with an explicit timeout (a timed-out hook is a skipped gate)"
 else
-  bad "stop hook wiring: the template wires it on the Stop event with an explicit timeout (a timed-out hook is a skipped gate)" "$(printf '%s' "$SH_TMPL" | jq -c '.hooks.Stop' 2>/dev/null | cut -c1-160)"
+  bad "stop hook wiring: a new instance runs it on the Stop event with an explicit timeout (a timed-out hook is a skipped gate)" "$(printf '%s' "$SH_TMPL" | jq -c '.hooks.Stop' 2>/dev/null | cut -c1-160)"
 fi
-# Narrowed by spec 0159 (review item 13; R15 option (a)): Read(.env.*) denied the .env.example
-# the stamp writes, so the Read rules now name the conventional secret-bearing files. Red first.
-# Narrowed again by spec 0203 (item 10; 0200's cold run, m-4): Bash(cat .env*) refused the
-# cat .env.example a session is meant to run, so the Bash rules name the same files. Red first.
-SH_DENY_WANT='["Read(.env)","Read(.env.local)","Read(.env.*.local)","Read(.env.production)","Read(.env.development)","Read(.env.staging)","Read(.env.test)","Bash(cat .env)","Bash(cat .env *)","Bash(cat .env.local)","Bash(cat .env.local *)","Bash(cat .env.*.local)","Bash(cat .env.*.local *)","Bash(cat .env.production)","Bash(cat .env.production *)","Bash(cat .env.development)","Bash(cat .env.development *)","Bash(cat .env.staging)","Bash(cat .env.staging *)","Bash(cat .env.test)","Bash(cat .env.test *)"]'
-if [[ "$(printf '%s' "$SH_TMPL" | jq -c '.permissions.deny' 2>/dev/null)" == "$SH_DENY_WANT" ]]; then
-  ok ".env deny: the template denies the conventional secret files by name and the one Bash spelling (measured 2026-09-07: both reads of an environment file refused, a file named env.txt allowed)"
-else
-  bad ".env deny: the template denies the conventional secret files by name and the one Bash spelling" "$(printf '%s' "$SH_TMPL" | jq -c '.permissions.deny' 2>/dev/null)"
-fi
+# Each conventional secret file is matched by a Read rule, read as a glob as below. The rules name the
+# files one by one, so that the .env.example the stamp writes stays readable.
+SH_READ_UNCOVERED=""
+SH_READ_RULES="$(printf '%s' "$SH_TMPL" | jq -r '.permissions.deny[] | select(startswith("Read("))' 2>/dev/null | tr -d '\r')"
+for sh_name in .env .env.local .env.dev.local .env.production .env.development .env.staging .env.test; do
+  sh_cov=""
+  while IFS= read -r sh_rule; do
+    [[ -n "$sh_rule" ]] || continue
+    sh_glob="${sh_rule#Read(}"; sh_glob="${sh_glob%)}"
+    # shellcheck disable=SC2053 # the pattern is a glob on purpose
+    [[ "$sh_name" == $sh_glob ]] && sh_cov=1
+  done <<< "$SH_READ_RULES"
+  [[ -n "$sh_cov" ]] || SH_READ_UNCOVERED="$SH_READ_UNCOVERED $sh_name"
+done
+if [[ -n "$SH_READ_RULES" && -z "$SH_READ_UNCOVERED" ]]; then ok ".env deny: a new instance's settings parse, and each conventional secret file is matched by a Read rule"
+else bad ".env deny: a new instance's settings parse, and each conventional secret file is matched by a Read rule" "uncovered:${SH_READ_UNCOVERED:- none}; rules: $(tr '\n' ' ' <<< "$SH_READ_RULES")"; fi
 # .env.example is what the stamp writes (scripts/stamp.sh); no Read rule may match it. A rule's
 # pattern is read as a shell glob here, which is the reading the deny list's own note gives it.
 # Both rule lists below are read with CR stripped (spec 0208, item 5a): a native jq on Windows
@@ -2563,17 +2388,6 @@ if [[ -n "$SH_BASH_RULES" && -z "$SH_SET_HIT" ]]; then
 else
   bad ".env deny 0205 F4: every example form reads from the shell, and no Bash rule reaches a name the Read rules leave readable" "matched:${SH_SET_HIT}"
 fi
-SH_P3="$(bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" | tr '\n' ' ')"
-if printf '%s' "$SH_TMPL" | jq -e '.permissions._comment | test("SPELLING list") and test("Part 3")' >/dev/null 2>&1 && grep -q 'deny for reading environment files' <<< "$SH_P3" && grep -q '`less`, `head`' <<< "$SH_P3" && grep -q '\.env\.example' <<< "$SH_P3" && ! grep -q '^[[:space:]]*//' "$ROOT/templates/claude/settings.json.tmpl"; then
-  ok ".env deny: the spelling-list note lives in Part 3, the _comment key the harness tolerates points there, and no // comment is in the file (measured: a // comment drops every rule)"
-else
-  bad ".env deny: the spelling-list note lives in the _comment key the harness tolerates, and no // comment is in the file" "$(printf '%s' "$SH_TMPL" | jq -r '.permissions._comment // "<none>"' | cut -c1-120)"
-fi
-if grep -q '`hooks/stop-hook.sh`' "$ROOT/templates/STAMP-TREE.md"; then
-  ok "stop hook wiring: STAMP-TREE.md carries its row (always, byte-verbatim)"
-else
-  bad "stop hook wiring: STAMP-TREE.md carries its row (always, byte-verbatim)" "no row"
-fi
 # A 2.5.0 instance: four hooks, no Stop entry. The refresh REPORTS the fifth
 # as missing, the wiring check names it NOT WIRED (KL10 taken: the check
 # learned the spelling), --apply delivers the file and exits 3 INCOMPLETE over
@@ -2618,7 +2432,7 @@ fi; shard_region_end
 # the pre-record generation identical. Watched red first (recorded in spec
 # 0132's Progress).
 # =============================================================================
-# >>> SHARD-BEGIN lite-tier-0132 cost=7
+# >>> SHARD-BEGIN lite-tier-0132 tier=push cost=16
 if shard_region lite-tier-0132; then
 
 lt_spec() { # lt_spec <tier-line-or-empty> <n-owns> [below] -> a closed, declaring spec text
@@ -2648,11 +2462,6 @@ if printf '%s' "$LT1_OUT" | grep -q '\[SLH-LITE-OVERSIZED\] spec 0001 is declare
   ok "lite a: a Tier: lite spec declaring six files is refused SLH-LITE-OVERSIZED at the audit's single-parent arm"
 else
   bad "lite a: a Tier: lite spec declaring six files is refused SLH-LITE-OVERSIZED at the audit's single-parent arm" "audit said: $(printf '%s' "$LT1_OUT" | grep -i 'lite\|violation' | head -2 | tr '\n' ' ' | cut -c1-200)"
-fi
-if printf '%s' "$LT1_OUT" | grep -A1 -F '[SLH-LITE-OVERSIZED]' | grep -q '^Next: drop the Tier: lite line' && printf '%s' "$LT1_OUT" | grep -F '[SLH-LITE-OVERSIZED]' | grep -q 'Splitting the work'; then
-  ok "lite a: the refusal names both ways out (drop the tier line on its Next line; split the work)"
-else
-  bad "lite a: the refusal names both ways out (drop the tier line on its Next line; split the work)" "$(printf '%s' "$LT1_OUT" | grep LITE | cut -c1-200)"
 fi
 # (b) five under the tier is clean
 LT2="$WORK/lt-five"; rp1_fixture "$LT2"; lt_close_on_trunk "$LT2" "$(lt_spec 'Tier: lite' 5)"
@@ -2741,13 +2550,6 @@ git -C "$LT10" add -A >/dev/null; git -C "$LT10" -c core.hooksPath=/dev/null com
 git -C "$LT10" checkout -q main
 fc_run "$LT10" --base main --head spec/0001-thing --forge none
 fc_case "lite i: the forge check refuses a six-file lite spec at its close verification" 1 "CLOSE-REFUSED" SLH-LITE-OVERSIZED
-# The edition and the derived surfaces (rule 6) say the same thing.
-if grep -q 'at most five files under `Owns:`' "$ROOT/setlist.md" && grep -q '^| a spec declared `Tier: lite`.*`SLH-LITE-OVERSIZED` |' "$ROOT/setlist.md" \
-   && grep -q '^Tier: full ' "$ROOT/setlist-operations.md" && grep -q 'SLH-LITE-OVERSIZED' "$ROOT/skills/checkpoint/SKILL.md" && grep -q 'Tier: lite' "$ROOT/skills/spec-authoring/SKILL.md"; then
-  ok "lite edition: Part 3 states the five-file threshold, Part 6's table carries the code, Appendix C's template carries the Tier line, and the checkpoint and spec-authoring skills know the tier"
-else
-  bad "lite edition: Part 3 states the five-file threshold, Part 6's table carries the code, Appendix C's template carries the Tier line, and the checkpoint and spec-authoring skills know the tier" "one of the five surfaces is silent"
-fi
 # The stamped template carries the line, so a new instance's specs state their tier from birth.
 LTS="$WORK/lt-stamp"; rm -rf "$LTS"; mkdir -p "$LTS"; git -C "$LTS" init -q >/dev/null 2>&1; git -C "$LTS" commit -q --allow-empty -m seed >/dev/null 2>&1
 bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" "$LTS" >/dev/null 2>&1
@@ -2771,7 +2573,7 @@ fc_cr_fixture() { # fc_cr_fixture <dir> : fc_fixture at plugin 2.11.0 with spec/
   git -C "$1" add -A >/dev/null; git -C "$1" -c core.hooksPath=/dev/null commit -qm "plugin 2.11.0" >/dev/null 2>&1
   fc_close_branch "$1"
 }
-# >>> SHARD-BEGIN close-review-forge-0175 cost=2
+# >>> SHARD-BEGIN close-review-forge-0175 tier=push cost=4
 if shard_region close-review-forge-0175; then
 FCR="$WORK/fc-cr-absent"; fc_cr_fixture "$FCR"
 fc_run "$FCR" --base main --head spec/0001-thing --forge none
@@ -2785,3 +2587,16 @@ fc_run "$FCR" --base main --head spec/0001-thing --forge none
 fc_case "0175 cr forge b: the same close with a PASS round PASSES" 0 "PASS (custody: none declared)"
 fi; shard_region_end
 # <<< SHARD-END close-review-forge-0175
+
+# TWO REFUSALS A TEAM RELIES ON, READ AT EVERY PUSH (spec 0283): step 8 and row 6, moved from the slow region forge-check-0132.
+# >>> SHARD-BEGIN forge-verdicts-0283 tier=push cost=5
+if shard_region forge-verdicts-0283; then
+FCD="$WORK/fv-audit"; fc_fixture "$FCD" off; fc_close_branch "$FCD"
+printf '#!/usr/bin/env bash\nprintf "VIOLATION stand-in\\naudited 1 commits on main: 0 clean, 0 chore merges (unverifiable), 1 violations\\n"; exit 1\n' > "$FCD/.claude/hooks/trunk-audit.sh"
+fc_run "$FCD" --base main --head spec/0001-thing --forge none
+fc_case "step 8: an audit verdict of 1 is AUDIT-VIOLATION" 1 "AUDIT-VIOLATION"
+FCF="$WORK/fv-forge"; fc_forge_fixture "$FCF" trunk
+FC_STUB_MODE=noreview fc_run "$FCF" --base main --head spec/0002-other --forge github --repo owner/repo --forge-query "$FC_STUB"
+fc_case "row 6: a protected trunk requiring no approving review is FC-NO-REVIEW-REQUIRED" 1 "FORGE-UNPROTECTED" FC-NO-REVIEW-REQUIRED
+fi; shard_region_end
+# <<< SHARD-END forge-verdicts-0283

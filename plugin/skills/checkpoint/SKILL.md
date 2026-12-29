@@ -1,6 +1,6 @@
 ---
 name: checkpoint
-description: Spec-scoped git for a Setlist instance, the survey, the commit, the branch flips and the close checklist. Use it before any commit, branch, push or merge in an instance, and when a spec opens or closes.
+description: Use before any commit, branch, push or merge in a Setlist instance. Use it too when a spec opens, closes, pauses or changes state, or a release is cut or asked about.
 argument-hint: "[what to commit or close, e.g. close spec 0004]"
 ---
 
@@ -9,7 +9,10 @@ types Git). Generic protocol here, project facts from `.claude/sdd.json` (the
 role paths, the trunk, the gates). This file and the references/ files it
 names carry an ordinary commit, a spec's opening and an ordinary close whole.
 For a branch they do not, such as a hook refusal not explained here, read the
-edition's Part: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" 6`. On any
+section of the edition that covers it, most often in Part 6:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" --list` names them, and
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" 6 --section '<title>'` prints one.
+Never print Part 6 whole: it is longer than a command can show you. On any
 conflict the edition wins.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/gotchas.md` (the field-observed
@@ -22,7 +25,7 @@ gotchas) after a hook denial, before pasting a report, and before any push or se
 2. Sanity-check the content you are about to commit: no secrets (tokens,
    connection strings, passwords), no build cruft, no em-dashes in new content
    where the instance's em-dash scan is on (`scans.emdash`).
-   The pre-commit git hook enforces the same mechanically; fix findings rather
+   The pre-commit git hook enforces the secret and em-dash scans; fix findings rather
    than argue with the hook. Under `"profile": "forge"` (the forge check alone,
    Part 8b) no git hook runs, so this check is the only one before the forge,
    and the forge asks no spec question: say so before starting a spec's
@@ -41,18 +44,15 @@ gotchas) after a hook denial, before pasting a report, and before any push or se
    or only this clone); `local only:` what is still only here.
 5. Never push without being asked; destructive operations always ask first.
 
-The mechanical half of this list is delegated (the edition's "Delegate the
-mechanical, never the deciding"): steps 1 and 2 and every gate command a
-checkpoint runs go to a subagent on the delegated tier (the Agent tool with
-`model: haiku`), which reports what it found and what each command printed,
-with its exit status. What to commit, the message, and every close decision
-stay with you. Give each delegated phase one journal line: the phase, the
-model the subagent resolved to (the Agent tool's result names it), its tokens,
-and its cost in dollars where the harness reports one (`total_cost_usd`), else
-"not reported"; where the session owes no journal entry, the line rides the
-commit's body. Where no subagent can be started, run the phase yourself,
-once, and say so in its journal line. Never run it as a fork: a fork runs on
-this session's model, not `haiku`, and the journal line's model field is the check.
+Steps 1 and 2 and every gate command a checkpoint runs go to a subagent on the
+delegated tier (the Agent tool with `model: haiku`, never a fork, which runs on
+this session's model), which reports what it found and what each command
+printed, with its exit status. What to commit, the message, and every close
+decision stay with you. Give each delegated phase one journal line: the phase,
+the model the Agent tool's result names, its tokens, and its cost in dollars
+where the harness reports one (`total_cost_usd`), else "not reported"; where the
+session owes no journal entry, the line rides the commit's body. Where no
+subagent can be started, run the phase yourself, once, and say so in that line.
 
 ## Branch lifecycle
 
@@ -62,8 +62,7 @@ this session's model, not `haiku`, and the journal line's model field is the che
   STATUS.md row and the record token (and `driver`, below), and the
   attestation where one is declared. Cut `spec/NNNN-<slug>` at the flip commit, empty. Push both in one
   push after the ask: `git push --atomic <remote> <trunk> spec/NNNN-<slug>`.
-  The claim branch then exists on the remote exactly when the flip does, and a
-  rejected trunk push leaves no claim behind. A forge that refuses `--atomic`
+  A forge that refuses `--atomic`
   says so; then push the trunk, and the branch once the trunk is accepted. The
   remote is the trunk's upstream, else `origin`. With none, nothing is pushed,
   and the block says only this clone can see the claim.
@@ -72,13 +71,12 @@ this session's model, not `haiku`, and the journal line's model field is the che
   flip (step 4).
 - **A rejected flip push is the lock working**: never retry,
   rebase or reset unless the human approves that step; read `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/rejected-flip-push.md` and
-  follow it. Refuse to open the branch while the
+  follow it. Refuse to open the branch, and say why, while the
   trunk does not carry spec NNNN at ACTIVE (`pre-push` refuses its
-  push too, `SLH-CLAIM-NOT-ON-TRUNK`), and say why: a claim
-  that lives only on a branch is invisible to every other clone, so two people
-  can build the same spec. A return from REVISED stays on the spec's branch,
-  which already exists. Feature code never lands directly on the trunk; why the
-  push, not the commit, refuses it: `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/gotchas.md`.
+  push too, `SLH-CLAIM-NOT-ON-TRUNK`): two people could then build the same
+  spec. A return from REVISED stays on the spec's branch,
+  which already exists. Feature code never lands directly on the trunk: the
+  commit succeeds there and the push is refused.
 - Chores, and a chore branch's archive line: read `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/chores.md` before
   starting or merging a chore.
 
@@ -89,27 +87,28 @@ record and the tree already hold, and leave every verdict to the human:
 
 - the `qa-pass-1` block: one `<criterion>: ` line per acceptance criterion,
   read from the spec's checklist, the verdict left blank (never PASS by
-  default; a blank line is refused by the gates, correctly, until a person
-  fills it);
+  default). A blank line is not a verdict: never close over one, and never write
+  the record's `qa_pass_1` before a person fills it. With a status record no gate
+  reads this block;
 - the `close-review` block: never drafted; it is the close-reviewer agent's
   output pasted verbatim, or the skip block below, because its verdict is a
   reviewer's claim, not a tool's;
 - What was built: from the branch's commit subjects since the trunk;
 - Test counts (before -> after): from the gate command's output, else blank;
+- the `test-map` block, the report's last field: one row per test the branch
+  moved; the break and the red line are quoted from the work, never invented;
 - Deviations, Open verifications, Migrations, Design QA, Follow-ups: the
   field names, answers blank;
 - the diagram field: never pre-filled, because "no impact" is a claim a person
-  makes; where `docs/diagrams/` exists,
+  makes; where the diagram checks are armed ("The diagram half at the close"),
   the file list you may draft is in `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/diagram-close.md`.
 
-A drafted report is a scaffold; the close comes after it. In a lite spec the
-scaffold is one verdict line and the same fields.
+In a lite spec the draft is one verdict line and the same fields.
 
 ## The close review
 
 After QA Pass 1 and before the gatekeeper checks, a second model reads the
-close against the spec. Two rounds at most; the gates read the block it leaves
-(the edition's "What counts as a close review").
+close against the spec.
 
 1. **Decide the skip by the role paths, never by judgment.** List the branch's
    files (`git diff --name-only <trunk>...HEAD`) and compare each with the
@@ -124,22 +123,22 @@ close against the spec. Two rounds at most; the gates read the block it leaves
    path.", and nothing is spent. The gates re-derive this from the diff and
    refuse a skip on a role-path close (`SLH-CLOSE-REVIEW-SKIP-REFUSED`).
 2. **Otherwise run the `close-reviewer` agent** with its five named inputs and
-   nothing else: the spec file's path, the diff (write
-   `git diff <trunk>...HEAD` to `.git/setlist-close-review.diff`, name the path),
-   the `qa-pass-1` block, the gate command's output from a fresh run, and the
-   register (the Assumptions sections of `steering/product.md` and
-   `steering/tech.md`). Tell it the round number and the effort level it runs
-   at: the Agent tool's `effort` parameter, else its frontmatter default
-   (`medium`); a set `CLAUDE_CODE_EFFORT_LEVEL` overrides both. It records the
-   level as the block's `effort:` line below the round header. The close review
-   is never delegated: the agent stays on `model: opus`. Never hand it your
-   summary or the Closing report's prose: it reads the bytes.
+   nothing else: the spec file's path, the diff (write `git diff <trunk>...HEAD`
+   to `.git/setlist-close-review.diff`, name the path) with the files it touches,
+   read at HEAD, the `qa-pass-1` and
+   `test-map` blocks with an urgent-fix line, the gate command's output from a
+   fresh run, and the register (the Assumptions sections of
+   `steering/product.md` and `steering/tech.md`). Tell it the round number and
+   the effort level it runs at: the Agent tool's `effort` parameter, else its
+   frontmatter default (`medium`); a set `CLAUDE_CODE_EFFORT_LEVEL` overrides
+   both. It records the level as the block's `effort:` line below the round
+   header. The agent stays on
+   `model: opus`. Never hand it your summary or the Closing report's prose.
 3. **Paste its block into the Closing report** in the field Appendix C names
    (after QA Pass 2), verbatim, and its report below the block, verbatim, inside
    a four-backtick fence (````text ... ````); the QA report above the block goes
    in one the same way. A report's own `##` headings, unfenced, end the Closing
-   report section before the block, and the gate and the audit then refuse the
-   close naming the heading; inside the fence they are content.
+   report section, and the gate then refuses the close.
 4. **Round 1 reads FAIL, or carries findings at MAJOR or above:** read
    `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/close-review-rounds.md` and follow it: round 2 on the new diff, and
    on a second FAIL the findings go to the human, who alone may write
@@ -160,23 +159,29 @@ Refuse to merge until every check passes; name the missing item when refusing:
    `no impact` (and the diagram edit, if any, rides this closing commit), and
    the `close-review` block from the section above, its
    last round PASS, `SKIP-DOCS-ONLY` on a close that touches no role path, or
-   the human's `ACCEPTED-BY-HUMAN` line after round 2. On a
-   project with `docs/diagrams/`, `updated` names its files,
+   the human's `ACCEPTED-BY-HUMAN` line after round 2. Where the
+   diagram checks are armed (the section below), `updated` names its files,
    `Architecture diagram: updated (<the files this commit changed>)`, and the
-   three refusals below are live.
+   diagram refusals are live.
 2. specs/STATUS.md marks the spec's inventory row CLOSED, one line, in the same
    commit as the Closing report.
 3. The close gate exits 0, run fresh, now: the `close` tier of the `gates`
    block when `.claude/sdd.json` declares one, else `gate_command` (the full
    suite).
 4. The Closing report's **Migrations** field is answered: `none`, or the ordered
-   list of migration files this spec shipped. Answering it is the
-   check; nothing greps for it.
+   list of migration files this spec shipped.
 5. **Parallel specs:** if another spec closed on the trunk after this branch
    left it and declares a file this spec declares under `Owns:`, merge the
    trunk into this branch first and re-run checks 1 to 4; the audit refuses
    the close otherwise (`SLH-OWNS-OVERLAP`).
-6. Then merge `--no-ff`, delete the branch, and confirm specs/STATUS.md names
+6. With the closing commit made, run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/test-map.sh" specs/NNNN-<slug>.md` and
+   show what it prints. It refuses nothing: mend each finding in the spec or
+   the tests, or take the human's answer. Commit a mend and run it again; where
+   it moved a test, re-run checks 1 to 4 first and take a new round of the close
+   review; with two rounds spent, the human decides. On `UNVERIFIED` say the map
+   was not checked, and why.
+   Then merge `--no-ff`, delete the branch, and confirm specs/STATUS.md names
    the next action. On the instance's first close (no other CLOSED row in
    STATUS.md), read `supportUrl` from `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`
    and print one line after the visibility block: "First close done. If a
@@ -186,17 +191,20 @@ Refuse to merge until every check passes; name the missing item when refusing:
 7. **If you pushed to the trunk, observe the CI run that push triggered** and
    report the result (`gh run watch`, or `gh run list` plus a read of the
    completed run). If you cannot wait, write the one-line debt into STATUS.md
-   (`CI run <id> unobserved`) before the session ends. Deferring it is allowed;
-   dropping it is not.
+   (`CI run <id> unobserved`) before the session ends.
 
-The pre-merge-commit hook verifies the same conditions on any merge from the
-branch's committed spec file and STATUS.md, so working-tree edits do not
-satisfy it. A hook denial is a finding: fix the named item and retry.
+The pre-merge-commit hook verifies part of this list, from the merge result, so
+working-tree edits do not satisfy it; the rest is yours. A hook denial is a
+finding: fix the named item and retry.
 
-## The diagram half at the close (projects with `docs/diagrams/`)
+## The diagram half at the close
 
-Where `docs/diagrams/` exists, read `${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/diagram-close.md` before the merge:
-the sync edit, the promoted flows, `Synced by:`, and the five diagram refusals.
+Where, on the trunk, a file under `docs/diagrams/` carries a `Synced by:` line, or
+`.claude/sdd.json` declares a `diagram_command`, the diagram checks are armed: read
+`${CLAUDE_PLUGIN_ROOT}/skills/checkpoint/references/diagram-close.md` before the merge:
+the sync edit, the promoted flows, `Synced by:`, and the diagram refusals. The
+close that adds the first such file is not armed yet: answer
+`updated in this commit (<files>)`, which passes either way.
 
 ## The release model and cutting a release
 
@@ -208,8 +216,10 @@ reads as `none`), and the cut's five steps under `tags`.
 
 In a structured instance (`.claude/status.json` exists), this command owns every
 write to the machine inventory, and each write rides the same commit as the
-human-page edit it mirrors. The gates read the record, not the page, so a write
-this command skips is a fact the machine never learns:
+human-page edit it mirrors. The gates read lifecycle, QA and chore state from the
+record, not the page (a merged branch cut before the record existed is read from
+its page). The spec file still supplies the `close-review` block, the `Owns:`
+lines and, where the diagram checks are armed, the diagram field. The writes:
 
 - **Spec cut:** take the number from
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" --next` (one past the highest
@@ -222,15 +232,13 @@ this command skips is a fact the machine never learns:
 - **File acquisition (`Owns:`):** as the build brings role-path files to the
   spec, append `Owns: <repo-relative-file>` lines to the spec's header (above
   the Closing report heading), one verbatim file per line. Refuse to write a
-  glob, a directory, a `./`-prefixed or quoted path: a declared set you cannot
-  enumerate is an exemption wearing a declaration, and the audit reads exactly
-  that grammar. At each append, before the build writes a line of the file,
+  glob, a directory, a `./`-prefixed or quoted path. At each append, before the build writes a line of the file,
   run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" --owns <file> --spec <NNNN>`
-  and tell the engineer what it printed: every other ACTIVE spec on the trunk
-  or a remote `spec/` branch that declares the file, its driver, and the
+  and tell the engineer what it printed: every other spec, ACTIVE on the trunk or
+  on a remote `spec/` branch, that declares the file, its driver, and the
   close's remedy. A report, not a refusal: two specs may declare one file (a
-  handoff), and the close-time refusal stays the guarantee. In a spec whose header reads `Tier: lite`, refuse to write a
-  sixth line: the cap is the tier's, and the close would refuse it as
+  handoff). In a spec whose header reads `Tier: lite`, refuse to write a
+  sixth line: the close would refuse it as
   `SLH-LITE-OVERSIZED`; the legitimate moves are dropping the tier line or
   splitting. Under declared attestation custody, read the attestation file
   (below). With attestation off, ONE order: run
@@ -280,13 +288,11 @@ inside the hashed range, so it is written before the hash. Under a
 `specs.<num>.driver`, same commit; under an older stamp write none: older hooks
 refuse the key (`SLH-RECORD-MALFORMED`).
 
-Put the digest in the header's `Spec-hash:` field. The script is the recipe:
-the hash excludes the Closing report and the `Spec-hash:` line, so a hand-rolled
-sha256 gets it wrong and the re-grounding hook then warns on every build.
-Recomputing after the value is in place yields the same value.
+Put the digest in the header's `Spec-hash:` field. Never compute it another
+way: the script leaves out the Closing report and the `Spec-hash:` line.
 
-Never recompute a hash to silence a drift warning: that turns the mechanism
-into a rubber stamp. The one re-signing after the flip is `--append-owns`
+Never recompute a hash to silence a drift warning. The one re-signing after
+the flip is `--append-owns`
 (the acquisition bullet above), or `--refresh-owns` for a line written by hand.
 A warning the script prints with its hash (`ST-SPEC-FENCE-OPEN`,
 `ST-SPEC-CUT-SKEW`) is read to the engineer with its Next line. A spec that needs to change goes to REVISED with

@@ -1,55 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Setlist pre-merge-commit hook: the EXPENSIVE close verification, run once, at
-# the moment a merge commit is about to be created.
-#
-# This is the hook the whole enforcement-boundary argument is about. A close
-# gate that decides, from the TEXT of a shell command, whether that command is
-# going to merge an unclosed spec onto the trunk always has another spelling to
-# miss: ref prefixes, wrapper flags, quoted spans, a lone `&`, a leading
-# redirection, a sibling ref at the same commit. This hook
-# does not read a command. Git has already parsed the arguments, expanded
-# `$(...)`, resolved the refs and staged the result; it then asks this hook
-# whether to proceed. There is no spelling left to get wrong.
-#
-# WHAT IT CANNOT SEE, stated here rather than discovered later. Measured
-# against a probe repository (the firing table is in the pre-commit
-# header): pre-merge-commit does NOT fire for a fast-forward merge, and does NOT
-# fire for a squash merge. The squash case is handled by pre-commit, which does
-# fire for the commit that completes it. The fast-forward case is handled by
-# nothing local, and is a documented Known limitation covered by the pre-push
-# trunk audit, which reads history and does not care how work arrived.
-#
-# IDENTITY BY CONTENT, NOT BY REF NAME, and this is a measured constraint rather
-# than a preference. During a clean automatic merge, $GIT_DIR/MERGE_HEAD does not
-# exist when this hook runs (only AUTO_MERGE and ORIG_HEAD do), so there is no
-# merged ref name to read. That turns out to be a feature: "which specs does this
-# change close" is answerable from the index alone, needs no ref resolution, and
-# is immune to the entire class of alias, tag, remote-ref and sibling-ref defects
-# that identity-by-name and identity-by-commit are both open to.
-#
-# To bypass once, for a deliberate exception you are willing to own:
 #   SETLIST_SKIP_HOOKS=1 git merge ...
-# `git merge --no-verify` also bypasses it. Documented, not overlooked.
 
 set -u
 
-# REPLACE REFS IGNORED BEFORE THE FIRST GIT READ. The library sets
-# this for every reader it holds, but this hook reads git before it sources the
-# library, so a replacement could show it a pushed tip without .claude/sdd.json and the push read as
-# ungoverned. Set here too, before anything reads git. A graft is the same door,
-# closed the same way: no graft file is read.
 GIT_NO_REPLACE_OBJECTS=1; export GIT_NO_REPLACE_OBJECTS
 GIT_GRAFT_FILE=/dev/null/setlist-no-grafts; export GIT_GRAFT_FILE
 
-# THE ENTRY OF THE CHAIN RUNNER. One EXIT trap, set before anything
 # can exit, so whatever this hook decides (a pass, a refusal, the SETLIST_SKIP_HOOKS
-# escape), a hook manager recorded as "hooks_chain" in .claude/sdd.json then runs
-# its hook of the same name with the same arguments, and the exit status carries
-# both verdicts (slh_chain_displaced in the library says how). The library is
-# sourced here when this hook exited before sourcing it. It deletes nothing: this
-# hook creates no directory, so it removes none: a removal here would delete
-# whatever path the environment of the caller named CFG_TMPD.
 SETLIST_HOOK_ARGS=("$@")
 setlist_chain_on_exit() {
   local rc=$? lib top
@@ -60,8 +18,6 @@ setlist_chain_on_exit() {
     # shellcheck source=/dev/null
     . "$lib" || exit "$rc"
   fi
-  # A library without the chain runner (a mixed generation the atomic refresh
-  # delivery never produces) leaves the status of the hook itself in charge.
   declare -F slh_chain_displaced >/dev/null || exit "$rc"
   top="$(git rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$top" ]] || top=.
   slh_chain_displaced "$top" "${0##*/}" "$rc" ${SETLIST_HOOK_ARGS[@]+"${SETLIST_HOOK_ARGS[@]}"}
@@ -72,14 +28,12 @@ trap setlist_chain_on_exit EXIT
 if [ "${SETLIST_SKIP_HOOKS:-}" = "1" ]; then
   printf 'setlist: pre-merge-commit skipped by SETLIST_SKIP_HOOKS=1\n' >&2
   # fail-open-ok: the DOCUMENTED escape hatch, announced on stderr so the bypass
-  # is never silent. Removing it would not make the boundary stronger, it would
-  # make people work around it in ways nobody can see.
   exit 0
 fi
 
-PROJ="$(git rev-parse --show-toplevel 2>/dev/null || printf '.')"
+NOTOP=""; PROJ="$(git rev-parse --show-toplevel 2>/dev/null)" || NOTOP=$?
+[ -n "$PROJ" ] || { NOTOP="${NOTOP:-0 and printed nothing}"; PROJ=.; }
 # fail-open-ok: a checkout without .claude/sdd.json is not the work of a framework instance, and this hook reads the
-# checked-out configuration, so it exits in silence; the consequence is the checkout switch (Known limitations).
 [ -f "$PROJ/.claude/sdd.json" ] || exit 0   # not a framework instance
 
 LIB=""
@@ -91,72 +45,38 @@ for cand in \
 done
 if [ -z "$LIB" ]; then
   printf 'setlist pre-merge-commit [SLH-LIBRARY-MISSING]: cannot find setlist-hook-lib.sh.\n' >&2
-  printf '  Refusing rather than passing: a check that cannot run has not passed.\nNext: run git merge --abort, then /setlist:upgrade in this worktree, which delivers the hook library, then merge again.\n' >&2
+  printf '  Refusing rather than passing: a check that cannot run has not passed.\nNext: run git merge --abort, then /setlist-sdd:upgrade in this worktree, which delivers the hook library, then merge again.\n' >&2
   exit 1
 fi
 # shellcheck source=/dev/null
 . "$LIB"
+[ -z "$NOTOP" ] || { slh_git_failed "$NOTOP" "rev-parse --show-toplevel" "the top of this repository"; exit 1; }
 
-# THE CHAINED HOOK RUNS FIRST HERE: the index this hook judges becomes
-# the commit, and a chained hook that restages would otherwise change it after the
-# scan below read it. Its status waits for the exit trap, which combines both verdicts.
 slh_chain_first "$PROJ" "${0##*/}" ${SETLIST_HOOK_ARGS[@]+"${SETLIST_HOOK_ARGS[@]}"}
 
-# The tools the library runs on must actually work before anything it decides can
-# be trusted, because a broken grep turns this hook into a silent pass.
 slh_require_toolchain || exit 1
 
 TRUNK="$(slh_trunk "$PROJ")" || exit 1
 
-# Only merges INTO the trunk are close events. A merge of the trunk INTO a spec
-# branch (the ordinary way a long branch keeps up) is not a close and must not be
-# gated, or the hook makes the normal workflow impossible, which is the
-# false-denial direction this repo treats as the more dangerous one.
 OT=0; slh_on_trunk "$PROJ" "$TRUNK" || OT=$?
-# A HEAD git could not read refused by name above: never read as "not on the trunk".
 [ "$OT" -ne 2 ] || exit 1
 if [ "$OT" -ne 0 ]; then
-  # A merge that is not INTO the trunk is not a close event, and gating it would
-  # make the ordinary catch-up merge impossible. The predicate is evaluated
-  # against a REDUCED name: $TRUNK arrives here as a local branch name from
-  # slh_trunk, which refuses outright if it cannot establish one, because an
-  # unreduced ref path would make this comparison unequal for every input and
-  # this exit would be taken without the predicate meaning anything.
   # fail-open-ok: not on the trunk, predicate evaluated against a reduced name.
   exit 0
 fi
 
-# The refusals are accumulated in SLH_REFUSED and acted on below, so a non-zero
-# return here must not abort the hook before the gate command has also had its
-# say: the operator gets ALL the reasons at once rather than one per retry.
 # fail-open-ok: the refusal is recorded in SLH_REFUSED and decided below.
 
-# The octopus onto the trunk: no MERGE_HEAD exists while this hook
-# runs, so the merged heads are counted from the GITHEAD_<sha> variables of git (the library function
-# slh_refuse_octopus says why that is an early refusal and the audit the guarantee).
-# The names are listed by the bash variable-name completion on the GITHEAD_ prefix, which reads no other
-# variable and enumerates nothing at run time.
 slh_refuse_octopus "$TRUNK" "$(compgen -v GITHEAD_ | grep -cE '^GITHEAD_[0-9a-f]{40}$' || true)" # fail-open-ok: grep -c prints 0 and exits 1 on a two-parent merge; the count, not the status, decides
 slh_verify_close "$PROJ" "$TRUNK" "this merge" || true
-# A stamp written lower than that of the trunk is reported here and refused by the audit at push.
 slh_version_down_report "$PROJ" || true # fail-open-ok: a read that failed refused by name inside, recorded in SLH_REFUSED and decided below
 
-# THE CONTENT OF THE MERGE ITSELF. pre-commit does not fire for a true merge, so without
-# this scan a merge would carry its bytes to the trunk unscanned while the
-# identical bytes through `git commit` are refused. During a merge the index
-# holds the merge result, so diffing it against HEAD is exactly what this commit
-# will add to the first parent. Same rule as pre-commit, one definition, in the
-# library.
-# fail-open-ok: a diff that cannot be produced yields empty, and slh_scan_added
-# returns early on empty input. The merge then goes unscanned here, and the
-# pre-push range scan reads the same content again before it is shared.
-# The flags ignore the diff configuration of the repository itself and the git status is
-# read rather than lost in the substitution: the reasons
-# are written out once, at the pre-commit scan site, and this
-# is the same rule at the second of the sites that render a diff for a scan.
-if __DIFF="$(git -C "$PROJ" diff --cached --unified=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ HEAD 2>/dev/null)"; then
-  # Text past a -diff or binary attribute (the library says how and why).
-  # Its git reads refuse by name when one fails, carried out by the status.
+__ST=0
+__DIFF="$(git -C "$PROJ" diff --cached --ignore-submodules=none --unified=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ HEAD 2>/dev/null)" || __ST=$?
+if [ "$__ST" -eq 0 ] && [ -z "$__DIFF" ]; then
+  git -C "$PROJ" diff --cached --quiet --ignore-submodules=none HEAD >/dev/null 2>&1 || __ST=$?
+fi
+if [ "$__ST" -eq 0 ]; then
   __XT="$(slh_scan_text_past_attributes "$PROJ" cached HEAD)" || exit 1
   __DIFF="$__DIFF
 $__XT"
@@ -165,20 +85,12 @@ else
   slh_refuse "SLH-SCAN-FILTER-FAILED" "git could not render this merge's diff, so the scan of this merge's content read nothing and has judged nothing. A scan that could not run has not passed. A configuration value git cannot parse, or a diff driver that fails, looks like this. Next: run git diff --cached HEAD here to see the failure."
 fi
 
-# The expensive half, and the reason this lives at merge time. It can be the
-# full suite of the project: the `close` tier of the gates block, which
-# reads the single gate_command when no block is declared. Run ONCE per close,
-# here: no session hook runs it.
 # fail-open-ok: same reason; the refusal is recorded in SLH_REFUSED and the
-# decision is taken by the check below, which is the only exit that matters.
 slh_run_gate_command "$PROJ" close || true
 
 if [ "$SLH_REFUSED" != "0" ]; then
-  # The name of the trunk bounded: a bidi override git accepts in a branch name.
   slh_line "refusing this merge onto %n." "$TRUNK"; printf '\nsetlist pre-merge-commit: %s\nNext: run git merge --abort, do what the Next line of each refusal above names, then merge again.\n' "$SLH_LINE" >&2
   exit 1
 fi
 # fail-open-ok: reached only when SLH_REFUSED is 0, which means every check above
-# ran and none of them refused. This is the allow, and it is the one this hook is
-# supposed to reach on compliant work.
 exit 0

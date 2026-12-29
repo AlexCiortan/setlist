@@ -1,10 +1,5 @@
 # erDiagram and classDiagram: the shape of the data
 
-Invent no topology, keep exact names, label every arrow, one figure one claim, no
-line ranges as evidence, no rendered image as source; and hold the skill's four
-ceilings: twelve edges, 45 characters a label, 400 characters of label text, no
-subgraph as an endpoint, with any clause moved into the prose under the figure.
-
 This is the type for the central data structure, and its home is the core-model
 section of `steering/structure.md`, beside the prose that defines it. The prose
 states the invariants; the picture shows the shape. Neither replaces the other,
@@ -38,8 +33,7 @@ erDiagram
   where the schema allows many-to-many is the same class of error as an arrow for
   a call that is not made.
 - **Attribute comments carry the constraint** the type cannot: the admitted
-  values, the unit, the fact that a field is written by one component only. That
-  is where the invariants a reader needs actually live.
+  values, the unit, the fact that a field is written by one component only.
 
 ## classDiagram
 
@@ -69,13 +63,9 @@ classDiagram
 
 ## The one rule people skip
 
-The core model is the highest-leverage document, so this figure is the one most
-worth keeping true, and it is also the one that rots unnoticed. Schema changes land
-in migrations, and nothing in a migration reminds you the picture exists. The
-close is what catches it, and only if you name the file in the diagram field.
 When a spec changes the shape of the data, `steering/structure.md` is in the
-field's file list; when a spec adds a column nobody draws, say `no impact` and
-mean it.
+diagram field's file list: nothing in a migration reminds you the picture
+exists. When a spec adds a column nobody draws, say `no impact`.
 
 ## What goes wrong
 

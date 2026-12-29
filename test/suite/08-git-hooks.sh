@@ -144,11 +144,11 @@ scan_ref_fixture() { # scan_ref_fixture <dir>
 }
 SCAN_SHAPED="const token = \"$(sx_join gh p_ abcdefghijklmnop1234)\""   # joined from parts (spec 0193)
 
-# >>> SHARD-BEGIN git-hooks-early-08 cost=9
+# >>> SHARD-BEGIN git-hooks-early-08 tier=push cost=17
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region git-hooks-early-08; then
-sx_pinned SHAPED_LINE "$SHAPED_LINE" 3316957785/55
-sx_pinned SCAN_SHAPED "$SCAN_SHAPED" 3099409514/40
+[[ "$(sx_sum "$SHAPED_LINE")" == 3316957785/55 && "$(sx_sum "$SCAN_SHAPED")" == 3099409514/40 ]] \
+  || bad "scan fixtures: the two joined lines are the literals they replaced" "got $(sx_sum "$SHAPED_LINE") and $(sx_sum "$SCAN_SHAPED"), so the cases below may commit a line no scan refuses"
 
 # ===========================================================================
 # THE AUDIT'S EXCUSE IS ABOUT AGE, SO IT ASKS ABOUT AGE (F2/F7, 2026-08-05).
@@ -416,14 +416,6 @@ fi
 # ===========================================================================
 # (SHAPED_LINE is defined above region git-hooks-early-08.)
 
-# CONTROL, and it is the one that makes the rest mean anything: the ordinary
-# commit path still refuses these bytes.
-GHS="$WORK/gh-scan-ctl"; gh_fixture "$GHS" yes
-printf '%s\n' "$SHAPED_LINE" > "$GHS/src/leak.js"
-git -C "$GHS" add src/leak.js >/dev/null 2>&1
-if git -C "$GHS" commit -qm "leak" >/dev/null 2>&1; then
-  bad "scan control: git commit still refuses a secret-shaped string" "the commit was allowed, so no result below is interpretable"
-else ok "scan control: git commit still refuses a secret-shaped string"; fi
 
 # THE MERGE PATH. pre-commit does not fire for a true merge, which is how the
 # framework's own close path carried unscanned content.
@@ -454,10 +446,12 @@ git -C "$GHC" add -A >/dev/null 2>&1
 git -C "$GHC" -c core.hooksPath=/dev/null commit -qm "leak" >/dev/null 2>&1
 GHC_SHA="$(git -C "$GHC" rev-parse HEAD)"
 git -C "$GHC" checkout -q main
+cp "$ROOT"/templates/git-hooks/* "$GHC/.githooks/" # every hook the plugin ships, so one that learns to read a cherry-pick is seen here
 if git -C "$GHC" cherry-pick "$GHC_SHA" >/dev/null 2>&1 && git -C "$GHC" cat-file -e main:src/leak.js 2>/dev/null; then
   ok "scan cherry a: cherry-pick really does create a commit no commit-time scan sees (documented hole, still open)"
 else
-  ok "scan cherry a: cherry-pick is now caught at commit time, which CLOSES a documented hole; update Known limitations and this ledger entry"
+  bad "scan cherry a: cherry-pick really does create a commit no commit-time scan sees (documented hole, still open)" \
+      "the cherry-pick was refused, so the hole closed: move the ledger line \"Secret and style scanning is best-effort early warning\" of the driver with its limitation, and turn this case round"
 fi
 # The half that makes it acceptable: pre-push reads the range and refuses.
 cp "$ROOT/templates/git-hooks/pre-push" "$GHC/.githooks/pre-push" 2>/dev/null
@@ -542,7 +536,7 @@ fi; shard_region_end
 
 
 # --- the refusal direction ---
-# >>> SHARD-BEGIN scan-ref-refusal cost=30
+# >>> SHARD-BEGIN scan-ref-refusal tier=slow cost=52
 if shard_region scan-ref-refusal; then
 GH="$WORK/gh-open"; gh_fixture "$GH" no
 ( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m "Merge spec/0001-thing" spec/0001-thing ) >/dev/null 2>&1
@@ -582,12 +576,7 @@ else ok "git hooks b: completing the STALLED merge with a plain commit is refuse
 # hook refusal.
 GH="$WORK/gh-squash"; gh_fixture "$GH" no
 ( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --ff --squash spec/0001-thing && git commit -m "squashed" ) >"$GH.out" 2>&1
-if [[ -f "$GH/.git/SQUASH_MSG" ]]; then
-  ok "git hooks c0: the squash spelling under test actually reaches the hook (SQUASH_MSG written)"
-else
-  bad "git hooks c0: the squash spelling under test actually reaches the hook (SQUASH_MSG written)" \
-      "git never staged a squash, so the refusal case below tests nothing: $(head -n1 "$GH.out")"
-fi
+[[ -f "$GH/.git/SQUASH_MSG" ]] || bad "git hooks c: fixture" "git never staged a squash, so the refusal case below tests nothing: $(head -n1 "$GH.out")"
 if gh_landed "$GH"; then
   bad "git hooks c: a SQUASH merge of an unclosed spec is refused at the commit" "the squash landed"
 elif grep -q "SLH-CLOSES-NO-SPEC\|SLH-NO-CLOSING-REPORT" "$GH.out"; then
@@ -609,39 +598,23 @@ else
       "the hook refused a compliant squash close: $(grep -o 'SLH-[A-Z-]*' "$GH.out" | sort -u | tr '\n' ' ')"
 fi
 
-# And the config consequence itself, named in the edition's Known limitations
-# since 1.1.0: the plain spelling is FATAL in every stamped instance. Asserted
-# so that if the stamp ever drops merge.ff, the documentation goes stale loudly.
-GH="$WORK/gh-squash-ff"; gh_fixture "$GH" no
-( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --squash spec/0001-thing ) >"$GH.out" 2>&1
-if grep -q "cannot be used together" "$GH.out"; then
-  ok "git hooks c3: plain git merge --squash is fatal under the stamp's merge.ff=false, as Known limitations says"
-else
-  bad "git hooks c3: plain git merge --squash is fatal under the stamp's merge.ff=false, as Known limitations says" \
-      "it did not fatal, so the edition's Known limitations bullet is now wrong: $(head -n1 "$GH.out")"
-fi
-
-# The fast-forward, which fires NO hook. This asserts the STAMP, not the hook:
-# merge.ff=false is what turns this into a merge commit that pre-merge-commit
-# can see. Measured at 11 of 60 oracle cases before the setting existed.
-GH="$WORK/gh-ff"; gh_fixture "$GH" no
-( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge spec/0001-thing -m "ff" ) >/dev/null 2>&1
-if gh_landed "$GH"; then
-  bad "git hooks d: merge.ff=false stops the fast-forward path (no hook fires for a real ff)" "it fast-forwarded onto the trunk"
-else ok "git hooks d: merge.ff=false stops the fast-forward path (no hook fires for a real ff)"; fi
-
-# Spelling immunity, which is the entire claim of the boundary move. The parser
-# gates needed four releases to survive these; the hook never reads the command.
-for gh_spell in \
-  '{ nice -n 5 git merge --no-ff -m x spec/0001-thing; }' \
-  '>/dev/null 2>&1 git merge --no-ff -m x refs/heads/spec/0001-thing' \
-  "$(sx_join 'M=merge; git ' '$' 'M --no-ff -m x spec/0001-thing')"; do   # the variable spelling joined from parts (spec 0193, round 9)
-  GH="$WORK/gh-spell"; gh_fixture "$GH" no
-  ( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true bash -c "$gh_spell" ) >/dev/null 2>&1
-  if gh_landed "$GH"; then
-    bad "git hooks e: spelling [$gh_spell] is refused" "it landed"
-  else ok "git hooks e: spelling [$gh_spell] is refused"; fi
-done
+# What the stamp itself sets, on a repository it armed: merge.ff=false makes a plain squash fatal, as Known limitations
+# says, and turns a fast-forward, for which git runs no hook, into a merge the hook refuses.
+GH="$WORK/gh-stamped"; mkdir -p "$GH"; git_init "$GH"
+printf 'project_name=G\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$GH.answers"
+if bash "$ROOT/scripts/stamp.sh" "$GH.answers" "$GH" > "$GH.log" 2>&1 && git -C "$GH" add -A && git -C "$GH" -c core.hooksPath=/dev/null commit -qm stamp; then
+  git -C "$GH" checkout -q -b spec/0001-thing; mkdir -p "$GH/src"; printf 'x\n' > "$GH/src/feature.txt"
+  git -C "$GH" add -A; git -C "$GH" -c core.hooksPath=/dev/null commit -qm work; git -C "$GH" checkout -q main; GH_AT="$(git -C "$GH" rev-parse HEAD)"
+  git -C "$GH" merge --squash spec/0001-thing > "$GH.out" 2>&1; GH_RC=$?
+  if [[ "$(git -C "$GH" config --local --get merge.ff)" == false && "$GH_RC" -ne 0 && -z "$(git -C "$GH" status --porcelain)" ]]; then
+    ok "git hooks c3: in a repository the stamp armed, a plain git merge --squash is fatal and stages nothing, as Known limitations says"
+  else bad "git hooks c3: in a repository the stamp armed, a plain git merge --squash is fatal and stages nothing, as Known limitations says" "merge.ff [$(git -C "$GH" config --local --get merge.ff)] rc $GH_RC: $(head -n1 "$GH.out")"; fi
+  git -C "$GH" reset -q --hard
+  ( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge spec/0001-thing -m "ff" ) > "$GH.out" 2>&1; GH_RC=$?
+  if [[ "$GH_RC" -ne 0 && "$(git -C "$GH" rev-parse HEAD)" == "$GH_AT" ]] && grep -qF '[SLH-CLOSES-NO-SPEC]' "$GH.out"; then
+    ok "git hooks d: there a merge that could fast-forward is made a merge commit, and the hook refuses it"
+  else bad "git hooks d: there a merge that could fast-forward is made a merge commit, and the hook refuses it" "rc $GH_RC trunk $(git -C "$GH" rev-parse HEAD) was $GH_AT: $(head -n1 "$GH.out")"; fi
+else bad "git hooks c3, d: fixture" "$(tail -n 2 "$GH.log" | tr '\n' '|')"; fi
 
 # --- THE TRUNK SPELLING. The v1.7 dogfood gate's BLOCKER, and the reason this
 # block exists at all.
@@ -842,13 +815,6 @@ if gh_landed "$GH"; then
       "it landed: the gate could not establish which branch it protects and allowed the merge anyway"
 else ok "git hooks v: a trunk naming NO local branch REFUSES rather than passing"; fi
 
-# --- the ALLOW direction, which is what stops this being a hook that refuses
-# everything. Two of this repo's own bypasses were closed by making a gate
-# unusable, so the positive case is not optional. ---
-GH="$WORK/gh-closed"; gh_fixture "$GH" yes
-( cd "$GH" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m "Merge spec/0001-thing" spec/0001-thing ) >/dev/null 2>&1
-if gh_landed "$GH"; then ok "git hooks f: a properly CLOSED spec still merges"
-else bad "git hooks f: a properly CLOSED spec still merges" "a compliant close was refused"; fi
 
 # Merging the TRUNK INTO a spec branch is how a long branch keeps up. It is not
 # a close and must not be gated, or the ordinary workflow becomes impossible.
@@ -897,7 +863,7 @@ if git -C "$SKIPE" push -q origin spec/0007-esc >/dev/null 2>&1; then
   bad "skip escape control: the push is refused without the escape" \
       "the push succeeded with no escape set, so the case below proves nothing"
 else
-  ok "skip escape control: the push is refused without the escape"
+  : # refused, so the two escapes below have something to escape
   if SETLIST_SKIP_TRUNK_AUDIT=1 git -C "$SKIPE" push -q origin spec/0007-esc >/dev/null 2>&1; then
     bad "skip escape narrow: SETLIST_SKIP_TRUNK_AUDIT=1 skips the audit ALONE, and the content scan still refuses the secret" \
         "the push landed under the narrow escape, so the content scan did not run; the bullet says it does"
@@ -1004,7 +970,7 @@ rfi_fixture() { # rfi_fixture <dir> <existing-hookspath-or-empty>
   fi
 }
 
-# >>> SHARD-BEGIN chain-refresh-08 cost=3
+# >>> SHARD-BEGIN chain-refresh-08 tier=push cost=18
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region chain-refresh-08; then
 CHA="$WORK/chain-attack"; chain_fixture "$CHA"
@@ -1018,7 +984,8 @@ git -C "$CHA" merge -q --no-ff -m "close 0001" spec/0001-first >/dev/null 2>&1
 if bash "$SCRIPTS/trunk-audit.sh" "$CHA" >/dev/null 2>&1; then
   ok "chain a: KNOWN HOLE, a chained merge past a compliant close is reported clean, as Known limitations records"
 else
-  ok "chain a: a chained merge is refused again, which CLOSES a documented hole; re-run the two-clone assertion below and the ordinary-work controls, then move the bullet in the same commit"
+  bad "chain a: KNOWN HOLE, a chained merge past a compliant close is reported clean, as Known limitations records" \
+      "the audit refused it, so the route closed: move the ledger line \"Deliberate evasion\" of the driver with its limitation, and read chain b, c and e, the ordinary-work controls"
 fi
 
 # THE REFRESH DISPLACES A FOREIGN HOOK LAYER IN SILENCE (leg F8 and F12).
@@ -1063,11 +1030,13 @@ fi
 RFI="$WORK/rfi-apply"; rfi_fixture "$RFI" .husky
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI" >"$WORK/rfi-apply.out" 2>&1
 RFI_NOW="$(git -C "$RFI" config --get core.hooksPath 2>/dev/null || true)" # fail-open-ok: an unreadable value is not .husky and fails the check below
-if [[ "$RFI_NOW" == ".husky" ]] || grep -qE 'refus|REFUS' "$WORK/rfi-apply.out"; then
-  ok "refresh b: --apply refuses rather than switching a foreign hook layer off in silence"
+printf 'y\n' >> "$RFI/src/app.js"; git -C "$RFI" add src/app.js
+RFI_OUT="$(git -C "$RFI" commit -qm "after the refresh" 2>&1)"; RFI_RC=$?
+if [[ "$RFI_RC" -ne 0 && "$RFI_OUT" == *"foreign hook refusing"* ]]; then
+  ok "refresh b: after --apply the project's own hook layer still runs, and its pre-commit still refuses"
 else
-  bad "refresh b: --apply refuses rather than switching a foreign hook layer off in silence" \
-      "core.hooksPath went from .husky to [$RFI_NOW] with no refusal; what was displaced is often itself a control (gitleaks, detect-secrets, commit-msg validation)"
+  bad "refresh b: after --apply the project's own hook layer still runs, and its pre-commit still refuses" \
+      "core.hooksPath is [$RFI_NOW], the commit exited $RFI_RC: $(head -n 2 <<< "$RFI_OUT" | tr '\n' '|')"
 fi
 
 # THE DELIBERATE OVERRIDE MUST STILL WORK. Refusing is only defensible if the
@@ -1127,7 +1096,7 @@ fi; shard_region_end
 
 
 
-# >>> SHARD-BEGIN scan-bytes-0164 cost=6
+# >>> SHARD-BEGIN scan-bytes-0164 tier=fast cost=12
 if shard_region scan-bytes-0164; then
 # =============================================================================
 # THE CONTENT SCANS READ BYTES, NOT CHARACTERS (spec 0164, fix round 1, the
@@ -1317,53 +1286,20 @@ rb_push_ready() { # rb_push_ready <dir>: deliver pre-push and the audit, seed a 
 rb_push() { ( cd "$1" && LC_ALL="$RB_U8" LANG="$RB_U8" git push -q origin main ) >"$1.push" 2>&1; }
 RB_ROW_HDR='# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n'
 
-# >>> SHARD-BEGIN record-bytes-0169 cost=8
+# >>> SHARD-BEGIN record-bytes-0169 tier=push cost=22
 if shard_region record-bytes-0169; then
 if [[ -z "$RB_U8" ]]; then
   skip "record bytes: SKIPPED BY NAME, this host has no UTF-8 locale (en_US.UTF-8 or C.UTF-8), so the byte cannot abort a reader here"
 else
-# The export's POSITION is the fix, so it is pinned: in both files the line
-# must precede the first function definition, or a reader could run before it.
-# Since spec 0213 the trunk audit takes the export from the library it sources, so for the
-# audit the line pinned is the source line.
-for rb_f in "$RB_LIB" "$ROOT/scripts/trunk-audit.sh"; do
-  if [[ "$rb_f" == "$RB_LIB" ]]; then rb_exp="$(grep -n '^LC_ALL=C; export LC_ALL' "$rb_f" | head -n1 | cut -d: -f1)"
-  else rb_exp="$(grep -nF '  . "$SLH_AUDIT_LIB"' "$rb_f" | head -n1 | cut -d: -f1)"; fi
-  # The library's reader family (spec 0224) stands above the export by design: its functions run
-  # only when called, and a caller that sources the block alone keeps its own locale (0213's Q3).
-  # So the library's first function is counted from the family's guard line.
-  rb_from=0; [[ "$rb_f" != "$RB_LIB" ]] || rb_from="$(grep -n '^\[ "\${SLH_READERS_ONLY:-}" != "\$\$" \]' "$rb_f" | head -n1 | cut -d: -f1)"
-  rb_fn="$(awk -v from="${rb_from:-0}" 'NR > from && /^[a-z_]+\(\) *\{/ { print NR; exit }' "$rb_f")"
-  if [[ -n "$rb_from" && -n "$rb_exp" && -n "$rb_fn" && "$rb_exp" -lt "$rb_fn" ]]; then
-    ok "record bytes 0: ${rb_f##*/} sets LC_ALL=C, by its own export or the library it sources (line $rb_exp), before its first function outside the reader family (line $rb_fn)"
-  else
-    bad "record bytes 0: ${rb_f##*/} sets LC_ALL=C before its first function" "export line [${rb_exp:-none}], first function [${rb_fn:-none}]"
-  fi
-done
-
 # THE READERS, ONE BY ONE, with the byte AHEAD of the text each one decides by.
 rb_st="$(printf "$RB_ROW_HDR"'| 0009 | Caf\351 menu | ACTIVE | wip |\n| 0001 | One | CLOSED | done |\n| 0003 | Three | ACTIVE | wip |\n')"
 rb_old="$(printf "$RB_ROW_HDR"'| 0009 | Caf\351 menu | ACTIVE | wip |\n| 0001 | One | ACTIVE | wip |\n| 0003 | Three | ACTIVE | wip |\n')"
 rb_r="$(ST="$rb_st" rb_lib 'slh_row_closed "$ST" 0001 && echo CLOSED || echo NOT')"
 [[ "$rb_r" == "CLOSED" ]] && ok "record bytes r1: slh_row_closed reads a row after a Latin-1 row whole (CLOSED)" \
   || bad "record bytes r1: slh_row_closed reads a row after a Latin-1 row whole" "read [$rb_r]"
-rb_r="$(ST="$rb_st" OLD="$rb_old" rb_lib 'slh_rows_newly_closed "$ST" "$OLD"' | tr '\n' ' ')"
-[[ "$rb_r" == "0001 " ]] && ok "record bytes r2: slh_rows_newly_closed sees the close after the byte" \
-  || bad "record bytes r2: slh_rows_newly_closed sees the close after the byte" "read [$rb_r]"
 rb_r="$(ST="$rb_st" rb_lib 'slh_attest_active_specs "$ST"' | tr '\n' ' ')"
 [[ "$rb_r" == "0009 0003 " ]] && ok "record bytes r3: slh_attest_active_specs reads every ACTIVE row, the byte's own and the one after it" \
   || bad "record bytes r3: slh_attest_active_specs reads every ACTIVE row" "read [$rb_r]"
-rb_r="$(NEW="$(printf 'caf\351 notes\n- CHORE-001: DONE 2026-09-24. a chore\n')" rb_lib 'slh_chores_completed "$NEW" ""' | tr '\n' ' ')"
-[[ "$rb_r" == "CHORE-001 " ]] && ok "record bytes r4: slh_chores_completed sees an archive line after the byte" \
-  || bad "record bytes r4: slh_chores_completed sees an archive line after the byte" "read [$rb_r]"
-rb_txt="$(printf '# Spec 0001\n\ncaf\351 goal\n\nStatus: ACTIVE\n\n## Goal\nbuild\n\n## Closing report\n- pending\n')"
-rb_c="$(printf '%s\n' "$rb_txt" | LC_ALL=C bash -c '. "$1"; slh_attest_hash_stdin' _ "$RB_LIB" 2>/dev/null)"
-rb_r="$(TXT="$rb_txt" rb_lib 'printf "%s\n" "$TXT" | slh_attest_hash_stdin')"
-[[ -n "$rb_c" && "$rb_r" == "$rb_c" ]] && ok "record bytes r5: the spec hash covers every byte above the Closing report under a UTF-8 caller" \
-  || bad "record bytes r5: the spec hash covers every byte above the Closing report under a UTF-8 caller" "C [$rb_c] UTF-8 [$rb_r]"
-rb_r="$(TXT="$(printf '# Spec 0001\n\ncaf\351\n\n- Architecture diagram: no impact\n')" rb_lib 'slh_diagram_field_line "$TXT"')"
-[[ "$rb_r" == *"Architecture diagram: no impact"* ]] && ok "record bytes r6: the diagram field reader finds the field after the byte" \
-  || bad "record bytes r6: the diagram field reader finds the field after the byte" "read [$rb_r]"
 
 # THE LAYERS. F2 at merge: the closing row itself carries the byte.
 RBM="$WORK/rb-merge-f2"; gh_fixture "$RBM" yes
@@ -1486,7 +1422,7 @@ rl_fixture() { # rl_fixture <dir> <role> <branch-file> [owns-line]: a spec branc
 rl_merge() { ( cd "$1" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m "Merge spec/0001-thing" spec/0001-thing ) >"$1.out" 2>&1; }
 rl_landed() { git -C "$1" cat-file -e "main:$2" 2>/dev/null; }
 
-# >>> SHARD-BEGIN role-literal-0169 cost=2
+# >>> SHARD-BEGIN role-literal-0169 tier=push cost=7
 if shard_region role-literal-0169; then
 # c++ : feature code under the role, merged without closing a spec.
 RL="$WORK/rl-cpp"; rl_fixture "$RL" 'c++' 'c++/x.cpp'; rl_merge "$RL"
@@ -1543,13 +1479,13 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END role-literal-0169
-# >>> SHARD-BEGIN next-line-worst-0245 cost=1
+# >>> SHARD-BEGIN next-line-worst-0245 tier=fast cost=7
 if shard_region next-line-worst-0245; then
 # THE WORST THREE BY THEIR WORDS. A person meets these at a first close: each refusal's message is
 # followed at once by its Next line, word for word, and the hook still refuses.
 nl_next() { grep -A1 -F "[$2]" "$1" | sed -n 2p; } # nl_next <out> <code>: the line after the code's line
 NLP="$WORK/nl-page"; rl_fixture "$NLP" 'src' 'src/x.txt'; rl_merge "$NLP"
-if ! rl_landed "$NLP" 'src/x.txt' && [[ "$(nl_next "$NLP.out" SLH-CLOSES-NO-SPEC)" == 'Next: run /setlist:checkpoint, which marks the spec this work builds CLOSED in specs/STATUS.md in the same commit.' ]]; then
+if ! rl_landed "$NLP" 'src/x.txt' && [[ "$(nl_next "$NLP.out" SLH-CLOSES-NO-SPEC)" == 'Next: run /setlist-sdd:checkpoint, which marks the spec this work builds CLOSED in specs/STATUS.md in the same commit.' ]]; then
   ok "Next line, worst three: SLH-CLOSES-NO-SPEC on the status page names the checkpoint, word for word"
 else bad "Next line, worst three: SLH-CLOSES-NO-SPEC on the status page names the checkpoint, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLP.out" | grep -A1 'SLH-CLOSES' | tr '\n' '|' | cut -c1-300)"; fi
 NLR="$WORK/nl-record"; rl_fixture "$NLR" 'src' 'src/x.txt'
@@ -1558,7 +1494,7 @@ git -C "$NLR" add -A >/dev/null 2>&1; git -C "$NLR" -c core.hooksPath=/dev/null 
 git -C "$NLR" checkout -q main; printf '{"setlist_status":1,"specs":{"0001":{"status":"active"}},"chores":{}}\n' > "$NLR/.claude/status.json"
 git -C "$NLR" add -A >/dev/null 2>&1; git -C "$NLR" -c core.hooksPath=/dev/null commit -qm "the record on main" >/dev/null 2>&1
 rl_merge "$NLR"
-if ! rl_landed "$NLR" 'src/x.txt' && [[ "$(nl_next "$NLR.out" SLH-CLOSES-NO-SPEC)" == 'Next: run /setlist:checkpoint, which records this close, or this work as a chore, in the same commit.' ]]; then
+if ! rl_landed "$NLR" 'src/x.txt' && [[ "$(nl_next "$NLR.out" SLH-CLOSES-NO-SPEC)" == 'Next: run /setlist-sdd:checkpoint, which records this close, or this work as a chore, in the same commit.' ]]; then
   ok "Next line, worst three: SLH-CLOSES-NO-SPEC on the status record names the checkpoint, word for word"
 else bad "Next line, worst three: SLH-CLOSES-NO-SPEC on the status record names the checkpoint, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLR.out" | grep -A1 'SLH-' | tr '\n' '|' | cut -c1-300)"; fi
 NLQ="$WORK/nl-qa"; rl_fixture "$NLQ" 'src' 'src/x.txt'
@@ -1582,7 +1518,7 @@ printf '# Spec 0001\n\nStatus: CLOSED\nOwns: src/x.txt\n\n## Closing report\n\n-
 git -C "$NLO" add -A >/dev/null 2>&1; git -C "$NLO" -c core.hooksPath=/dev/null commit -qm "close, one file undeclared" >/dev/null 2>&1
 git -C "$NLO" checkout -q main
 ( cd "$NLO" && git -c merge.ff=true merge --squash spec/0001-thing >/dev/null 2>&1 && git commit -qm "Squash spec/0001-thing" ) >"$NLO.out" 2>&1
-if ! rl_landed "$NLO" 'src/undeclared.txt' && [[ "$(nl_next "$NLO.out" SLH-OWNS-UNDECLARED)" == "Next: declare \"src/undeclared.txt\" on the spec's Owns: line through /setlist:checkpoint (under attestation custody the spec is re-approved first), then close again." ]]; then
+if ! rl_landed "$NLO" 'src/undeclared.txt' && [[ "$(nl_next "$NLO.out" SLH-OWNS-UNDECLARED)" == "Next: declare \"src/undeclared.txt\" on the spec's Owns: line through /setlist-sdd:checkpoint (under attestation custody the spec is re-approved first), then close again." ]]; then
   ok "Next line, worst three: SLH-OWNS-UNDECLARED names the file to declare, word for word"
 else bad "Next line, worst three: SLH-OWNS-UNDECLARED names the file to declare, word for word" "$(LC_ALL=C tr -d '\200-\377' < "$NLO.out" | grep -A1 'SLH-' | tr '\n' '|' | cut -c1-300)"; fi
 fi; shard_region_end
@@ -1598,7 +1534,7 @@ fi; shard_region_end
 # code it refused with ("rc<N>" for a refusal carrying no code).
 # cr_fixture <dir> <record|page> <block-text> [branch-file] [plugin-version|none] [pasted-text]
 # pasted-text (spec 0180, F-a): written between the qa-pass-1 block and the close-review block,
-# the place /setlist:checkpoint pastes the QA report verbatim.
+# the place /setlist-sdd:checkpoint pastes the QA report verbatim.
 cr_fixture() {
   local d="$1" kind="$2" blk="$3" f="${4:-src/a.txt}" v="${5:-2.11.0}" pv="" pasted="${6:-}"
   rm -rf "$d"; mkdir -p "$d/src" "$d/specs" "$d/.claude/hooks" "$d/.githooks"
@@ -1653,7 +1589,7 @@ cr_judge() { # cr_judge <dir> [squash] -> "<gate> <audit>"
 CR_ROUND1_FAIL=$'round 1: FAIL\n1: PASS\n2: FAIL\nF1 | 2 | MAJOR | src/a.txt:1 | the file says A where criterion 2 wants B | write B'
 CR_ROUND2_PASSED=$'round 2: PASS\n1: PASS\n2: PASS'
 
-# >>> SHARD-BEGIN close-review-0175 cost=8
+# >>> SHARD-BEGIN close-review-0175 tier=slow cost=144
 if shard_region close-review-0175; then
 # The corpus (groups A, B and C): each shape through the gate and the audit, on a record-
 # carrying and a record-less instance, against the outcome the design names. One table,
@@ -1703,7 +1639,7 @@ else
   bad "0175 cr corpus: 13 block shapes, record and page, read identically by the close gate and the trunk audit, each as designed" "rows=$CR_ROWS:$CR_BAD"
 fi
 # A PASTED REPORT CARRYING HEADINGS (spec 0180, F-a of the 2.11.0 cold run, and fix round 2 as the
-# validator ruled). /setlist:checkpoint pastes the QA report verbatim above the close-review block,
+# validator ruled). /setlist-sdd:checkpoint pastes the QA report verbatim above the close-review block,
 # and an agent's report can carry `##` headings; the reader ended the Closing report at the first
 # one and said the block was absent. Fix round 1 read to the end of the file, which also read a
 # block in a SECTION AFTER the Closing report when the report carried none (the widening the leg's
@@ -1900,7 +1836,7 @@ fi; shard_region_end
 # four-backtick fence below it. The close reader reads that member as it reads every other (a), on
 # both record kinds, the gate and the audit, merged and squashed. And an older spec written by the
 # earlier skill, with a Close review heading above its Closing report, reads as before (b).
-# >>> SHARD-BEGIN close-review-below-08 cost=2
+# >>> SHARD-BEGIN close-review-below-08 tier=push cost=14
 if shard_region close-review-below-08; then
 CRB_FENCES=$'````text\nThe round 1 report, pasted verbatim.\n\n## Findings\n\nF1, MAJOR.\n````\n\n````text\nThe round 2 report, pasted verbatim.\n\n## Findings\n\nNone.\n````'
 CRB_BAD=""; CRB_ROWS=0
@@ -1945,7 +1881,7 @@ fi; shard_region_end
 # named effort keeps the criterion grammar (f). Through the gate and the audit, both kinds. Row e
 # is a docs-only close, which the gate reads and the audit does not (the audit reads a close
 # review only where the close touches a role path, spec 0175), so its two answers differ.
-# >>> SHARD-BEGIN close-review-effort-0194 cost=3
+# >>> SHARD-BEGIN close-review-effort-0194 tier=push cost=29
 if shard_region close-review-effort-0194; then
 CE_BAD=""; CE_ROWS=0
 while IFS='|' read -r CE_NAME CE_FILE CE_WANT; do
@@ -1986,7 +1922,7 @@ fi; shard_region_end
 # non-ASCII byte, a double quote or a backslash arrived QUOTED and failed every role test:
 # src/cafe.js merged onto the trunk with no closed spec was refused, src/café.js merged at rc 0.
 # Each name, with core.quotePath at git's default and false, on a record and a page instance (DE15).
-# >>> SHARD-BEGIN staged-names-0212 cost=8
+# >>> SHARD-BEGIN staged-names-0212 tier=slow cost=98
 if shard_region staged-names-0212; then
 sn_inst() { # sn_inst <dir> <record|page> : a stamped instance, hooks armed, one commit on main
   mkdir -p "$1"

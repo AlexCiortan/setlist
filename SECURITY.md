@@ -1,8 +1,8 @@
 # Security
 
 Setlist is a discipline control for cooperating use, and it is no security boundary. The
-[Known limitations](LIMITATIONS.md) list says where it stops, each with a date and a
-reason. A route around a hook that the list already names is a boundary, and it is not a
+[Known limitations](LIMITATIONS.md) list says where it stops and what to do about each
+place. A route around a hook that the list already names is a boundary, and it is not a
 vulnerability.
 
 ## What to report
@@ -31,6 +31,6 @@ bracketed code if there was one, and the one command or sequence that shows it.
 
 The report is reproduced against the current release. A confirmed hole is fixed in the next
 release, with a case in the suite that fails on the old bytes. Where a fix would move the
-guarantee somewhere it cannot hold, the hole is added to the Known limitations with its
-reason instead. Either way the release notes say what changed. The reporter is credited
+guarantee somewhere it cannot hold, the hole is named in the Known limitations
+entry it belongs to, with what to do. Either way the release notes say what changed. The reporter is credited
 unless they ask not to be.

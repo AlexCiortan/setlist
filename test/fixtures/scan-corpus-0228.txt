@@ -359,6 +359,24 @@ refuse	a high-entropy value on a secret-named key	apiKey, other := "aB3xK9mQ2zL7
 refuse	a high-entropy value on a secret-named key	const apiKey, other = "aB3xK9mQ2zL7~~pR4tW8vY1cN6", "x"
 pass	apiKey, err := os.LookupEnv("API_KEY")
 pass	const apiKey, other = os.Getenv("API_KEY"), "x"
+# Lists of names and their values, a tab or a backtick in a call, and the keyword arguments beside them. The two
+# first-argument lines are present behaviour: a literal is refused, a reference passes.
+refuse	a high-entropy value on a secret-named key	var apiKey, other = "aB3xK9mQ2zL7~~pR4tW8vY1cN6", "x"
+refuse	a high-entropy value on a secret-named key	var apiKey, other *string = "aB3xK9mQ2zL7~~pR4tW8vY1cN6", nil
+refuse	a high-entropy value on a secret-named key	var apiKey, other []string = "aB3xK9mQ2zL7~~pR4tW8vY1cN6", nil
+refuse	a high-entropy value on a secret-named key	var other, apiKey = "x", "aB3xK9mQ2zL7~~pR4tW8vY1cN6"
+refuse	a high-entropy value on a secret-named key	a, b, apiKey := f(1, "x"), 2, "aB3xK9mQ2zL7~~pR4tW8vY1cN6"
+refuse	a high-entropy value on a secret-named key	api_key, other = "aB3xK9mQ2zL7~~pR4tW8vY1cN6", "x"
+refuse	a high-entropy value on a secret-named key	self.user, self.api_key = None, "aB3xK9mQ2zL7~~pR4tW8vY1cN6"
+refuse	a high-entropy value on a secret-named key	os.Setenv("API_KEY", `aB3xK9mQ2zL7~~pR4tW8vY1cN6`)
+refuse	a high-entropy value on a secret-named key	config.set("api_key", "abcdefgh~~12345678XYZW")
+pass	var name, other = "abc", "def"
+pass	var apiKey, other = os.Getenv("API_KEY"), "x"
+pass	os.Setenv("MODE", `debug`)
+pass	os.Setenv("API_KEY", apiKeyFromVault)
+pass	    token, digest="9f86d081~~884c7d65", mode="x",
+pass	    token, digest = "9f86d081~~884c7d65", mode = 2
+pass	token, digest = settings.token, "9f86d081~~884c7d65"
 # The keyed line continued by a backslash, through a commit as through the reader (the 2.21.0 scoped leg, F2 to F4).
 # "@NL@" is a line break; a "crlf" line has CR LF ends.
 refuse	a high-entropy value on a secret-named key	api_key = \@NL@    "Xk9~~vQ2mLp7RtZ4wNb8c"

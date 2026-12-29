@@ -11,7 +11,7 @@
 # Every fixture is built here, from the real stamp, so the region depends on
 # nothing outside it.
 # =============================================================================
-# >>> SHARD-BEGIN system-spec-0200 cost=1
+# >>> SHARD-BEGIN system-spec-0200 tier=push cost=21
 if shard_region system-spec-0200; then
 
 SY="$WORK/system-spec-0200"
@@ -70,14 +70,14 @@ else
       "stamp-rc=$SY_R_RC apply-rc=$SY_A_RC read-line=$(grep -c 'records the system spec' "$SY/refresh-read.log" 2>/dev/null) value=$(jq -r '.system_spec // "absent"' "$SY/refreshed/.claude/sdd.json" 2>/dev/null)"
 fi
 
-# e. An instance without the key: the refresh's reading says nothing about one.
+# e. An instance without the key is given none by a refresh.
 git -C "$SY/plain" init -q 2>/dev/null
-bash "$ROOT/scripts/refresh-instance.sh" "$SY/plain" > "$SY/plain-read.log" 2>&1 || true # fail-open-ok: the reading's exit is not the claim; the line below is
-if ! grep -q 'system spec' "$SY/plain-read.log" && grep -q 'refresh' "$SY/plain-read.log"; then
-  ok "0200 system spec e: an instance without system_spec reads as before (the refresh prints no system-spec line)"
+SY_P_RC=0; bash "$ROOT/scripts/refresh-instance.sh" --apply "$SY/plain" > "$SY/plain-apply.log" 2>&1 || SY_P_RC=$?
+if [[ "$SY_P_RC" -eq 0 ]] && jq -e 'has("plugin") and (has("system_spec") | not)' "$SY/plain/.claude/sdd.json" >/dev/null 2>&1; then
+  ok "0200 system spec e: a refresh gives no system_spec to an instance that has none"
 else
-  bad "0200 system spec e: an instance without system_spec reads as before (the refresh prints no system-spec line)" \
-      "$(grep 'system spec' "$SY/plain-read.log" | head -1 | cut -c1-160)"
+  bad "0200 system spec e: a refresh gives no system_spec to an instance that has none" \
+      "rc=$SY_P_RC $(jq -c '.system_spec' "$SY/plain/.claude/sdd.json" 2>&1 | cut -c1-160)"
 fi
 
 fi; shard_region_end
@@ -91,9 +91,9 @@ fi; shard_region_end
 # step per repository: each repository's answers file with its system_spec, the
 # real stamp in retrofit mode into its directory. Then both instances must
 # record the same system spec, and the path each records must resolve to the
-# system spec from that repository, which is what /setlist:validate reads.
+# system spec from that repository, which is what /setlist-sdd:validate reads.
 # =============================================================================
-# >>> SHARD-BEGIN system-of-two-0200 cost=1
+# >>> SHARD-BEGIN system-of-two-0200 tier=push cost=5
 if shard_region system-of-two-0200; then
 
 ST_FX="$SUITE_ROOT/test/fixtures/system-of-two"

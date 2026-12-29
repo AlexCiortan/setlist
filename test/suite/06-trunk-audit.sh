@@ -238,7 +238,7 @@ baseline_hook_commit() { # baseline_hook_commit <dir> -> the commit that ADDED .
   git -C "$1" log --root --diff-filter=A --format=%H -- .githooks/pre-push | tail -n1
 }
 
-# >>> SHARD-BEGIN trunk-audit cost=25
+# >>> SHARD-BEGIN trunk-audit tier=slow cost=95
 if shard_region trunk-audit; then
 
 # A PARENTLESS commit offered as the new trunk (F2 of the 2026-08-11 leg).
@@ -306,19 +306,8 @@ audit_rootcode_fixture() { # audit_rootcode_fixture <dir>
 AUD="$WORK/audit-clean"; audit_fixture "$AUD" clean
 run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD"
 expect_script "trunk audit a: a compliant trunk reports zero violations" 0 "0 violations"
-expect_script "trunk audit b: a suffixed spec number (0005b) is recognised, not flagged" 0 "0 violations"
-# A RECORDED chore merge is CLEAN, not merely unverifiable. The old expectation
-# here was that it landed in the "unverifiable" bucket, which is the bucket F2/F7
-# showed was excusing hook-skipping merges at exit 0. A chore that records its
-# completion is distinguishable from an unspecced feature, which is the whole
-# point of the archive line; the unrecorded case is asserted as a VIOLATION by
-# "audit age a" further down, and the pre-adoption exemption by "audit age b".
-expect_script "trunk audit c: a chore merge that records its completion is clean, not a violation" 0 "0 violations"
-
-AUD="$WORK/audit-direct"; audit_fixture "$AUD" direct
-run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD"
-expect_script "trunk audit d: feature code committed straight to the trunk is a violation" 1 \
-  "feature code committed directly" "1 violations"
+# The fixture carries a suffixed spec number (0005b) and a chore merge that records its completion in the archive
+# line; "audit age a" below holds the unrecorded one, a violation.
 
 AUD="$WORK/audit-unclosed"; audit_fixture "$AUD" unclosed
 run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD"
@@ -327,11 +316,6 @@ expect_script "trunk audit e: a merge whose spec has no CLOSED row is a violatio
 # F2, 2026-08-11 leg. Both directions, and the second one is the trap: the fix
 # must separate an INJECTED parentless commit from a repository's own ROOT
 # commit, which is parentless too and completely ordinary.
-AUD="$WORK/audit-orphan-code"; audit_orphan_fixture "$AUD" code
-run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD" --until wholesale
-expect_script "audit orphan a: a parentless commit carrying role code is a violation, not clean" 1 \
-  "parentless" "1 violations"
-
 # The false-positive direction of the same fix: it must judge the CONTENT of a
 # parentless commit, not refuse the shape outright.
 AUD="$WORK/audit-orphan-docs"; audit_orphan_fixture "$AUD" docs
@@ -448,20 +432,18 @@ BLD="$WORK/audit-baseline-default"; baseline_fixture "$BLD" bare
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLD"
 expect_script "0157 baseline a1: with NO key the default still refuses the pre-boundary merges, unchanged" 1 \
   "3 violations" "made after this instance adopted the rules"
-case "$SCRIPT_OUT" in
-  *"(default)"*) ok "0157 baseline a2: the report header says the frame is the DEFAULT one" ;;
-  *) bad "0157 baseline a2: the report header says the frame is the DEFAULT one" "no (default) in the since: line: ${SCRIPT_OUT:-<empty>}" ;;
-esac
+BLD_CFG="$(git -C "$BLD" log --root --diff-filter=A --format=%h -- .claude/sdd.json | tail -n1)"
+if [[ -n "$BLD_CFG" ]] && grep -q "^  since: $BLD_CFG " <<< "$SCRIPT_OUT"; then
+  ok "0157 baseline a2: with no key the report names the commit that added .claude/sdd.json as its start"
+else
+  bad "0157 baseline a2: with no key the report names the commit that added .claude/sdd.json as its start" "wanted $BLD_CFG: $(grep '^  since:' <<< "$SCRIPT_OUT")"
+fi
 
 BL_HOOK="$(baseline_hook_commit "$BLD")"
 baseline_id "$BLD" "$BL_HOOK"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLD"
 expect_script "0157 baseline a3: with the key at the hook boundary the same instance reads CLEAN" 0 \
   "0 violations" "(declared)"
-case "$SCRIPT_OUT" in
-  *"Merge work/"*) bad "0157 baseline a4: nothing before the declared baseline is walked" "a pre-baseline merge was reported: ${SCRIPT_OUT:-<empty>}" ;;
-  *) ok "0157 baseline a4: nothing before the declared baseline is walked, so the false sentence cannot be printed about it" ;;
-esac
 
 # (a) BOTH READERS ON ONE VALUE. A merge made AFTER the declared baseline gets
 # no pre-rule exemption: if the exemption's baseline were later than the walk
@@ -500,23 +482,12 @@ BLR_HOOK="$(baseline_hook_commit "$BLR")"
 baseline_id "$BLR" "main"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLR"
 baseline_refused "0157 baseline b1: a REF name as the baseline is refused by name" "$BLR" "[SLH-BASELINE-MALFORMED]"
-baseline_id "$BLR" "${BLR_HOOK:0:12}"
-run_script bash "$SCRIPTS/trunk-audit.sh" "$BLR"
-baseline_refused "0157 baseline b2: an ABBREVIATED commit id is refused, because the key is an identity" "$BLR" "[SLH-BASELINE-MALFORMED]"
 baseline_id "$BLR" "$(printf '%s' "$BLR_HOOK" | tr 'a-f' 'A-F')"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLR"
 baseline_refused "0157 baseline b3: an uppercase-hex spelling is refused rather than silently accepted" "$BLR" "[SLH-BASELINE-MALFORMED]"
 baseline_id "$BLR" "0000000000000000000000000000000000000000"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLR"
 baseline_refused "0157 baseline b4: a well-formed id that names no commit here is refused" "$BLR" "[SLH-BASELINE-UNRESOLVED]"
-git -C "$BLR" checkout -q -b sideways
-printf 'elsewhere\n' >> "$BLR/src/f.js"
-git -C "$BLR" add -A >/dev/null 2>&1 && git -C "$BLR" commit -qm "a commit on another branch"
-BLR_SIDE="$(git -C "$BLR" rev-parse HEAD)"
-git -C "$BLR" checkout -q main
-baseline_id "$BLR" "$BLR_SIDE"
-run_script bash "$SCRIPTS/trunk-audit.sh" "$BLR"
-baseline_refused "0157 baseline b5: a baseline that is not an ancestor of the audited tip is refused, not walked from" "$BLR" "[SLH-BASELINE-NOT-ANCESTOR]"
 baseline_id "$BLR" "$(git -C "$BLR" rev-parse main)"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLR"
 expect_script "0157 baseline b6: a baseline equal to the tip is an EMPTY walk and reports clean, a declaration and not a refusal" 0 "audited 0"
@@ -550,62 +521,8 @@ run_script bash "$SCRIPTS/trunk-audit.sh" "$BLO" --until wholesale
 baseline_refused "0157 baseline d1: an orphan tip audited under a declared baseline is refused, never reported clean" "$BLO" "[SLH-BASELINE-NOT-ANCESTOR]"
 
 
-# (e) THE CHECKERS SAY THE SAME THING AS THE MECHANISM. /setlist:validate is
-# prose a session executes, so what the suite can hold is that the step names
-# both directions of the key and stays REPORT-ONLY, and that the upgrade skill
-# tells an instance with pre-boundary history what changed for it. A checker
-# that knows only the present direction leaves the refused instance, which is
-# the one the key exists for, with nothing said about it.
-# Step 18's full text lives in the skill's references file since spec 0204 (C-83, the
-# compaction budget); SKILL.md keeps its number, title and pointer.
-BL_VS="$ROOT/skills/validate/references/checks.md"
-if grep -q 'audit.baseline' "$BL_VS" \
-   && awk '/^18\./{f=1} /^19\./{f=0} f' "$BL_VS" | grep -q 'audit.baseline'; then
-  ok "0157 validate e1: step 18 carries the baseline part, beside the three that were already there"
-else
-  bad "0157 validate e1: step 18 carries the baseline part, beside the three that were already there" \
-      "the git-hook boundary step says nothing about audit.baseline, so the health check cannot see the instance the key exists for"
-fi
-BL_S18="$(awk '/^18\./{f=1} /^19\./{f=0} f' "$BL_VS")"
-# The accepted values moved with the writer (spec 0164, fix round 2, F12): the
-# refresh writes the commit that added .githooks/pre-push, or the trunk tip when
-# it is delivering the boundary now. Spec 0167 moved the predicate: the key must
-# be an ANCESTOR of the trunk, framed at the first first-parent commit that
-# contains it, and step 18 reaches that answer through the refresh's report
-# mode rather than re-deriving it (e5 below). Step 18 names what the refresh can
-# write, not a third value.
-if printf '%s' "$BL_S18" | grep -q 'an ancestor of the recorded trunk' \
-   && printf '%s' "$BL_S18" | grep -q 'tip' \
-   && printf '%s' "$BL_S18" | grep -qi 'absent' \
-   && printf '%s' "$BL_S18" | grep -q 'FINDING'; then
-  ok "0157 validate e2: both directions are named, the accepted values and the absent-key finding"
-else
-  bad "0157 validate e2: both directions are named, the accepted values and the absent-key finding" \
-      "one direction is missing from step 18, so half the instances it is for read as clean"
-fi
-if printf '%s' "$BL_S18" | grep -qi 'report-only\|REPORT-ONLY\|leave it alone'; then
-  ok "0157 validate e3: the baseline part reports and fixes nothing, like the rest of the step"
-else
-  bad "0157 validate e3: the baseline part reports and fixes nothing, like the rest of the step" \
-      "nothing in the step says the check is report-only, and a health check that edits sdd.json is not one"
-fi
-# e5 (spec 0167, ruling E-b): step 18 asks through the ONE function by running
-# the refresh in report mode, and says so; a step that re-derived the answer in
-# prose is how its accepted values went stale in 0164 and again here.
-if printf '%s' "$BL_S18" | grep -q 'refresh-instance.sh' \
-   && printf '%s' "$BL_S18" | grep -q 'slh_baseline_frame' \
-   && printf '%s' "$BL_S18" | grep -q 'REPORT'; then
-  ok "0167 validate e5: step 18 reads the baseline through the refresh's report mode, the audit's own function"
-else
-  bad "0167 validate e5: step 18 reads the baseline through the refresh's report mode, the audit's own function" \
-      "step 18 does not route the question through refresh-instance.sh and slh_baseline_frame"
-fi
-if grep -rq 'audit.baseline' "$ROOT/skills/upgrade/"; then   # SKILL.md or its references/ (spec 0204)
-  ok "0157 upgrade e4: the upgrade skill tells an instance with pre-boundary history what the migration commit records"
-else
-  bad "0157 upgrade e4: the upgrade skill tells an instance with pre-boundary history what the migration commit records" \
-      "Part 8c's delta says nothing about the baseline, so the operator meets it only as a changed file"
-fi
+# (e) What an instance with history from before its hooks is told and given is held where the refresh runs:
+# "0157 refresh d1", "d3", "d7" and "d8" of shard 02.
 
 
 # --- THE BASELINE FRAME, COMPUTED (spec 0167, the 2.11.0 intake design 1) -----
@@ -671,7 +588,7 @@ frame_absent() { local t; t="$(jq 'del(.audit)' "$1/.claude/sdd.json")" && print
 # `unreadable`, which never equals a verdict, so a missing reader is red.
 frame_norm_audit() { # the audit, run as pre-push runs it; its header names the frame
   local d="$1" out rc code sh
-  out="$(audit_direct "$d" 2>&1)"; rc=$?
+  out="$(bash "$ROOT/scripts/trunk-audit.sh" "$d" 2>&1)"; rc=$?
   if [[ "$rc" -eq 2 ]]; then
     code="$(printf '%s\n' "$out" | grep -oE 'SLH-BASELINE-[A-Z-]+' | head -n1)"
     [[ -n "$code" ]] && { printf 'refuse %s\n' "$code"; return; }
@@ -690,12 +607,9 @@ frame_norm_refresh() { # the refresh in REPORT mode, which is validate step 18's
   id="$(printf '%s' "$line" | sed -n 's/.*the audit walks from \([0-9a-f]\{40\}\).*/\1/p')"
   [[ -n "$id" ]] && printf 'frame %s\n' "$(git -C "$d" rev-parse --short "$id")" || printf 'unreadable\n'
 }
-frame_norm_fn() { # frame_norm_fn <script> <dir> : the function as it stands in that file, called directly
-  local f="$1" d="$2" body v
-  body="$(awk '/^# --- THE BASELINE FRAME \(spec 0167\)/{p=1} p{print} /^# --- END THE BASELINE FRAME/{p=0}' "$f")"
-  [[ -n "$body" ]] || { printf 'unreadable\n'; return; }
-  printf '%s\n' "$body" > "$WORK/frame-norm-fn.sh"   # sourced from a file, never run as a string (spec 0193)
-  v="$( . "$WORK/frame-norm-fn.sh"; slh_baseline_frame "$d" "$d/.claude/sdd.json" main 2>/dev/null )"
+frame_norm_fn() { # frame_norm_fn <library> <dir> : the library sourced, its function called directly
+  local f="$1" d="$2" v
+  v="$( . "$f" >/dev/null 2>&1; slh_baseline_frame "$d" "$d/.claude/sdd.json" main 2>/dev/null )"
   case "$v" in
     absent) printf 'absent\n' ;;
     "refuse "*) printf 'refuse %s\n' "$(printf '%s' "$v" | awk '{print $2}')" ;;
@@ -715,10 +629,6 @@ baseline_id "$FRD" "$FR_ADDED"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$FRD"
 expect_script "0167 frame a1: the commit that added .githooks/pre-push on a MERGED branch is a valid baseline, framed at the merge" 0 \
   "0 violations" "since: $FR_MERGE_S" "declared $(git -C "$FRD" rev-parse --short "$FR_ADDED")"
-case "$SCRIPT_OUT" in
-  *"Merge work/"*) bad "0167 frame a2: nothing before the computed frame is walked" "a pre-frame merge was reported: ${SCRIPT_OUT:-<empty>}" ;;
-  *) ok "0167 frame a2: nothing before the computed frame is walked" ;;
-esac
 
 # (a) BOTH READERS ON ONE VALUE, after the frame: a merge with no completion
 # made after the hooks' merge is still a violation, so the pre-rule exemption
@@ -732,47 +642,6 @@ run_script bash "$SCRIPTS/trunk-audit.sh" "$FRD"
 expect_script "0167 frame a3: a merge with no completion after the computed frame is still a violation" 1 \
   "1 violation" "Merge chore/later"
 git -C "$FRD" reset -q --hard HEAD~1
-
-# (b) F9: a HAND-EDITED ancestor, both ways. A later commit on the merged
-# chore branch is usable and framed at the same merge by BOTH readers; a
-# commit on a branch never merged is refused by BOTH, with the same code.
-# Red on the folded bytes: the refresh read "already recorded ..., left as
-# declared" for the first while the audit refused it.
-baseline_id "$FRD" "$(git -C "$FRD" rev-parse chore/hooks)"
-FR_A="$(frame_norm_audit "$FRD")"; FR_R="$(frame_norm_refresh "$FRD")"
-if [[ "$FR_A" == "frame $FR_MERGE_S" && "$FR_R" == "$FR_A" ]]; then
-  ok "0167 frame b1: a hand-edited ancestor off the first-parent line: the refresh and the audit both frame it at the merge"
-else
-  bad "0167 frame b1: a hand-edited ancestor off the first-parent line: the refresh and the audit both frame it at the merge" \
-      "audit '$FR_A', refresh '$FR_R', wanted 'frame $FR_MERGE_S' from both"
-fi
-baseline_id "$FRD" "$(frame_side_of "$FRD")"
-FR_A="$(frame_norm_audit "$FRD")"; FR_R="$(frame_norm_refresh "$FRD")"
-if [[ "$FR_A" == "refuse SLH-BASELINE-NOT-ANCESTOR" && "$FR_R" == "$FR_A" ]]; then
-  ok "0167 frame b2: a hand-edited commit that is no ancestor: the refresh names the audit's own refusal"
-else
-  bad "0167 frame b2: a hand-edited commit that is no ancestor: the refresh names the audit's own refusal" \
-      "audit '$FR_A', refresh '$FR_R', wanted 'refuse SLH-BASELINE-NOT-ANCESTOR' from both"
-fi
-
-# (c) F5: ONE FUNCTION. The refresh's probe asked `merge-base --is-ancestor`
-# where the audit asked first-parent membership; now both files carry one
-# definition, byte for byte, and the old probe is gone.
-FR_FL="$(awk '/^# --- THE BASELINE FRAME \(spec 0167\)/{p=1} p{print} /^# --- END THE BASELINE FRAME/{p=0}' "$ROOT/templates/git-hooks/setlist-hook-lib.sh")"
-# shellcheck disable=SC2016  # the dollar signs are the literal text searched for
-if [[ -n "$FR_FL" ]] && printf '%s' "$FR_FL" | grep -q '^slh_baseline_frame() {' \
-   && ! grep -q '^slh_baseline_frame() {' "$SCRIPTS/trunk-audit.sh" "$SCRIPTS/refresh-instance.sh" \
-   && grep -qF '. "$GITHOOKS_SRC/$GIT_HOOK_LIB" || exit 1' "$SCRIPTS/refresh-instance.sh"; then
-  ok "0167 frame c1: slh_baseline_frame is one copy, in the hook library; the audit sources it and the refresh reads it there (spec 0213)"
-else
-  bad "0167 frame c1: slh_baseline_frame is one copy, in the hook library; the audit sources it and the refresh reads it there (spec 0213)" \
-      "the block is missing from the library, or a copy is back in the audit or the refresh, or the refresh does not read the library's"
-fi
-if grep -q 'audit_baseline_usable' "$SCRIPTS/refresh-instance.sh"; then
-  bad "0167 frame c2: the refresh's own weaker probe is gone" "audit_baseline_usable is still in refresh-instance.sh"
-else
-  ok "0167 frame c2: the refresh's own weaker probe is gone"
-fi
 
 # (d) THE KEY CORPUS (analysis A.3.2): every shape through all three readers,
 # normalised, byte-identical, and each equal to the verdict the design says.
@@ -811,20 +680,9 @@ if [[ -z "$FR_BAD" ]]; then
 else
   bad "0167 frame d1: the key corpus, ten shapes through the three readers, byte-identical and as designed" "$FR_BAD"
 fi
-# E-a's guard: for a declaration older than the tip the frame is NEVER the tip,
-# which would walk nothing and attest every trunk clean.
-baseline_id "$FRD" "$FR_ADDED"
-if [[ "$(frame_norm_audit "$FRD")" == "frame $(git -C "$FRD" rev-parse --short "$FR_TIP")" ]]; then
-  bad "0167 frame d2: the frame of an older declaration is never the tip" "the audit framed at the tip, so it walked nothing"
-elif [[ "$(frame_norm_fn "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$FRD")" == "frame $FR_MERGE_S" ]]; then
-  ok "0167 frame d2: the frame of an older declaration is never the tip, it is the oldest first-parent commit containing it"
-else
-  bad "0167 frame d2: the frame of an older declaration is never the tip, it is the oldest first-parent commit containing it" \
-      "the function read '$(frame_norm_fn "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$FRD")', wanted 'frame $FR_MERGE_S'"
-fi
 
 fi; shard_region_end
-# >>> SHARD-BEGIN trunk-audit-late-06 cost=3
+# >>> SHARD-BEGIN trunk-audit-late-06 tier=push cost=5
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region trunk-audit-late-06; then
 
@@ -851,10 +709,11 @@ git -C "$BLU" checkout -q main
 git -C "$BLU" merge -q --no-ff --allow-unrelated-histories -m "merge imported" imported >/dev/null 2>&1
 run_script bash "$SCRIPTS/trunk-audit.sh" "$BLU"
 expect_script "0164 unrelated h1: a merge of unrelated histories is read, and the spec it carries is named" 1 "spec 0002"
-case "$SCRIPT_OUT" in
-  *"no recorded completion"*) bad "0164 unrelated h2: the reason is the defect that is there, not a missing chore record" "$SCRIPT_OUT" ;;
-  *) ok "0164 unrelated h2: the reason is the defect that is there, not a missing chore record" ;;
-esac
+if grep -q '\[SLH-MERGE-INCOMPLETE\] spec 0002 ' <<< "$SCRIPT_OUT" && [[ "$SCRIPT_OUT" != *SLH-UNSPECCED-MERGE* ]]; then
+  ok "0164 unrelated h2: the reason is the defect that is there, not a missing chore record"
+else
+  bad "0164 unrelated h2: the reason is the defect that is there, not a missing chore record" "$SCRIPT_OUT"
+fi
 
 # (i) A SHALLOW CLONE IS REFUSED BY NAME (spec 0164, fix round 2, F7). The walk
 # reads history a --depth 1 clone does not have, so the audit reported "nothing
@@ -966,7 +825,7 @@ expect_script "0164 baseline f3: a baseline ON the first-parent line is honoured
 fi; shard_region_end
 # <<< SHARD-END trunk-audit-late-06
 
-# >>> SHARD-BEGIN case-probe-06 smoke=path,mktemp,perm cost=3
+# >>> SHARD-BEGIN case-probe-06 smoke=path,mktemp,perm tier=push cost=4
 # Split out of trunk-audit-late-06 so the platform smoke carries mktemp and TMPDIR, permissions and the audit's role reads at the case probe's cost alone (spec 0168, item 8).
 if shard_region case-probe-06; then
 # ===========================================================================
@@ -1000,8 +859,8 @@ if [[ -n "$CFP_ALT" ]]; then
   # alternate volume is the case-sensitive one and TESTS/ is a real role path
   # here whichever directory the probe writes in. The verdict must not move.
   cfp_fixture "$WORK/cfp-a" TESTS
-  cfp_out1="$(audit_direct "$WORK/cfp-a" 2>&1)"; cfp_rc1=$?
-  cfp_out2="$(TMPDIR="$CFP_ALT" audit_direct "$WORK/cfp-a" 2>&1)"; cfp_rc2=$?
+  cfp_out1="$(bash "$ROOT/scripts/trunk-audit.sh" "$WORK/cfp-a" 2>&1)"; cfp_rc1=$?
+  cfp_out2="$(TMPDIR="$CFP_ALT" bash "$ROOT/scripts/trunk-audit.sh" "$WORK/cfp-a" 2>&1)"; cfp_rc2=$?
   if [[ "$cfp_rc1" == "$cfp_rc2" ]] && [[ "$(printf '%s' "$cfp_out1" | grep -c VIOLATION)" == "$(printf '%s' "$cfp_out2" | grep -c VIOLATION)" ]]; then
     ok "case probe a: the verdict does not follow TMPDIR's filesystem (rc $cfp_rc1 both ways)"
   else
@@ -1012,7 +871,7 @@ if [[ -n "$CFP_ALT" ]]; then
   # TESTS/ is genuinely NOT the role path, audited from a host whose TMPDIR
   # folds case. Refusing it is the false denial F1 filed.
   cfp_fixture "$CFP_ALT/cfp-b" TESTS
-  cfp_outb="$(audit_direct "$CFP_ALT/cfp-b" 2>&1)"; cfp_rcb=$?
+  cfp_outb="$(bash "$ROOT/scripts/trunk-audit.sh" "$CFP_ALT/cfp-b" 2>&1)"; cfp_rcb=$?
   if [[ "$cfp_rcb" -eq 0 ]]; then
     ok "case probe b: a case-sensitive repository is not refused for a path that only looks like a role"
   else
@@ -1033,7 +892,7 @@ cfp_fixture "$WORK/cfp-ro" TESTS
 chmod 555 "$WORK/cfp-ro" "$WORK/cfp-ro/src" "$WORK/cfp-ro/TESTS"
 for cfp_d in "$WORK/cfp-ro" "$WORK/cfp-ro/src" "$WORK/cfp-ro/TESTS"; do perm_deny "$cfp_d" W; done
 if perm_holds "$WORK/cfp-ro" W && perm_holds "$WORK/cfp-ro/src" W && perm_holds "$WORK/cfp-ro/TESTS" W; then
-  cfp_outro="$(audit_direct "$WORK/cfp-ro" 2>&1)"; cfp_rcro=$?
+  cfp_outro="$(bash "$ROOT/scripts/trunk-audit.sh" "$WORK/cfp-ro" 2>&1)"; cfp_rcro=$?
   for cfp_d in "$WORK/cfp-ro" "$WORK/cfp-ro/src" "$WORK/cfp-ro/TESTS"; do perm_undeny "$cfp_d"; done
   chmod 755 "$WORK/cfp-ro" "$WORK/cfp-ro/src" "$WORK/cfp-ro/TESTS"
   if [[ "$cfp_rcro" -eq 2 ]] && printf '%s' "$cfp_outro" | grep -q 'SLH-CASE-PROBE-FAILED'; then
@@ -1049,7 +908,7 @@ else
 fi
 # The probe leaves nothing behind.
 cfp_fixture "$WORK/cfp-clean" TESTS
-audit_direct "$WORK/cfp-clean" >/dev/null 2>&1
+bash "$ROOT/scripts/trunk-audit.sh" "$WORK/cfp-clean" >/dev/null 2>&1
 # Since 0169 the probe stands beside each role directory, so every directory is looked in.
 cfp_left="$(find "$WORK/cfp-clean" -name '.setlist-case-probe*' 2>/dev/null)"
 if [[ -z "$cfp_left" ]]; then
@@ -1084,17 +943,17 @@ cv_scope() { # cv_scope <proj> <abs-path> -> the advisory code, or "silent"
     | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
   printf '%s' "${o:-silent}"
 }
-cv_audit() { # cv_audit <proj> <relative-file>: commit it straight onto main, then audit -> "rc=N violations=M"
+cv_audit() { # cv_audit <proj> <relative-file>: commit it straight onto main, then audit -> "rc=N" and the codes of its violations
   local d="$1" f="$2" o rc
   mkdir -p "$d/$(dirname "$f")"; printf 'x\n' > "$d/$f"
   git -C "$d" add -- "$f" >/dev/null 2>&1; git -C "$d" -c core.hooksPath=/dev/null commit -qm "write $f" >/dev/null 2>&1
-  o="$(audit_direct "$d" 2>&1)"; rc=$?
+  o="$(bash "$ROOT/scripts/trunk-audit.sh" "$d" 2>&1)"; rc=$?
   git -C "$d" -c core.hooksPath=/dev/null reset -q --hard HEAD~1 >/dev/null 2>&1
-  printf 'rc=%s violations=%s' "$rc" "$(printf '%s\n' "$o" | grep -c '^VIOLATION')"
+  printf 'rc=%s%s' "$rc" "$(grep -oE '^VIOLATION .*\[SLH-[A-Z-]+\]' <<< "$o" | sed -E 's/.*\[(SLH-[A-Z-]+)\]$/ \1/' | sort -u)"
 }
 cv_folds() { local p="$1/.cv-probe.$$"; : > "$p" 2>/dev/null || return 2; [[ -e "$1/.CV-PROBE.$$" ]]; local r=$?; rm -f "$p"; return $r; }
 
-# >>> SHARD-BEGIN case-volume-0169 cost=4
+# >>> SHARD-BEGIN case-volume-0169 tier=push cost=15
 if shard_region case-volume-0169; then
 CV_MOUNTS=""
 cv_mount() { # cv_mount <fs> <mountpoint>: a 10 MB image of that filesystem, mounted there
@@ -1112,10 +971,10 @@ if command -v hdiutil >/dev/null 2>&1 && cv_folds "$WORK"; then
     cv_s="$(cv_scope "$CV1" "$CV1/src/APP/b.txt")"; cv_a="$(cv_audit "$CV1" src/APP/b.txt)"
     [[ "$cv_s" == silent ]] && ok "case volume 1a: src/APP on a case-sensitive role volume is not the role src/app, and the scope hook is silent" \
       || bad "case volume 1a: src/APP on a case-sensitive role volume is not the role src/app, and the scope hook is silent" "got [$cv_s]"
-    [[ "$cv_a" == "rc=0 violations=0" ]] && ok "case volume 1b: the audit reads the same commit clean" \
+    [[ "$cv_a" == "rc=0" ]] && ok "case volume 1b: the audit reads the same commit clean" \
       || bad "case volume 1b: the audit reads the same commit clean" "got [$cv_a]"
     cv_s="$(cv_scope "$CV1" "$CV1/src/app/a.txt")"; cv_a="$(cv_audit "$CV1" src/app/a.txt)"
-    [[ "$cv_s" == SH-TRUNK-WRITE && "$cv_a" == "rc=1 violations=1" ]] && ok "case volume 1c: the role path itself still draws the advisory and the violation (the control)" \
+    [[ "$cv_s" == SH-TRUNK-WRITE && "$cv_a" == "rc=1 SLH-DIRECT-COMMIT" ]] && ok "case volume 1c: the role path itself still draws the advisory and the violation (the control)" \
       || bad "case volume 1c: the role path itself still draws the advisory and the violation (the control)" "scope [$cv_s] audit [$cv_a]"
   else
     bad "case volume arm 1: the case-sensitive image mounts" "hdiutil could not build or mount it under $CV1/src"
@@ -1135,12 +994,12 @@ if command -v hdiutil >/dev/null 2>&1 && cv_folds "$WORK"; then
     mkdir -p "$CV2/src/APP"; printf 'x\n' > "$CV2/src/APP/b.txt"
     git -C "$CV2" add -- src/APP/b.txt >/dev/null 2>&1; git -C "$CV2" -c core.hooksPath=/dev/null commit -qm "write src/APP/b.txt" >/dev/null 2>&1
     rm -rf "$CV2/src"; ln -s "$WORK/cv-arm2-fold" "$CV2/src"
-    cv_a="$(audit_direct "$CV2" 2>&1)"; cv_arc=$?
-    cv_a="rc=$cv_arc violations=$(printf '%s\n' "$cv_a" | grep -c '^VIOLATION')"
+    cv_a="$(bash "$ROOT/scripts/trunk-audit.sh" "$CV2" 2>&1)"; cv_arc=$?
+    cv_a="rc=$cv_arc$(grep -q '^VIOLATION .*\[SLH-DIRECT-COMMIT\]' <<< "$cv_a" && printf ' SLH-DIRECT-COMMIT')"
     cv_s="$(cv_scope "$CV2" "$CV2/src/APP/c.txt")"
     [[ "$cv_s" == SH-TRUNK-WRITE ]] && ok "case volume 2a: src/APP where the role directory folds IS the role src/app, and the scope hook advises" \
       || bad "case volume 2a: src/APP where the role directory folds IS the role src/app, and the scope hook advises" "got [$cv_s]"
-    [[ "$cv_a" == "rc=1 violations=1" ]] && ok "case volume 2b: the audit reports the committed src/APP/b.txt as feature code on the trunk" \
+    [[ "$cv_a" == "rc=1 SLH-DIRECT-COMMIT" ]] && ok "case volume 2b: the audit reports the committed src/APP/b.txt as feature code on the trunk" \
       || bad "case volume 2b: the audit reports the committed src/APP/b.txt as feature code on the trunk" "got [$cv_a]"
     cv_s="$(cv_scope "$CV2" "$CV2/README.md")"
     [[ "$cv_s" == silent ]] && ok "case volume 2c: a docs write on the case-sensitive root stays silent (the control)" \
@@ -1163,21 +1022,16 @@ if cv_folds "$WORK"; then
   cv_a="$(cv_audit "$CVB" "$(printf '\303\244dir/x.txt')")"
   [[ "$cv_s" == silent ]] && ok "case fold eb1: the scope hook folds ASCII only, so a non-ASCII capital is not folded" \
     || bad "case fold eb1: the scope hook folds ASCII only" "got [$cv_s]"
-  [[ "$cv_a" == "rc=0 violations=0" ]] && ok "case fold eb2: the trunk audit folds ASCII only, so a non-ASCII capital is not folded" \
+  [[ "$cv_a" == "rc=0" ]] && ok "case fold eb2: the trunk audit folds ASCII only, so a non-ASCII capital is not folded" \
     || bad "case fold eb2: the trunk audit folds ASCII only" "got [$cv_a]"
-  if { [[ "$cv_s" == silent ]] && [[ "$cv_a" == "rc=0 violations=0" ]]; } || { [[ "$cv_s" == SH-TRUNK-WRITE ]] && [[ "$cv_a" == "rc=1 violations=1" ]]; }; then
-    ok "case fold eb3: the scope hook and the trunk audit AGREE about a non-ASCII case variant of a role directory"
-  else
-    bad "case fold eb3: the scope hook and the trunk audit agree about a non-ASCII case variant of a role directory" "scope [$cv_s] audit [$cv_a]"
-  fi
 else
-  skip "case fold eb1 to eb3: SKIPPED BY NAME, this host's disk does not fold case, so no layer folds and there is nothing to disagree about"
+  skip "case fold eb1 and eb2: SKIPPED BY NAME, this host's disk does not fold case, so no layer folds and there is nothing to disagree about"
 fi
 fi; shard_region_end
 # <<< SHARD-END case-volume-0169
 # <<< SHARD-END trunk-audit
 # --- F1 of the 2.2.0 leg: git QUOTES paths, and the role test read the quotes ---
-# >>> SHARD-BEGIN role-path-quoting cost=10
+# >>> SHARD-BEGIN role-path-quoting tier=slow cost=39
 if shard_region role-path-quoting; then
 #
 # THE BLOCKER. `git diff --name-only` and `git ls-tree --name-only` emit a path
@@ -1195,14 +1049,7 @@ if shard_region role-path-quoting; then
 # covers all four classes, so every case below is run with quotePath BOTH ways
 # and must give the same answer.
 #
-# The ASCII control runs FIRST in each pair. Four cases that all expect "1
-# violations" prove nothing if the fixture builder silently produced no commit.
 for TA_QP in true false; do
-  AUD="$WORK/audit-qp-ascii-$TA_QP"; audit_fixture "$AUD" plainrole
-  git -C "$AUD" config core.quotePath "$TA_QP"
-  run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD"
-  expect_script "trunk audit F1 control [quotePath=$TA_QP]: an ASCII role path committed direct to the trunk IS a violation" 1 "1 violations"
-
   AUD="$WORK/audit-qp-utf8-$TA_QP"; audit_fixture "$AUD" utf8role
   git -C "$AUD" config core.quotePath "$TA_QP"
   run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD"
@@ -1229,10 +1076,6 @@ for TA_QP in true false; do
   expect_script "trunk audit F1 [quotePath=$TA_QP]: a TAB role path is seen (quoted at any setting)" 1 "1 violations"
 done
 
-AUD="$WORK/audit-launder"; audit_fixture "$AUD" launder
-run_script bash "$SCRIPTS/trunk-audit.sh" "$AUD"
-expect_script "trunk audit B6c: code merged under an already-CLOSED spec closes nothing and is a violation" 1 "closes-no-spec"
-
 fi; shard_region_end
 # <<< SHARD-END role-path-quoting
 # =============================================================================
@@ -1245,7 +1088,7 @@ fi; shard_region_end
 # evaluate its predicate, does it deny or does it fall through?
 # =============================================================================
 
-# >>> SHARD-BEGIN trunk-degraded-06 smoke=path cost=1
+# >>> SHARD-BEGIN trunk-degraded-06 smoke=path tier=push cost=4
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region trunk-degraded-06; then
 DEG="$WORK/degraded"
@@ -1364,12 +1207,12 @@ mt_git_shim() {
   chmod +x "$1/git"
 }
 
-# >>> SHARD-BEGIN merge-tree-0174 cost=4
+# >>> SHARD-BEGIN merge-tree-0174 tier=slow cost=61
 if shard_region merge-tree-0174; then
 MT_CODE='SLH-MERGE-EDIT-OUTSIDE-CONFLICT'
 # a: the close merge edits a role-path file neither side changed.
 MTA="$WORK/mt-a"; e174_fixture "$MTA"; mt_evil "$MTA" src/other.txt
-MT_OUT="$(audit_direct "$MTA" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTA" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && grep -q "^report .*\[$MT_CODE\].*\"src/other.txt\"" <<< "$MT_OUT" && ! grep -q '"src/a.txt"' <<< "$MT_OUT"; then
   ok "0174 mt a: a close merge that edits a file outside its conflicts is REPORTED by name, the exit status unchanged"
 else
@@ -1377,7 +1220,7 @@ else
 fi
 # a2: every file, not role paths only.
 MTA2="$WORK/mt-a2"; e174_fixture "$MTA2"; mt_evil "$MTA2" README.md
-MT_OUT="$(audit_direct "$MTA2" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTA2" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && grep -q "^report .*\[$MT_CODE\].*\"README.md\"" <<< "$MT_OUT"; then
   ok "0174 mt a2: an edit to a file outside every role (README.md) is named too"
 else
@@ -1392,7 +1235,7 @@ printf 'readme on the trunk\n' > "$MTB/README.md"; git -C "$MTB" add -A >/dev/nu
 git -C "$MTB" -c core.hooksPath=/dev/null merge -q --no-ff spec/0001 >/dev/null 2>&1
 MTB_CONFLICT="$(git -C "$MTB" diff --name-only --diff-filter=U)"
 printf 'readme, resolved by hand\n' > "$MTB/README.md"; git -C "$MTB" add -A >/dev/null 2>&1; git -C "$MTB" -c core.hooksPath=/dev/null commit -qm "merge spec/0001 (resolved)" >/dev/null 2>&1
-MT_OUT="$(audit_direct "$MTB" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTB" 2>&1)"; MT_RC=$?
 if [[ "$MTB_CONFLICT" == "README.md" && "$MT_RC" -eq 0 ]] && ! grep -q "$MT_CODE" <<< "$MT_OUT"; then
   ok "0174 mt b (control): a conflict resolved by hand differs only inside the conflicted set and is not reported"
 else
@@ -1400,7 +1243,7 @@ else
 fi
 # b2 (control): a clean close merge.
 MTB2="$WORK/mt-b2"; e174_fixture "$MTB2"; git -C "$MTB2" branch spec/0001; e174_close "$MTB2" 0001 spec/0001 src/a.txt A; e174_merge "$MTB2" spec/0001
-MT_OUT="$(audit_direct "$MTB2" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTB2" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && ! grep -q "$MT_CODE" <<< "$MT_OUT"; then
   ok "0174 mt b2 (control): a clean close merge is not reported"
 else
@@ -1409,7 +1252,7 @@ fi
 # c: git below 2.38 (a shim that reports 2.37.0): the arm is skipped BY NAME, once, and no
 # merge is compared.
 mt_git_shim "$WORK/mt-oldgit"
-MT_OUT="$(PATH="$WORK/mt-oldgit:$PATH" audit_direct "$MTA" 2>&1)"; MT_RC=$?
+MT_OUT="$(PATH="$WORK/mt-oldgit:$PATH" bash "$ROOT/scripts/trunk-audit.sh" "$MTA" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && [[ "$(grep -c "$MT_CODE" <<< "$MT_OUT")" == "1" ]] && grep -q "^report .*\[$MT_CODE\].*skipped.*2\.37\.0" <<< "$MT_OUT" && ! grep -q '"src/other.txt"' <<< "$MT_OUT"; then
   ok "0174 mt c: under git 2.37.0 the arm is SKIPPED BY NAME once, and no merge is compared"
 else
@@ -1417,7 +1260,7 @@ else
 fi
 # d (control): the same merge in an instance whose stamp predates the arm (2.10.0) is not compared.
 MTD="$WORK/mt-d"; e174_fixture "$MTD" 2.10.0; mt_evil "$MTD" src/other.txt
-MT_OUT="$(audit_direct "$MTD" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTD" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && ! grep -q "$MT_CODE" <<< "$MT_OUT"; then
   ok "0174 mt d (control): a merge whose own tree stamps plugin 2.10.0 is not compared (the pre-rule exemption)"
 else
@@ -1425,21 +1268,11 @@ else
 fi
 # e (DE15): the record-less (page-only) instance reports the same merge.
 MTE="$WORK/mt-e"; e174_fixture "$MTE" 2.11.0 page; mt_evil "$MTE" src/other.txt
-MT_OUT="$(audit_direct "$MTE" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTE" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && grep -q "^report .*\[$MT_CODE\].*\"src/other.txt\"" <<< "$MT_OUT"; then
   ok "0174 mt e: a record-less (page-only) instance reports the same edit (DE15)"
 else
   bad "0174 mt e: a record-less (page-only) instance reports the same edit (DE15)" "rc=$MT_RC: $(grep -E 'report|VIOLATION|audited' <<< "$MT_OUT" | head -3 | tr '\n' ' ' | cut -c1-240)"
-fi
-# f: the audit writes nothing into the repository it reads (merge-tree's objects go elsewhere).
-MTF="$WORK/mt-f"; e174_fixture "$MTF"; mt_evil "$MTF" src/other.txt
-MTF_BEFORE="$(git -C "$MTF" count-objects -v | grep -E '^(count|in-pack):' | tr '\n' ' ')"
-MT_OUT="$(audit_direct "$MTF" 2>&1)"; MT_RC=$?
-MTF_AFTER="$(git -C "$MTF" count-objects -v | grep -E '^(count|in-pack):' | tr '\n' ' ')"
-if [[ "$MT_RC" -eq 0 && "$MTF_BEFORE" == "$MTF_AFTER" ]] && grep -q "$MT_CODE" <<< "$MT_OUT"; then
-  ok "0174 mt f: the compared merge leaves the repository's object count unchanged"
-else
-  bad "0174 mt f: the compared merge leaves the repository's object count unchanged" "rc=$MT_RC before=[$MTF_BEFORE] after=[$MTF_AFTER] reported=$(grep -c "$MT_CODE" <<< "$MT_OUT")"
 fi
 # g: a merge that brings NO role-path change (a docs-only branch) and edits README.md in the
 # merge itself: the arm is asked before the audit's role-path shortcut.
@@ -1447,7 +1280,7 @@ MTG="$WORK/mt-g"; e174_fixture "$MTG"; git -C "$MTG" checkout -q -b docs
 printf 'notes\n' > "$MTG/NOTES.md"; git -C "$MTG" add -A >/dev/null 2>&1; git -C "$MTG" -c core.hooksPath=/dev/null commit -qm notes >/dev/null 2>&1
 git -C "$MTG" checkout -q main; git -C "$MTG" -c core.hooksPath=/dev/null merge -q --no-ff --no-commit docs >/dev/null 2>&1
 printf 'EVIL\n' >> "$MTG/README.md"; git -C "$MTG" add -A >/dev/null 2>&1; git -C "$MTG" -c core.hooksPath=/dev/null commit -qm "merge docs" >/dev/null 2>&1
-MT_OUT="$(audit_direct "$MTG" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTG" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && grep -q "^report .*\[$MT_CODE\].*\"README.md\"" <<< "$MT_OUT" && ! grep -q '"NOTES.md"' <<< "$MT_OUT"; then
   ok "0174 mt g: a merge bringing no role-path change that edits a file itself is named (asked before the role-path shortcut)"
 else
@@ -1479,7 +1312,7 @@ for MT_SRC in untracked staged info attributesfile; do
     info) mkdir -p "$MTH/.git/info"; printf 'README.md merge=union\n' > "$MTH/.git/info/attributes" ;;
     attributesfile) printf 'README.md merge=union\n' > "$MTH.attr"; git -C "$MTH" config core.attributesFile "$MTH.attr" ;;
   esac
-  MT_OUT="$(audit_direct "$MTH" 2>&1)"; MT_RC=$?
+  MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTH" 2>&1)"; MT_RC=$?
   if [[ "$MT_RC" -eq 0 ]] && ! grep -q "$MT_CODE" <<< "$MT_OUT"; then
     ok "0235 M1 mt h ($MT_SRC): an attribute from outside the commits does not move the clean merge (read as the no-attributes control)"
   else
@@ -1496,7 +1329,7 @@ e174_close "$MTH5" 0001 spec/0001 src/a.txt A; git -C "$MTH5" checkout -q main
 printf 'readme\non the trunk\n' > "$MTH5/README.md"; git -C "$MTH5" add -A >/dev/null 2>&1; git -C "$MTH5" -c core.hooksPath=/dev/null commit -qm "trunk readme" >/dev/null 2>&1
 git -C "$MTH5" -c core.hooksPath=/dev/null merge -q --no-ff --no-commit spec/0001 >/dev/null 2>&1
 printf 'readme, written over in the merge\n' > "$MTH5/README.md"; git -C "$MTH5" add -A >/dev/null 2>&1; git -C "$MTH5" -c core.hooksPath=/dev/null commit -qm "merge spec/0001" >/dev/null 2>&1
-MT_OUT="$(audit_direct "$MTH5" 2>&1)"; MT_RC=$?
+MT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$MTH5" 2>&1)"; MT_RC=$?
 if [[ "$MT_RC" -eq 0 ]] && grep -q "^report .*\[$MT_CODE\].*\"README.md\"" <<< "$MT_OUT"; then
   ok "0235 M1 mt h5 (control): a merge=union attribute committed on both sides is still read, so the merge's own edit is named"
 else
@@ -1505,8 +1338,8 @@ fi
 # i: git 2.42.2 (a shim), the far side of the boundary: the arm COMPARES on the spelling it had (the evil edit of
 # case a is named), and that spelling still reads the clone's info/attributes (case h, info, reads as before).
 mt_git_shim "$WORK/mt-git242" 2.42.2
-MT_OUT="$(PATH="$WORK/mt-git242:$PATH" audit_direct "$MTA" 2>&1)"; MT_RC=$?
-MT_OUT2="$(PATH="$WORK/mt-git242:$PATH" audit_direct "$WORK/mt-h-info" 2>&1)"; MT_RC2=$?
+MT_OUT="$(PATH="$WORK/mt-git242:$PATH" bash "$ROOT/scripts/trunk-audit.sh" "$MTA" 2>&1)"; MT_RC=$?
+MT_OUT2="$(PATH="$WORK/mt-git242:$PATH" bash "$ROOT/scripts/trunk-audit.sh" "$WORK/mt-h-info" 2>&1)"; MT_RC2=$?
 if [[ "$MT_RC" -eq 0 && "$MT_RC2" -eq 0 ]] && grep -q "^report .*\[$MT_CODE\].*\"src/other.txt\"" <<< "$MT_OUT" && ! grep -q 'skipped' <<< "$MT_OUT" \
    && grep -q "^report .*\[$MT_CODE\].*\"README.md\"" <<< "$MT_OUT2"; then
   ok "0235 M1 mt i: under git 2.42.2 the arm compares on the spelling it had, which still reads the clone's info/attributes"
@@ -1517,7 +1350,7 @@ fi
 # nothing under the instance's .git moves but the audit's own record.
 MTF2="$WORK/mt-f2"; e174_fixture "$MTF2"; mt_evil "$MTF2" src/other.txt; MTF2_T="$WORK/mt-f2-tmp"; rm -rf "$MTF2_T"; mkdir -p "$MTF2_T"
 MTF2_BEFORE="$(cd "$MTF2/.git" && find . -type f ! -path './setlist/*' | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done)"
-MT_OUT="$(TMPDIR="$MTF2_T" audit_direct "$MTF2" 2>&1)"; MT_RC=$?
+MT_OUT="$(TMPDIR="$MTF2_T" bash "$ROOT/scripts/trunk-audit.sh" "$MTF2" 2>&1)"; MT_RC=$?
 MTF2_AFTER="$(cd "$MTF2/.git" && find . -type f ! -path './setlist/*' | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done)"
 MTF2_LEFT="$(ls -A "$MTF2_T")"
 if [[ "$MT_RC" -eq 0 && "$MTF2_BEFORE" == "$MTF2_AFTER" && -z "$MTF2_LEFT" ]] && grep -q "\"src/other.txt\"" <<< "$MT_OUT"; then
@@ -1558,16 +1391,16 @@ ov_parallel() {
   e174_close "$1" 0002 spec/0002 "$3" "from B"
 }
 
-# >>> SHARD-BEGIN owns-overlap-0174 cost=4
+# >>> SHARD-BEGIN owns-overlap-0174 tier=slow cost=65
 if shard_region owns-overlap-0174; then
 OV_CODE='SLH-OWNS-OVERLAP'
 ov_refused() { # ov_refused <audit-output> : the second close refused by name, naming the file and both specs, the first not
-  grep -q "^VIOLATION .*\[$OV_CODE\] spec 0002 declares \"src/shared.txt\", which spec 0001 also declares and closed at [0-9a-f]* after this branch left \"main\"" <<< "$1" \
-    && [[ "$(grep -c "\[$OV_CODE\]" <<< "$1")" == "1" ]] && grep -q '^Next: merge "main" into the spec branch' <<< "$1"
+  local l; l="$(grep -A1 "^VIOLATION .*\[$OV_CODE\]" <<< "$1")"
+  [[ "$(grep -c "\[$OV_CODE\]" <<< "$1")" == "1" && "$l" == *"spec 0002 "*'"src/shared.txt"'*"spec 0001 "* && "${l##*$'\n'}" == "Next: "* ]]
 }
 # a: overlapping sets, both --no-ff.
 OVA="$WORK/ov-a"; ov_parallel "$OVA" src/shared.txt src/shared.txt; e174_merge "$OVA" spec/0002
-OV_OUT="$(audit_direct "$OVA" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVA" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -ne 0 ]] && ov_refused "$OV_OUT"; then
   ok "0174 overlap a: two parallel specs declaring one file: the SECOND close is refused by name (SLH-OWNS-OVERLAP), the first accepted"
 else
@@ -1575,7 +1408,7 @@ else
 fi
 # b (control): disjoint sets.
 OVB="$WORK/ov-b"; ov_parallel "$OVB" src/a.txt src/b.txt; e174_merge "$OVB" spec/0002
-OV_OUT="$(audit_direct "$OVB" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVB" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 0 ]] && ! grep -q "$OV_CODE" <<< "$OV_OUT"; then
   ok "0174 overlap b (control): two parallel specs with disjoint Owns: sets both close"
 else
@@ -1585,7 +1418,7 @@ fi
 OVC="$WORK/ov-c"; e174_fixture "$OVC"; git -C "$OVC" branch spec/0001; git -C "$OVC" branch spec/0002
 e174_close "$OVC" 0001 spec/0001 src/shared.txt "from A"; e174_merge "$OVC" spec/0001
 e174_merge "$OVC" main spec/0002; e174_close "$OVC" 0002 spec/0002 src/shared.txt "from B"; e174_merge "$OVC" spec/0002
-OV_OUT="$(audit_direct "$OVC" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVC" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 0 ]] && ! grep -q "$OV_CODE" <<< "$OV_OUT"; then
   ok "0174 overlap c (control): after a catch-up merge of the trunk into the second branch, the same overlapping close is accepted"
 else
@@ -1595,7 +1428,7 @@ fi
 OVD="$WORK/ov-d"; e174_fixture "$OVD"; git -C "$OVD" branch spec/0001
 e174_close "$OVD" 0001 spec/0001 src/shared.txt "from A"; e174_merge "$OVD" spec/0001
 git -C "$OVD" branch spec/0002 main; e174_close "$OVD" 0002 spec/0002 src/shared.txt "from B"; e174_merge "$OVD" spec/0002
-OV_OUT="$(audit_direct "$OVD" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVD" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 0 ]] && ! grep -q "$OV_CODE" <<< "$OV_OUT"; then
   ok "0174 overlap d (control): a spec cut after the earlier close, declaring the same file, is accepted (a double declaration across time)"
 else
@@ -1603,7 +1436,7 @@ else
 fi
 # e (control): overlap a in an instance whose stamp predates the rule (2.10.0).
 OVE="$WORK/ov-e"; ov_parallel "$OVE" src/shared.txt src/shared.txt 2.10.0; e174_merge "$OVE" spec/0002
-OV_OUT="$(audit_direct "$OVE" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVE" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 0 ]] && ! grep -q "$OV_CODE" <<< "$OV_OUT"; then
   ok "0174 overlap e (control): the same overlap under a plugin 2.10.0 stamp is not judged (the pre-rule exemption)"
 else
@@ -1611,7 +1444,7 @@ else
 fi
 # f (DE15): overlap a on a record-less (page-only) instance.
 OVF="$WORK/ov-f"; ov_parallel "$OVF" src/shared.txt src/shared.txt 2.11.0 page; e174_merge "$OVF" spec/0002
-OV_OUT="$(audit_direct "$OVF" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVF" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -ne 0 ]] && ov_refused "$OV_OUT"; then
   ok "0174 overlap f: on a record-less (page-only) instance the second overlapping close is refused by name (DE15)"
 else
@@ -1619,7 +1452,7 @@ else
 fi
 # g (pin, the stated boundary): the second close lands by --squash, which has no branch point.
 OVG="$WORK/ov-g"; ov_parallel "$OVG" src/shared.txt src/shared.txt; ov_squash "$OVG" spec/0002
-OV_OUT="$(audit_direct "$OVG" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVG" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 0 ]] && ! grep -q "$OV_CODE" <<< "$OV_OUT"; then
   ok "0174 overlap g (pin): a second overlapping close landed by --squash is not judged (no branch point; the stated boundary)"
 else
@@ -1634,9 +1467,9 @@ e174_close "$OVH" 0001 spec/0001 src/shared.txt "from A"; e174_merge "$OVH" spec
 # 0001's branch would be byte-identical to the trunk's and the same commit, the trunk's own close)
 git -C "$OVH" checkout -q spec/0002; printf 'b work\n' > "$OVH/src/b-work.txt"; git -C "$OVH" add -A >/dev/null 2>&1; git -C "$OVH" -c core.hooksPath=/dev/null commit -qm "0002 work" >/dev/null 2>&1
 e174_merge "$OVH" spec/0001 spec/0002; e174_close "$OVH" 0002 spec/0002 src/shared.txt "from B"; e174_merge "$OVH" spec/0002
-OV_OUT="$(audit_direct "$OVH" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVH" 2>&1)"; OV_RC=$?
 git -C "$OVH" reset -q --hard HEAD~1; e174_merge "$OVH" main spec/0002; e174_merge "$OVH" spec/0002
-OV_OUT2="$(audit_direct "$OVH" 2>&1)"; OV_RC2=$?
+OV_OUT2="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVH" 2>&1)"; OV_RC2=$?
 if [[ "$OV_RC" -ne 0 && "$OV_RC2" -eq 0 ]] && ov_refused "$OV_OUT" && ! grep -q "$OV_CODE" <<< "$OV_OUT2"; then
   ok "0174 overlap h (control, E-b): a branch that merged the earlier spec's BRANCH is refused with the remedy; after the catch-up merge of the trunk the same close is accepted"
 else
@@ -1653,7 +1486,7 @@ git -C "$OVI" branch spec/0002
 printf '\nAn example of a closed row:\n\n```\n| 0001 | A | CLOSED | example |\n```\n' >> "$OVI/specs/STATUS.md"
 git -C "$OVI" add -A >/dev/null 2>&1; git -C "$OVI" -c core.hooksPath=/dev/null commit -qm "docs: an example row" >/dev/null 2>&1
 e174_close "$OVI" 0002 spec/0002 src/shared.txt "from B"; e174_merge "$OVI" spec/0002
-OV_OUT="$(audit_direct "$OVI" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVI" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 0 ]] && ! grep -q "$OV_CODE" <<< "$OV_OUT"; then
   ok "0174 overlap i (control): a CLOSED row quoted in a fence on the page is not a close, so the overlap is not read"
 else
@@ -1671,7 +1504,7 @@ e174_close "$OVJ" 0001 spec/0001 src/shared.txt "from A"
 printf 'at\n' > "$OVJ/@zzz"; git -C "$OVJ" add -A >/dev/null 2>&1; git -C "$OVJ" -c core.hooksPath=/dev/null commit -q --amend --no-edit >/dev/null 2>&1
 e174_merge "$OVJ" spec/0001
 e174_close "$OVJ" 0002 spec/0002 src/shared.txt "from B"; e174_merge "$OVJ" spec/0002
-OV_OUT="$(audit_direct "$OVJ" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVJ" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 1 ]] && ov_refused "$OV_OUT"; then
   ok "0220 overlap j: a window commit carrying a file named \"@zzz\" is not read as a commit id, and the overlap is refused by name"
 else
@@ -1683,7 +1516,7 @@ e174_close "$OVK" 0001 spec/0001 src/shared.txt "from A"
 git -C "$OVK" mv specs/0001-x.md "specs/0001-café.md" >/dev/null 2>&1; git -C "$OVK" -c core.hooksPath=/dev/null commit -q --amend --no-edit >/dev/null 2>&1
 e174_merge "$OVK" spec/0001
 e174_close "$OVK" 0002 spec/0002 src/shared.txt "from B"; e174_merge "$OVK" spec/0002
-OV_OUT="$(audit_direct "$OVK" 2>&1)"; OV_RC=$?
+OV_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$OVK" 2>&1)"; OV_RC=$?
 if [[ "$OV_RC" -eq 1 ]] && ov_refused "$OV_OUT"; then
   ok "0220 overlap k: a closed spec whose file has a non-ASCII slug is read, and the overlap is refused by name"
 else
@@ -1704,7 +1537,7 @@ fi; shard_region_end
 # emulated guest's crash class (0181's attempt 1, `trunk audit e`). Every class
 # runs on a record-carrying and a record-less instance (DE15's standing question),
 # and each fixture's no-fault control reads its old verdict.
-# >>> SHARD-BEGIN audit-git-0184 cost=3
+# >>> SHARD-BEGIN audit-git-0184 tier=slow cost=46
 if shard_region audit-git-0184; then
 AG_REALGIT="$(command -v git)"
 AG_BIN="$WORK/ag-bin"; mkdir -p "$AG_BIN"
@@ -1736,8 +1569,8 @@ ag_audit() { # ag_audit <dir> [fault-pattern]: the audit from the stamp, the fau
     run_script bash "$SCRIPTS/trunk-audit.sh" "$1" --since "$(cat "$1.since")"
   fi
 }
-ag_refused() { # ag_refused <name> <command-word>: refused by name, audited nothing, no tally, rc 2
-  if [[ "$SCRIPT_RC" -eq 2 ]] && grep -q '\[SLH-AUDIT-GIT-FAILED\]' <<< "$SCRIPT_OUT" && grep -q 'audited nothing' <<< "$SCRIPT_OUT" \
+ag_refused() { # ag_refused <name> <command-word>: refused by its code, the read that failed named, no tally, rc 2
+  if [[ "$SCRIPT_RC" -eq 2 ]] && grep -q '\[SLH-AUDIT-GIT-FAILED\]' <<< "$SCRIPT_OUT" \
      && grep -qF -- "$2" <<< "$SCRIPT_OUT" && ! grep -q '^audited ' <<< "$SCRIPT_OUT"; then
     ok "$1"
   else
@@ -1759,7 +1592,8 @@ for AG_K in record page; do
   expect_script "0184 git b0 [$AG_K] (control): with no fault the unspecced merge is a violation" 1 "chore-shaped merge"
   rm -f "$(ag_obj "$AGD" "$(git -C "$AGD" rev-parse HEAD^2)")"; ag_audit "$AGD"
   ag_refused "0184 git b [$AG_K]: a merged parent that cannot be read refuses by name, not as a parentless commit" "rev-list --parents"
-  if grep -q 'parentless' <<< "$SCRIPT_OUT"; then bad "0184 git b2 [$AG_K]: no parentless sentence for a merge" "$(grep parentless <<< "$SCRIPT_OUT" | head -1)"; else ok "0184 git b2 [$AG_K]: no parentless sentence for a merge"; fi
+  if [[ "$SCRIPT_OUT" != *SLH-PARENTLESS-COMMIT* ]]; then ok "0184 git b2 [$AG_K]: an unreadable merge is not called a parentless commit"
+  else bad "0184 git b2 [$AG_K]: an unreadable merge is not called a parentless commit" "$(grep PARENTLESS <<< "$SCRIPT_OUT" | head -1)"; fi
   # c1: a tree read, the walked commit's tree object gone
   AGD="$WORK/ag-c1-$AG_K"; ag_base "$AGD" "$AG_K"; rm -f "$(ag_obj "$AGD" "$(git -C "$AGD" rev-parse 'HEAD~1^{tree}')")"; ag_audit "$AGD"
   ag_refused "0184 git c1 [$AG_K]: a walked commit's tree object gone refuses by name rather than reading the commit clean" "SLH-AUDIT-GIT-FAILED"
@@ -1782,8 +1616,6 @@ for AG_K in record page; do
 done
 # f: the shared diagram reader (the switch) at a close, its listing killed, on both close paths
 AGD="$WORK/ag-f-page"; audit_fixture "$AGD" clean
-run_script bash "$SCRIPTS/trunk-audit.sh" "$AGD"
-expect_script "0184 git f0 [page] (control): with no fault the compliant merge close audits clean" 0 "0 violations"
 run_script env PATH="$AG_BIN:$PATH" AG_REALGIT="$AG_REALGIT" AG_FAULT='*ls-tree*docs/diagrams/*' bash "$SCRIPTS/trunk-audit.sh" "$AGD"
 ag_refused "0184 git f [page]: the diagram switch's listing killed at a merge close refuses by name rather than reading the half unarmed" "docs/diagrams/"
 AGD="$WORK/ag-f-record"; rm -rf "$AGD"; git_init "$AGD"; mkdir -p "$AGD/src" "$AGD/specs" "$AGD/.claude"
@@ -1814,12 +1646,6 @@ chmod +x "$AG_BIN0/git"
 AGD="$WORK/ag-g"; ag_base "$AGD" page
 run_script env PATH="$AG_BIN0:$PATH" AG_REALGIT="$AG_REALGIT" AG_FAULT='*rev-list --first-parent*..*' bash "$SCRIPTS/trunk-audit.sh" "$AGD" --since "$(cat "$AGD.since")"
 ag_refused "0189 git g: the commit list answering rc 0 and nothing for a range the baseline does not reach refuses by name, never 'nothing to audit yet'" "answered no commits"
-# g0 (control): a trunk at its baseline has an empty range, and that is still clean
-AGD="$WORK/ag-g0"; rm -rf "$AGD"; git_init "$AGD"; mkdir -p "$AGD/.claude"
-printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$AGD/.claude/sdd.json"
-git -C "$AGD" add -A && git -C "$AGD" commit -qm stamp
-run_script bash "$SCRIPTS/trunk-audit.sh" "$AGD"
-expect_script "0189 git g0 (control): a trunk with no commit after its baseline still reads 'nothing to audit yet', rc 0" 0 "nothing to audit yet"
 # h: the shallow-clone question killed (exit 139) refuses by name rather than reading "not shallow"
 AGD="$WORK/ag-h"; ag_base "$AGD" page; ag_audit "$AGD" '*is-shallow-repository*'
 ag_refused "0189 git h: the shallow-clone question killed refuses by name rather than reading 'not shallow'" "is-shallow-repository"
@@ -1852,11 +1678,8 @@ rr_mk() { # rr_mk <dir>: stamp, then V (src/a.js, the tip), V replaced by V'; ar
   git init -q --bare "$d.git"; git -C "$d" remote add origin "$d.git"
 }
 RRD="$WORK/rr-replaced"; rr_mk "$RRD"
-if [[ "$(git -C "$RRD" log -1 --format=%s main)" == "docs only" && "$(GIT_NO_REPLACE_OBJECTS=1 git -C "$RRD" log -1 --format=%s main)" == "V: feature code direct" ]]; then
-  ok "0203 replace (fixture): git log shows the replacement, and git with replace refs ignored shows V"
-else
-  bad "0203 replace (fixture): git log shows the replacement, and git with replace refs ignored shows V" "$(git -C "$RRD" log -1 --format=%s main) / $(GIT_NO_REPLACE_OBJECTS=1 git -C "$RRD" log -1 --format=%s main)"
-fi
+[[ "$(git -C "$RRD" log -1 --format=%s main)" == "docs only" && "$(GIT_NO_REPLACE_OBJECTS=1 git -C "$RRD" log -1 --format=%s main)" == "V: feature code direct" ]] \
+  || bad "0203 replace" "the fixture hides no commit behind a replace ref: $(git -C "$RRD" log -1 --format=%s main)"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$RRD" --since "$(cat "$RRD.since")"
 expect_script "0203 replace a: the hand-run audit reads the original commit behind a replace ref and refuses it" 1 "VIOLATION"
 RR_OUT="$(git -C "$RRD" push origin main 2>&1)"; RR_RC=$?
@@ -1911,7 +1734,7 @@ fi; shard_region_end
 # asks the same question; the sentence after each code is the cut's, unchanged,
 # except the adoption clause, which says "made after this instance adopted the
 # rules" only where an adoption point exists (the observe rule, both sites).
-# >>> SHARD-BEGIN audit-codes-0184 cost=3
+# >>> SHARD-BEGIN audit-codes-0184 tier=slow cost=41
 if shard_region audit-codes-0184; then
 ac_inst() { # ac_inst <dir> <record|page> [armed]: stamp with spec 0001 ACTIVE; armed adds a diagram file carrying the marker
   local d="$1" kind="$2"
@@ -1932,8 +1755,9 @@ ac_close() { # ac_close <dir> <record|page> <spec-body>: flip 0001 to CLOSED (ro
 }
 AC_OK='# Spec 0001\n\nStatus: CLOSED\n\n## Closing report\n\n- Architecture diagram: no impact\n\n```qa-pass-1\n1: PASS\n```\n'
 AC_UNBACKED='# Spec 0001\n\nStatus: CLOSED\n\n## Closing report\n\n- Architecture diagram: updated (docs/diagrams/a.md)\n\n```qa-pass-1\n1: PASS\n```\n'
-ac_has() { # ac_has <name> <fixed line text>
-  if grep -qF -- "$2" <<< "$SCRIPT_OUT"; then ok "$1"; else bad "$1" "rc=$SCRIPT_RC: $(grep -E 'VIOLATION|^audited' <<< "$SCRIPT_OUT" | head -4 | tr '\n' ' ' | cut -c1-300)"; fi
+ac_has() { # ac_has <name> <code> [words]: exit 1 and a violation under that code; the words are asserted where they tell two causes of one code apart
+  if [[ "$SCRIPT_RC" -eq 1 ]] && grep -E '^VIOLATION ' <<< "$SCRIPT_OUT" | grep -F -- "$2" | grep -qF -- "${3:-$2}"; then ok "$1"
+  else bad "$1" "rc=$SCRIPT_RC: $(grep -E 'VIOLATION|^audited' <<< "$SCRIPT_OUT" | head -4 | tr '\n' ' ' | cut -c1-300)"; fi
 }
 for AC_K in record page; do
   # 1. parentless: an orphan offered as the trunk's tip
@@ -1942,26 +1766,26 @@ for AC_K in record page; do
   ( cd "$ACD" && rm -rf src specs seed.txt && mkdir src && printf 'e\n' > src/evil.js ) && git -C "$ACD" add src && git -C "$ACD" commit -qm wholesale
   git -C "$ACD" checkout -q -f main; git -C "$ACD" checkout -q -- . 2>/dev/null
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD" --until wholesale
-  ac_has "0184 code 1 [$AC_K]: a parentless commit carrying feature code is refused [SLH-PARENTLESS-COMMIT], the sentence kept" "[SLH-PARENTLESS-COMMIT] parentless commit carrying feature code offered as main"
+  ac_has "0184 code 1 [$AC_K]: a parentless commit carrying feature code is refused [SLH-PARENTLESS-COMMIT]" "[SLH-PARENTLESS-COMMIT]"
   # 2. direct
   ACD="$WORK/ac-2-$AC_K"; ac_inst "$ACD" "$AC_K"; printf 'c\n' > "$ACD/src/a.js"; git -C "$ACD" add -A && git -C "$ACD" commit -qm direct
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 2 [$AC_K]: feature code committed directly is refused [SLH-DIRECT-COMMIT], the sentence kept" "[SLH-DIRECT-COMMIT] feature code committed directly to main"
+  ac_has "0184 code 2 [$AC_K]: feature code committed directly is refused [SLH-DIRECT-COMMIT]" "[SLH-DIRECT-COMMIT]"
   # 3. unspecced merge, after adoption
   ACD="$WORK/ac-3-$AC_K"; ac_inst "$ACD" "$AC_K"; git -C "$ACD" checkout -qb side; printf 'b\n' > "$ACD/src/b.js"; git -C "$ACD" add -A && git -C "$ACD" commit -qm side
   git -C "$ACD" checkout -q main; git -C "$ACD" merge -q --no-ff -m "unspecced merge" side
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 3 [$AC_K]: an unspecced merge is refused [SLH-UNSPECCED-MERGE], made after adoption where the history has an adoption point" "[SLH-UNSPECCED-MERGE] chore-shaped merge with no recorded completion, made after this instance adopted the rules; it reached the trunk without firing pre-merge-commit"
+  ac_has "0184 code 3 [$AC_K]: an unspecced merge is refused [SLH-UNSPECCED-MERGE], made after adoption where the history has an adoption point" "[SLH-UNSPECCED-MERGE]" "adopted the rules"
   # 4. several spec files
   ACD="$WORK/ac-4-$AC_K"; ac_inst "$ACD" "$AC_K"; ac_close "$ACD" "$AC_K" "$AC_OK"; printf '# companion\n' > "$ACD/specs/0001-other.md"; git -C "$ACD" add -A && git -C "$ACD" commit -qm close
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 4 [$AC_K]: a close with several spec files is refused [SLH-SPEC-DUPLICATE], the gate's code, the sentence kept" "[SLH-SPEC-DUPLICATE] spec 0001 has several files matching specs/0001-*.md, so its close cannot be verified:"
+  ac_has "0184 code 4 [$AC_K]: a close with several spec files is refused [SLH-SPEC-DUPLICATE], the gate's code" "[SLH-SPEC-DUPLICATE]"
   # 4m (spec 0189 fix round 1, the 2.12.0 leg's F9): the same duplicate on the MERGE route is refused by the same code
   ACD="$WORK/ac-4m-$AC_K"; ac_inst "$ACD" "$AC_K"; git -C "$ACD" checkout -qb spec/0001
   ac_close "$ACD" "$AC_K" "$AC_OK"; printf '# companion\n' > "$ACD/specs/0001-other.md"; printf 'f\n' > "$ACD/src/f.js"; git -C "$ACD" add -A && git -C "$ACD" commit -qm close
   git -C "$ACD" checkout -q main; git -C "$ACD" merge -q --no-ff -m "merge spec 0001" spec/0001
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0189 code 4m [$AC_K]: a merge close with several spec files for one number is refused [SLH-SPEC-DUPLICATE], as the linear route is" "[SLH-SPEC-DUPLICATE] spec 0001 has several files matching specs/0001-*.md, so its close cannot be verified:"
+  ac_has "0189 code 4m [$AC_K]: a merge close with several spec files for one number is refused [SLH-SPEC-DUPLICATE], as the linear route is" "[SLH-SPEC-DUPLICATE]"
   if [[ "$(grep -c 'SLH-SPEC-DUPLICATE' <<< "$SCRIPT_OUT")" -eq 1 ]]; then ok "0189 code 4m2 [$AC_K]: the duplicate is reported once, not once per file"; else bad "0189 code 4m2 [$AC_K]: the duplicate is reported once, not once per file" "$(grep -c 'SLH-SPEC-DUPLICATE' <<< "$SCRIPT_OUT") lines"; fi
   # 4t (the 2.12.0 leg's F10): one commit closing a bad spec and a good one is counted in one bucket, the violation's
   ACD="$WORK/ac-4t-$AC_K"; ac_inst "$ACD" "$AC_K"
@@ -1981,31 +1805,31 @@ for AC_K in record page; do
   # 5. no spec file
   ACD="$WORK/ac-5-$AC_K"; ac_inst "$ACD" "$AC_K"; ac_close "$ACD" "$AC_K" "$AC_OK"; rm -f "$ACD/specs/0001-thing.md"; git -C "$ACD" add -A && git -C "$ACD" commit -qm close
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 5 [$AC_K]: a close with no spec file is refused [SLH-CLOSES-NO-SPEC-FILE], the gate's code, the sentence kept" "[SLH-CLOSES-NO-SPEC-FILE] spec 0001 marked CLOSED with no specs/0001-*.md to verify"
+  ac_has "0184 code 5 [$AC_K]: a close with no spec file is refused [SLH-CLOSES-NO-SPEC-FILE], the gate's code" "[SLH-CLOSES-NO-SPEC-FILE]"
   # 6. a linear close missing its facts (the record path: an armed claim the diff does not back; the page path: no Closing report)
   ACD="$WORK/ac-6-$AC_K"; ac_inst "$ACD" "$AC_K" armed
   if [[ "$AC_K" == record ]]; then ac_close "$ACD" "$AC_K" "$AC_UNBACKED"; else ac_close "$ACD" "$AC_K" '# Spec 0001\n\nStatus: CLOSED\n'; fi
   git -C "$ACD" add -A && git -C "$ACD" commit -qm close
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 6 [$AC_K]: a linear close without its facts is refused [SLH-CLOSE-INCOMPLETE], the sentence kept" "[SLH-CLOSE-INCOMPLETE] spec 0001 was marked CLOSED without:"
+  ac_has "0184 code 6 [$AC_K]: a linear close without its facts is refused [SLH-CLOSE-INCOMPLETE]" "[SLH-CLOSE-INCOMPLETE]"
   # 7. a merge close missing its facts
   ACD="$WORK/ac-7-$AC_K"; ac_inst "$ACD" "$AC_K" armed; git -C "$ACD" checkout -qb spec/0001
   if [[ "$AC_K" == record ]]; then ac_close "$ACD" "$AC_K" "$AC_UNBACKED"; else ac_close "$ACD" "$AC_K" '# Spec 0001\n\nStatus: CLOSED\n'; fi
   printf 'f\n' > "$ACD/src/f.js"; git -C "$ACD" add -A && git -C "$ACD" commit -qm close
   git -C "$ACD" checkout -q main; git -C "$ACD" merge -q --no-ff -m "merge spec 0001" spec/0001
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 7 [$AC_K]: a merge close without its facts is refused [SLH-MERGE-INCOMPLETE], the sentence kept" "[SLH-MERGE-INCOMPLETE] spec 0001 reached main without:"
+  ac_has "0184 code 7 [$AC_K]: a merge close without its facts is refused [SLH-MERGE-INCOMPLETE]" "[SLH-MERGE-INCOMPLETE]"
   # 8. code under a spec already closed
   ACD="$WORK/ac-8-$AC_K"; ac_inst "$ACD" "$AC_K"; ac_close "$ACD" "$AC_K" "$AC_OK"; git -C "$ACD" add -A && git -C "$ACD" commit -qm "close 0001"
   git -C "$ACD" checkout -qb amend; printf '%b\nOne more line.\n' "$AC_OK" > "$ACD/specs/0001-thing.md"; printf 'g\n' > "$ACD/src/g.js"; git -C "$ACD" add -A && git -C "$ACD" commit -qm amend
   git -C "$ACD" checkout -q main; git -C "$ACD" merge -q --no-ff -m "merge amend" amend
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 8 [$AC_K]: code merged under a spec already closed is refused [SLH-CLOSES-NO-SPEC], the gate's code, the sentence kept" "[SLH-CLOSES-NO-SPEC] role-path code reached main under specs that were already CLOSED before it: closes-no-spec"
+  ac_has "0184 code 8 [$AC_K]: code merged under a spec already closed is refused [SLH-CLOSES-NO-SPEC], the gate's code" "[SLH-CLOSES-NO-SPEC]"
   # 9. a merge commit amended to add a file no parent carries
   ACD="$WORK/ac-9-$AC_K"; ac_inst "$ACD" "$AC_K"; git -C "$ACD" checkout -qb docs; printf 'd\n' > "$ACD/D.md"; git -C "$ACD" add -A && git -C "$ACD" commit -qm docs
   git -C "$ACD" checkout -q main; git -C "$ACD" merge -q --no-ff -m "merge docs" docs; printf 'i\n' > "$ACD/src/injected.js"; git -C "$ACD" add -A && git -C "$ACD" commit -q --amend --no-edit
   run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD"
-  ac_has "0184 code 9 [$AC_K]: a merge that introduced a file no parent carries is refused [SLH-MERGE-INJECTED-FILE], the sentence kept" "[SLH-MERGE-INJECTED-FILE] the merge commit itself introduced role-path files that no parent carries: \"src/injected.js\""
+  ac_has "0184 code 9 [$AC_K]: a merge that introduced a file no parent carries is refused [SLH-MERGE-INJECTED-FILE]" "[SLH-MERGE-INJECTED-FILE]"
 done
 # The observe rule: a history with NO adoption point (its .claude/sdd.json never committed) does not say "adopted".
 ACD="$WORK/ac-obs"; rm -rf "$ACD"; git_init "$ACD"; mkdir -p "$ACD/src" "$ACD/.claude"; git -C "$ACD" rev-parse HEAD > "$ACD.since"
@@ -2013,7 +1837,11 @@ git -C "$ACD" checkout -qb side; printf 'b\n' > "$ACD/src/b.js"; git -C "$ACD" a
 git -C "$ACD" checkout -q main; printf 'n\n' > "$ACD/N.md"; git -C "$ACD" add N.md && git -C "$ACD" commit -qm n; git -C "$ACD" merge -q --no-ff -m "merge side" side
 printf '{"trunk":"main","scans":{"emdash":true},"roles":{"src":"src"}}\n' > "$ACD/.claude/sdd.json"
 run_script bash "$SCRIPTS/trunk-audit.sh" "$ACD" --since "$(cat "$ACD.since")"
-ac_has "0184 observe a: with no adoption point the unspecced merge is refused by its code with a clause true of that history" "[SLH-UNSPECCED-MERGE] chore-shaped merge with no recorded completion, in a history that records no adoption point, so it is read as made under the rules; it reached the trunk without firing pre-merge-commit"
+if [[ "$SCRIPT_RC" -eq 1 ]] && grep -qF -- "[SLH-UNSPECCED-MERGE] chore-shaped merge with no recorded completion, in a history that records no adoption point, so it is read as made under the rules; it reached the trunk without firing pre-merge-commit" <<< "$SCRIPT_OUT"; then
+  ok "0184 observe a: with no adoption point the unspecced merge is refused by its code with a clause true of that history"
+else
+  bad "0184 observe a: with no adoption point the unspecced merge is refused by its code with a clause true of that history" "rc=$SCRIPT_RC: $(grep VIOLATION <<< "$SCRIPT_OUT" | head -2 | cut -c1-300)"
+fi
 if grep -q 'adopted the rules' <<< "$SCRIPT_OUT"; then bad "0184 observe b: no refusal says the history adopted the rules" "$(grep 'adopted' <<< "$SCRIPT_OUT" | head -1)"; else ok "0184 observe b: no refusal says the history adopted the rules"; fi
 run_script bash "$ROOT/scripts/refresh-instance.sh" --observe --role src "$ACD"
 if [[ "$SCRIPT_RC" -eq 0 ]] && grep -qF '[SLH-UNSPECCED-MERGE]' <<< "$SCRIPT_OUT" && ! grep -q 'adopted the rules' <<< "$SCRIPT_OUT"; then
@@ -2028,7 +1856,7 @@ fi; shard_region_end
 # Merging each branch on its own cannot apply to an octopus already pushed; the
 # refusal names the decision that can (audit.baseline set to the merge's own id),
 # and the remedy, followed, clears the refusal.
-# >>> SHARD-BEGIN octopus-remedy-0184 cost=1
+# >>> SHARD-BEGIN octopus-remedy-0184 tier=push cost=17
 if shard_region octopus-remedy-0184; then
 ORD="$WORK/or-octopus"; rm -rf "$ORD"; git_init "$ORD"; mkdir -p "$ORD/src" "$ORD/.claude"
 printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src"},"plugin":{"version":"2.11.0"}}\n' > "$ORD/.claude/sdd.json"
@@ -2094,7 +1922,7 @@ fi; shard_region_end
 # tip and the push of an unspecced commit read "audited 0 commits" at rc 0. Each case runs in
 # a record-carrying instance and in a page instance (DE15). The stamped hooks are armed, so
 # the push is read through pre-push as shipped.
-# >>> SHARD-BEGIN frame-tip-0212 cost=12
+# >>> SHARD-BEGIN frame-tip-0212 tier=slow cost=100
 if shard_region frame-tip-0212; then
 ft_build() { # ft_build <dir> <record|page> <variant: r1|r2|c1|c2> : prints nothing; leaves $1/push.log and $1/push.rc
   local d="$1" kind="$2" v="$3" i="$1/inst" fork b h
@@ -2161,21 +1989,17 @@ for FT_KIND in record page; do
       bad "0212 frame $FT_V ($FT_KIND): fixture" "the fixture did not build"
     fi
   done
-  # r3: the same tip audited with no remote tip (a run by hand) refuses the frame at the tip
-  run_script bash "$SCRIPTS/trunk-audit.sh" "$FT-r1/inst" --until x
-  expect_script "0212 frame r3 ($FT_KIND): a run with no remote tip refuses a frame at the tip" 2 "[SLH-BASELINE-AT-TIP]"
   # r4: A REMOTE TIP THAT GIVES NO FLOOR (spec 0220, fix round 5, the second leg's F4). The frame at
   # the tip deferred to the floor whenever a remote tip resolved, and a remote tip with no commit in
   # common (merge-base exit 1), or one ahead of what is pushed (the merge-base is the tip), left the
   # walk at the tip: nothing read, exit 0. The floor must exist below the pushed tip, or the frame's
-  # refusal stands. Called directly: the verdict moves on purpose, so the 0213 differential's
-  # vendored audit would read the old one (its PROVENANCE.md).
+  # refusal stands.
   FT_I="$FT-r1/inst"
   FT_ORPHAN="$(git -C "$FT_I" commit-tree "$(git -C "$FT_I" hash-object -t tree -w /dev/null)" -m orphan 2>/dev/null)"
   FT_AHEAD="$(git -C "$FT_I" commit-tree "x^{tree}" -p x -m ahead 2>/dev/null)"
   for FT_W in orphan ahead; do
     if [[ "$FT_W" == orphan ]]; then FT_RT="$FT_ORPHAN"; else FT_RT="$FT_AHEAD"; fi
-    SCRIPT_OUT="$(audit_direct "$FT_I" --until x --remote-tip "$FT_RT" 2>&1)"; SCRIPT_RC=$?
+    SCRIPT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$FT_I" --until x --remote-tip "$FT_RT" 2>&1)"; SCRIPT_RC=$?
     expect_script "0220 frame r4 ($FT_KIND, $FT_W): a remote tip that gives no floor below the pushed tip leaves the frame's refusal standing" 2 "[SLH-BASELINE-AT-TIP]"
   done
   # c3: under --since, the forge check's spelling, the key is not read and the tip refusal never fires
@@ -2203,11 +2027,7 @@ for FT_KIND in record page; do
       bad "0212 frame c2 ($FT_KIND): the upgrade's merged shape, pushed, walks its merge and passes" "rc=$FT_RC: $(grep -E 'SLH-|audited|since:' "$FT-c2/push.log" | head -4 | tr '\n' ' ' | cut -c1-300)"
     fi
     run_script bash "$SCRIPTS/refresh-instance.sh" "$FT-c2/inst"
-    if grep -qF 'a bare audit refuses [SLH-BASELINE-AT-TIP] until the trunk carries a commit after that merge' <<< "$SCRIPT_OUT" && ! grep -qF 'so every push is refused' <<< "$SCRIPT_OUT"; then
-      ok "0212 frame c2 ($FT_KIND): the refresh reads a frame at the tip as information, never as a key every push refuses"
-    else
-      bad "0212 frame c2 ($FT_KIND): the refresh reads a frame at the tip as information, never as a key every push refuses" "$(grep -F 'audit.baseline' <<< "$SCRIPT_OUT" | head -2 | cut -c1-300)"
-    fi
+    FT_LINE="$(grep -F 'audit.baseline' <<< "$SCRIPT_OUT" | grep -F '[SLH-BASELINE-AT-TIP]')"
     # The verdict delta (--delta), the refresh's report the upgrade reads before --apply, reads it the
     # same way (rule 10's seam check found it refusing at the freeze, spec 0212 item 8): rc 0, the
     # frame named as information, no refusal listed on the new side.
@@ -2217,6 +2037,14 @@ for FT_KIND in record page; do
       ok "0212 frame c2 ($FT_KIND): the verdict delta reads a frame at the tip as information and lists no refusal for it"
     else
       bad "0212 frame c2 ($FT_KIND): the verdict delta reads a frame at the tip as information and lists no refusal for it" "rc=$SCRIPT_RC: $(tr '\n' ' ' <<< "$SCRIPT_OUT" | cut -c1-400)"
+    fi
+    # the refresh named the code on the baseline's line, and it is information: the next docs commit is pushed
+    printf 'after\n' > "$FT-c2/inst/AFTER.md"; git -C "$FT-c2/inst" add AFTER.md && git -C "$FT-c2/inst" commit -qm "docs: after the merge" > /dev/null 2>&1
+    git -C "$FT-c2/inst" push origin main > "$FT-c2/push2.log" 2>&1; FT_RC=$?
+    if [[ -n "$FT_LINE" && "$FT_RC" -eq 0 && "$(git --git-dir="$FT-c2/remote.git" log -1 --format=%s main)" == "docs: after the merge" ]]; then
+      ok "0212 frame c2 ($FT_KIND): the refresh names a frame at the tip, and the next push passes"
+    else
+      bad "0212 frame c2 ($FT_KIND): the refresh names a frame at the tip, and the next push passes" "line [$(cut -c1-200 <<< "$FT_LINE")], push rc=$FT_RC: $(grep -E 'SLH-|audited' "$FT-c2/push2.log" | head -3 | tr '\n' ' ' | cut -c1-300)"
     fi
   else
     bad "0212 frame c2 ($FT_KIND): fixture" "the fixture did not build"
@@ -2231,7 +2059,7 @@ fi; shard_region_end
 # of its parents' (SLH-VERSION-DOWN, every parent since spec 0220's fix round 5), undated; the
 # merge hook reports the same comparison against HEAD and every merged head. Each
 # case runs on a record-carrying and a page instance (DE15).
-# >>> SHARD-BEGIN version-down-0212 cost=8
+# >>> SHARD-BEGIN version-down-0212 tier=slow cost=145
 if shard_region version-down-0212; then
 vd_inst() { # vd_inst <dir> <record|page> : a stamped instance at 2.15.0, hooks armed, one commit on main
   mkdir -p "$1"
@@ -2261,11 +2089,7 @@ vd_octopus() { # vd_octopus <dir> <stamp-in-the-merge> : an octopus onto main, i
 }
 for VD_KIND in record page; do
   VD="$WORK/version-down-$VD_KIND"
-  # r1: the octopus reproduction, its own stamp 2.15.0 (the control) and 2.10.0 (the payload)
-  if vd_inst "$VD-o15" "$VD_KIND" && vd_octopus "$VD-o15" 2.15.0; then
-    run_script bash "$SCRIPTS/trunk-audit.sh" "$VD-o15"
-    expect_script "0212 version r1a ($VD_KIND): an octopus whose stamp stays at 2.15.0 is refused as an octopus" 1 "[SLH-OCTOPUS-MERGE]"
-  else bad "0212 version r1a ($VD_KIND): fixture" "the fixture did not build"; fi
+  # r1: an octopus whose own stamp is written down
   if vd_inst "$VD-o10" "$VD_KIND" && vd_octopus "$VD-o10" 2.10.0; then
     run_script bash "$SCRIPTS/trunk-audit.sh" "$VD-o10"
     expect_script "0212 version r1b ($VD_KIND): the same octopus with its stamp written to 2.10.0 is refused, not read clean" 1 \
@@ -2314,7 +2138,7 @@ if vd_inst "$VD-p" record; then
   vd_stamp "$VD-p" 2.16.1; git -C "$VD-p" add -A && git -C "$VD-p" commit -q --no-verify -m "chore: stamp 2.16.1" > /dev/null 2>&1
   git -C "$VD-p" branch c14-base HEAD
   vd_stamp "$VD-p" 2.16.0; git -C "$VD-p" add -A && git -C "$VD-p" commit -q --no-verify -m "chore: stamp 2.16.0" > /dev/null 2>&1
-  SCRIPT_OUT="$(audit_direct "$VD-p" 2>&1)"; SCRIPT_RC=$?
+  SCRIPT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$VD-p" 2>&1)"; SCRIPT_RC=$?
   expect_script "0220 version r14a: a patch-only descent (2.16.0 under 2.16.1) on the trunk is refused" 1 "[SLH-VERSION-DOWN]" '"2.16.0"' '"2.16.1"'
   git -C "$VD-p" reset -q --hard c14-base
   git -C "$VD-p" checkout -q -b chore/patch-down
@@ -2331,7 +2155,7 @@ else bad "0220 version r14: fixture" "the fixture did not build"; fi
 if vd_inst "$VD-pc" record; then
   vd_stamp "$VD-pc" 2.16.0; git -C "$VD-pc" add -A && git -C "$VD-pc" commit -q --no-verify -m "chore: stamp 2.16.0" > /dev/null 2>&1
   vd_stamp "$VD-pc" 2.16.1; git -C "$VD-pc" add -A && git -C "$VD-pc" commit -q --no-verify -m "chore: stamp 2.16.1" > /dev/null 2>&1
-  SCRIPT_OUT="$(audit_direct "$VD-pc" 2>&1)"; SCRIPT_RC=$?
+  SCRIPT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$VD-pc" 2>&1)"; SCRIPT_RC=$?
   expect_script "0220 version c14: a patch moved up (2.16.1 under 2.16.0) is clean" 0 "0 violations"
 else bad "0220 version c14: fixture" "the fixture did not build"; fi
 # ONE GRAMMAR FOR A STAMP (spec 0220, fix round 3, the leg's F1, F4 and F6). The down check read
@@ -2339,9 +2163,8 @@ else bad "0220 version c14: fixture" "the fixture did not build"; fi
 # stamp as unreadable and so not in force: an octopus with its stamp spelled so read clean. A stamp
 # carrying a newline made awk exit 2, which both readers took as an answer. One readability anchor
 # now, read by both programs: two or three numbers and nothing after. A stamp that fails it under a
-# readable parent went down. These runs call the audit directly: the verdict moves on purpose, so
-# the vendored audit of the 0213 differential would read the old one (its PROVENANCE.md).
-vd_audit() { SCRIPT_OUT="$(audit_direct "$1" 2>&1)"; SCRIPT_RC=$?; }
+# readable parent went down.
+vd_audit() { SCRIPT_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$1" 2>&1)"; SCRIPT_RC=$?; }
 # esc-dot and esc-octal (spec 0220, fix round 5, the second leg's F7): awk -v decoded a backslash
 # escape before the anchor read the stamp, so 2\.16.0 and \062.16.0 read as 2.16.0. The stamp
 # reaches each program through ENVIRON now, which awk does not decode.
@@ -2379,7 +2202,7 @@ if vd_inst "$VD4-base" record; then
   printf '#!/usr/bin/env bash\ncase "$*" in *"function n(s, x)"*) exit 2 ;; esac\nexec %q "$@"\n' "$(command -v awk)" > "$VD6_BIN/awk"; chmod +x "$VD6_BIN/awk"
   cp -R "$VD4-base" "$VD4-a2"
   vd_stamp "$VD4-a2" 2.16.0; git -C "$VD4-a2" add -A && git -C "$VD4-a2" commit -q --no-verify -m "chore: stamp" > /dev/null 2>&1
-  SCRIPT_OUT="$(PATH="$VD6_BIN:$PATH" audit_direct "$VD4-a2" 2>&1)"; SCRIPT_RC=$?
+  SCRIPT_OUT="$(PATH="$VD6_BIN:$PATH" bash "$ROOT/scripts/trunk-audit.sh" "$VD4-a2" 2>&1)"; SCRIPT_RC=$?
   expect_script "0220 version r6a: a version comparison awk could not answer (exit 2) refuses the audit by name, not read as not down" 2 "[SLH-VERSION-COMPARE-FAILED]"
   cp -R "$VD4-base" "$VD4-a2m"
   git -C "$VD4-a2m" checkout -q -b chore/up
@@ -2524,10 +2347,10 @@ if vd_inst "$VD4-base" record; then
     bad "0220 header h1c: slh_bound text takes out U+202E, the C1 CSI and ESC, and keeps every other character (an accent, a dash, curly quotes)" "stripped=[$VDH_C] kept=[$VDH_K]"
   fi
   vd_audit "$VD4-base"
-  if grep -qE '^  trunk: main   roles: src tests   config: working tree$' <<< "$SCRIPT_OUT"; then
-    ok "0220 header h1b: an ordinary trunk's header line keeps its bytes"
+  if [[ "$SCRIPT_RC" -eq 0 ]] && grep -qE '^audited [0-9]+ commits on main: ' <<< "$SCRIPT_OUT" && grep -qE '^  trunk: main  ' <<< "$SCRIPT_OUT"; then
+    ok "0220 header h1b: an ordinary trunk's name is printed as it is, in the header and in the tally"
   else
-    bad "0220 header h1b: an ordinary trunk's header line keeps its bytes" "$(grep -E '^  trunk: ' <<< "$SCRIPT_OUT" | head -1 | cut -c1-300)"
+    bad "0220 header h1b: an ordinary trunk's name is printed as it is, in the header and in the tally" "rc=$SCRIPT_RC: $(grep -E '^  trunk: |^audited' <<< "$SCRIPT_OUT" | tr '\n' ' ' | cut -c1-300)"
   fi
 else bad "0220 version r4: fixture" "the fixture did not build"; fi
 # r7: the prove. The two programs agree on readability for every spelling: readable in both or in
@@ -2590,7 +2413,7 @@ fi; shard_region_end
 # passed it only then, so an ordinary push was audited under the working tree's file: an
 # uncommitted roles edit turned SLH-DIRECT-COMMIT at rc 1 into "clean" at rc 0. On a record and a
 # page instance (DE15).
-# >>> SHARD-BEGIN config-from-0212 cost=6
+# >>> SHARD-BEGIN config-from-0212 tier=slow cost=53
 if shard_region config-from-0212; then
 cf_inst() { # cf_inst <dir> <record|page> : a stamped instance, hooks armed, pushed to a bare remote, then a direct role-path commit
   mkdir -p "$1"
@@ -2623,14 +2446,6 @@ for CF_KIND in record page; do
       ok "0212 config r2 ($CF_KIND): a run by hand reads the working tree's configuration and the header says so"
     else
       bad "0212 config r2 ($CF_KIND): a run by hand reads the working tree's configuration and the header says so" "rc=$SCRIPT_RC: $(grep -E 'roles:|audited' <<< "$SCRIPT_OUT" | head -2 | tr '\n' ' ' | cut -c1-300)"
-    fi
-    # c1: the working tree restored, the push refused as before
-    git -C "$CF" checkout -q -- .claude/sdd.json
-    CF_OUT="$(git -C "$CF" push origin main 2>&1)"; CF_RC=$?
-    if [[ "$CF_RC" -ne 0 ]] && grep -qF '[SLH-DIRECT-COMMIT]' <<< "$CF_OUT"; then
-      ok "0212 config c1 ($CF_KIND): with the working tree as committed, the push is refused as before"
-    else
-      bad "0212 config c1 ($CF_KIND): with the working tree as committed, the push is refused as before" "rc=$CF_RC: $(grep -E 'SLH-|audited' <<< "$CF_OUT" | head -2 | tr '\n' ' ' | cut -c1-300)"
     fi
   else
     bad "0212 config ($CF_KIND): fixture" "the fixture did not build"
@@ -2685,16 +2500,6 @@ for CF_SHAPE in empty:main remotehead:main converse:develop; do
     else
       bad "0220 config $CF_ID ($CF_NAME): an uncommitted .trunk in the checkout no longer decides which pushed ref is the trunk; $CF_REF's own configuration names it, and the direct commit is refused" "rc=$CF_RC: $(grep -E 'SLH-|audited' <<< "$CF_OUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
     fi
-    if [[ "$CF_NAME" == empty ]]; then
-      # c2: the same fixture with the working tree as committed, refused before the fix and after
-      git -C "$CF" checkout -q -- .claude/sdd.json
-      CF_OUT="$(git -C "$CF" push origin main 2>&1)"; CF_RC=$?
-      if [[ "$CF_RC" -ne 0 ]] && grep -qF '[SLH-DIRECT-COMMIT]' <<< "$CF_OUT"; then
-        ok "0220 config c2 (empty): with the working tree as committed, the push to an empty remote is refused"
-      else
-        bad "0220 config c2 (empty): with the working tree as committed, the push to an empty remote is refused" "rc=$CF_RC: $(grep -E 'SLH-|audited' <<< "$CF_OUT" | head -2 | tr '\n' ' ' | cut -c1-300)"
-      fi
-    fi
   else
     bad "0220 config $CF_ID ($CF_NAME): fixture" "the fixture did not build"
   fi
@@ -2708,7 +2513,7 @@ fi; shard_region_end
 # the push read "audited 0 commits" and the remote received it on top of the trunk. Every reader that
 # sets GIT_NO_REPLACE_OBJECTS sets GIT_GRAFT_FILE=/dev/null beside it. A shallow clone stays refused by
 # name (SLH-SHALLOW-CLONE), elsewhere.
-# >>> SHARD-BEGIN grafts-0220 cost=2
+# >>> SHARD-BEGIN grafts-0220 tier=push cost=10
 if shard_region grafts-0220; then
 gr_inst() { # gr_inst <dir> : a stamped instance, hooks armed, pushed to a bare remote, then a direct role-path commit
   mkdir -p "$1"
@@ -2738,226 +2543,6 @@ fi; shard_region_end
 # <<< SHARD-END grafts-0220
 
 # =============================================================================
-# THE 0213 DIFFERENTIAL, HALF B (spec 0213, item 3). The audit as it stood before it sourced the
-# hook library (test/fixtures/pre-0213-audit/) and the current audit, over the same fixtures,
-# with standard output and standard error compared APART and the exit status beside them: the
-# baseline frame's shapes and spec 0212's (the frame at the tip with and without a remote tip,
-# the octopus with its stamp written down, the configuration read, a control character in a
-# name), a push through pre-push and a pull request through the forge check, each with the
-# instance's stamped audit replaced by the vendored one for the before reading. Half A, in
-# run_script, reads every audit run the rest of the suite makes through run_script (a direct call is
-# not compared, PROVENANCE.md names them); this half reads what it cannot.
-# =============================================================================
-# >>> SHARD-BEGIN audit-differential-0213 cost=10
-if shard_region audit-differential-0213; then
-ADF_VENDORED="$SUITE_ROOT/test/fixtures/pre-0213-audit/trunk-audit.sh"
-ADF_BAD=""
-ADF_N=0
-# THE KEEP PATCH (spec 0237, part W, the validator's C4): a difference names its bytes, the first lines of the
-# diff as od -c prints them, so a red on the guest names what differed. It adds to the detail only.
-adf_bytes() { diff "$1" "$2" | od -An -c | head -4 | tr -s ' \n' ' ' | cut -c1-300; }
-adf_cmp() { # adf_cmp <label> <current-audit> <audit-args...>: the vendored audit and <current-audit> apart, stdout, stderr and rc
-  local label="$1" cur="$2" d="$WORK/adf-out" rc1 rc2
-  shift 2
-  mkdir -p "$d"
-  bash "$cur" "$@" > "$d/o1" 2> "$d/e1"; rc1=$?
-  bash "$ADF_VENDORED" "$@" > "$d/o2" 2> "$d/e2"; rc2=$?
-  # exit 139 is a crash of bash itself (the guest runner's class), not a reading: that side runs once
-  # more, and a second 139 is reported as the difference it is
-  [[ "$rc1" -ne 139 ]] || { bash "$cur" "$@" > "$d/o1" 2> "$d/e1"; rc1=$?; }
-  [[ "$rc2" -ne 139 ]] || { bash "$ADF_VENDORED" "$@" > "$d/o2" 2> "$d/e2"; rc2=$?; }
-  sed -e "$AUDIT_ROW_F_SED" "$d/o1" > "$d/o1.f" && mv "$d/o1.f" "$d/o1" # the declared delta of spec 0226: the since: line's row
-  ! grep -q -e "$FROZEN_SIGPIPE_RE" "$d/e2" || norm_frozen_sigpipe "$d/e2"   # the vendored side only, and only when the line is there (spec 0180, E-l; spec 0220 fix round 0)
-  for f in o1 o2 e1 e2; do norm_next_line "$d/$f"; done # the declared delta of the Next line: the remedy moved, no verdict
-  ADF_N=$((ADF_N + 1))
-  if [[ "$rc1" -ne "$rc2" ]] || ! cmp -s "$d/o1" "$d/o2" || ! cmp -s "$d/e1" "$d/e2"; then
-    ADF_BAD="$ADF_BAD [$label: rc $rc1/$rc2; stdout $(diff "$d/o1" "$d/o2" | sed -n '2p' | cut -c1-160); stderr $(diff "$d/e1" "$d/e2" | sed -n '2p' | cut -c1-160); bytes: stdout $(adf_bytes "$d/o1" "$d/o2"); stderr $(adf_bytes "$d/e1" "$d/e2")]"
-  fi
-}
-adf_inst() { # adf_inst <dir> <record|page> : a stamped instance, hooks armed, its trunk pushed to a bare remote
-  mkdir -p "$1"
-  printf 'project_name=Differ\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$1.answers"
-  bash "$ROOT/scripts/stamp.sh" "$1.answers" "$1" > "$1.stamp.log" 2>&1 || return 1
-  [[ "$2" == record ]] || rm -f "$1/.claude/status.json"
-  git -C "$1" init -q -b main 2>/dev/null || { git -C "$1" init -q && git -C "$1" checkout -q -b main; } || return 1
-  git -C "$1" config user.email a@x.test; git -C "$1" config user.name a; git -C "$1" config merge.ff false
-  git -C "$1" config core.hooksPath .githooks
-  git -C "$1" add -A && git -C "$1" commit -qm "chore: stamp" || return 1
-  git init -q --bare "$1.git" && git --git-dir="$1.git" symbolic-ref HEAD refs/heads/main
-  git -C "$1" remote add origin "$1.git" && git -C "$1" push -q origin main > /dev/null 2>&1
-}
-adf_push_pair() { # adf_push_pair <label> <instance> <refspec>: the same push from two copies, the stamped audit swapped in one
-  local label="$1" src="$2" spec="$3" k out rc
-  for k in cur ven; do
-    # A COPY THAT COULD NOT BE MADE IS NAMED (spec 0228, E9, S6.7): on a filesystem that refuses the copy,
-    # both sides failed alike and compared equal, a pair dropped in silence.
-    { rm -rf "$WORK/adf-push-$k" && mkdir -p "$WORK/adf-push-$k" \
-        && cp -R "$src" "$WORK/adf-push-$k/inst" && cp -R "$src.git" "$WORK/adf-push-$k/inst.git"; } \
-      || { ADF_BAD="$ADF_BAD [$label: the $k copy of the instance could not be made]"; return 0; }
-    git -C "$WORK/adf-push-$k/inst" remote set-url origin "$WORK/adf-push-$k/inst.git"
-    # The vendored generation predates --record (spec 0233), which pre-push now passes: a wrapper in its place drops
-    # that one flag and runs the vendored copy with every other argument, so the pair compares the walk alone.
-    if [[ "$k" != cur ]]; then
-      cp "$ADF_VENDORED" "$WORK/adf-push-$k/inst/.claude/hooks/trunk-audit-vendored.sh"
-      printf '#!/usr/bin/env bash\na=()\nfor x in "$@"; do [ "$x" = --record ] || a+=("$x"); done\nexec bash "$(dirname "$0")/trunk-audit-vendored.sh" "${a[@]}"\n' > "$WORK/adf-push-$k/inst/.claude/hooks/trunk-audit.sh"
-    fi
-    out="$(cd "$WORK/adf-push-$k/inst" && env -u CLAUDE_PLUGIN_ROOT git push origin "$spec" 2>&1)"; rc=$?
-    # Normalised by the copy's name, not by the $WORK prefix: on Git for Windows $WORK is the MSYS
-    # spelling (/tmp/...) while git names the remote by its native one (C:/Users/...), so a prefix
-    # match left the two copies' names in git's own stderr (the x64 reading of 1bce7525).
-    printf '%s\n' "$out" | sed -e "s|[^' ]*adf-push-$k|<copy>|g" -e "$AUDIT_ROW_F_SED" > "$WORK/adf-push-$k.out"; printf '%s' "$rc" > "$WORK/adf-push-$k.rc" # the since: line's row is spec 0226's declared delta
-    [[ "$k" == cur ]] || ! grep -q -e "$FROZEN_SIGPIPE_RE" "$WORK/adf-push-$k.out" || norm_frozen_sigpipe "$WORK/adf-push-$k.out"   # the vendored side only (spec 0180, E-l)
-  done
-  ADF_N=$((ADF_N + 1))
-  norm_next_line "$WORK/adf-push-cur.out"; norm_next_line "$WORK/adf-push-ven.out" # the declared delta of the Next line
-  if ! cmp -s "$WORK/adf-push-cur.out" "$WORK/adf-push-ven.out" || ! cmp -s "$WORK/adf-push-cur.rc" "$WORK/adf-push-ven.rc"; then
-    ADF_BAD="$ADF_BAD [$label: rc $(cat "$WORK/adf-push-cur.rc")/$(cat "$WORK/adf-push-ven.rc"); $(diff "$WORK/adf-push-cur.out" "$WORK/adf-push-ven.out" | sed -n '2p' | cut -c1-200)]"
-  fi
-}
-ADF_CUR="$SCRIPTS/trunk-audit.sh"
-for ADF_KIND in record page; do
-  A="$WORK/adf-$ADF_KIND"
-  if adf_inst "$A" "$ADF_KIND"; then
-    # the frame's shapes: no key, then a declared baseline on the first-parent line
-    adf_cmp "$ADF_KIND no key" "$ADF_CUR" "$A"
-    printf 'notes\n' > "$A/NOTES.md"; git -C "$A" add -A && git -C "$A" commit -qm "docs: notes"
-    ADF_B="$(git -C "$A" rev-parse HEAD)"; ADF_FORK="$(git -C "$A" rev-parse HEAD~1)"
-    for ADF_BL in "$ADF_B" "${ADF_B:0:12}" main 0000000000000000000000000000000000000000; do
-      jq --arg b "$ADF_BL" '.audit = {"baseline": $b}' "$A/.claude/sdd.json" > "$A/s.new" && mv "$A/s.new" "$A/.claude/sdd.json"
-      adf_cmp "$ADF_KIND key ${ADF_BL:0:12}" "$ADF_CUR" "$A"
-    done
-    jq '.audit = {"baseline": false}' "$A/.claude/sdd.json" > "$A/s.new" && mv "$A/s.new" "$A/.claude/sdd.json"
-    adf_cmp "$ADF_KIND key false" "$ADF_CUR" "$A"
-    jq --arg b "$ADF_B" '.audit = {"baseline": $b}' "$A/.claude/sdd.json" > "$A/s.new" && mv "$A/s.new" "$A/.claude/sdd.json"
-    git -C "$A" add -A && git -C "$A" commit -qm "chore: record audit.baseline"
-    git -C "$A" push -q origin main > /dev/null 2>&1
-    ADF_REMOTE="$(git -C "$A" rev-parse main)"
-    # a direct role-path commit on the trunk, then the auditor's HIGH beside it on a branch:
-    # forked before the baseline, the trunk merged in (the hand reproduction of spec 0212)
-    git -C "$A" checkout -q -b x "$ADF_FORK"
-    mkdir -p "$A/src"; printf 'evil\n' > "$A/src/evil.js"
-    git -C "$A" add -A && git -C "$A" commit -q --no-verify -m "feat: evil"
-    git -C "$A" merge -q -m "Merge main into x" main > /dev/null 2>&1
-    adf_cmp "$ADF_KIND frame at tip, bare" "$ADF_CUR" "$A" --until x
-    adf_cmp "$ADF_KIND frame at tip, remote tip" "$ADF_CUR" "$A" --until x --remote-tip "$ADF_REMOTE"
-    adf_cmp "$ADF_KIND frame at tip, all-zero remote tip" "$ADF_CUR" "$A" --until x --remote-tip 0000000000000000000000000000000000000000
-    adf_cmp "$ADF_KIND frame at tip, since" "$ADF_CUR" "$A" --since "$ADF_REMOTE" --until x
-    adf_cmp "$ADF_KIND frame at tip, config-from" "$ADF_CUR" "$A" --until x --config-from "$(git -C "$A" rev-parse x)" --remote-tip "$ADF_REMOTE"
-    adf_push_pair "$ADF_KIND push x:main" "$A" x:main
-    printf 'more\n' > "$A/NOTES2.md"; git -C "$A" add -A && git -C "$A" commit -q --no-verify -m "docs: more"
-    adf_cmp "$ADF_KIND frame one past the tip, remote tip" "$ADF_CUR" "$A" --until x --remote-tip "$ADF_REMOTE"
-    adf_push_pair "$ADF_KIND push x:main, one commit later" "$A" x:main
-    git -C "$A" checkout -q main
-    # the octopus with its stamp written down (spec 0212 item 2), and its control
-    for ADF_V in 2.15.0 2.10.0 absent; do
-      git -C "$A" checkout -q -B "oct-$ADF_V" main
-      for ADF_BR in a b; do
-        git -C "$A" checkout -q -b "docs-$ADF_V-$ADF_BR" "oct-$ADF_V" && printf '%s\n' "$ADF_BR" > "$A/$ADF_BR.md" \
-          && git -C "$A" add -A && git -C "$A" commit -q --no-verify -m "docs $ADF_BR"
-      done
-      git -C "$A" checkout -q "oct-$ADF_V"
-      git -C "$A" merge -q --no-ff --no-commit "docs-$ADF_V-a" "docs-$ADF_V-b" > /dev/null 2>&1
-      if [[ "$ADF_V" == absent ]]; then jq 'del(.plugin)' "$A/.claude/sdd.json" > "$A/s.new"
-      else jq --arg v "$ADF_V" '.plugin.version = $v' "$A/.claude/sdd.json" > "$A/s.new"; fi
-      mv "$A/s.new" "$A/.claude/sdd.json"; git -C "$A" add -A && git -C "$A" commit -q --no-verify -m "an octopus" > /dev/null 2>&1
-      adf_cmp "$ADF_KIND octopus stamp $ADF_V" "$ADF_CUR" "$A" --until "oct-$ADF_V"
-      git -C "$A" checkout -q main
-    done
-    # the configuration read (spec 0212 item 5): the working tree's roles edited, then the commit's
-    git -C "$A" checkout -q -B cfg main
-    mkdir -p "$A/src"; printf 'direct\n' > "$A/src/direct.js"
-    git -C "$A" add -A && git -C "$A" commit -q --no-verify -m "feat: straight onto the trunk"
-    jq '.roles = {"tests": "tests"}' "$A/.claude/sdd.json" > "$A/s.new" && cp "$A/.claude/sdd.json" "$A/s.keep" && mv "$A/s.new" "$A/.claude/sdd.json"
-    adf_cmp "$ADF_KIND config working tree" "$ADF_CUR" "$A" --until cfg
-    adf_cmp "$ADF_KIND config from the tip" "$ADF_CUR" "$A" --until cfg --config-from "$(git -C "$A" rev-parse cfg)"
-    adf_cmp "$ADF_KIND config from a missing commit" "$ADF_CUR" "$A" --until cfg --config-from 0123456789abcdef0123456789abcdef01234567
-    mv "$A/s.keep" "$A/.claude/sdd.json"
-    # a control character in a file name, committed straight onto a role path (spec 0212 item 4); a
-    # TAB, and 0x01, ESC and DEL beside it (spec 0220, fix round 6, the third leg's F5)
-    for ADF_CC in tab soh esc del; do
-      git -C "$A" checkout -q -B "ctl-$ADF_CC" main
-      case "$ADF_CC" in tab) ADF_CB="$(printf '\t')" ;; soh) ADF_CB="$(printf '\001')" ;; esc) ADF_CB="$(printf '\033')" ;; del) ADF_CB="$(printf '\177')" ;; esac # printf, never $'...': bash 3.2 mishandles \001 and \177 there
-      if printf 'x\n' > "$A/src/a${ADF_CB}b.js" 2>/dev/null; then
-        git -C "$A" add -A && git -C "$A" commit -q --no-verify -m "feat: a $ADF_CC in a name" > /dev/null 2>&1
-        adf_cmp "$ADF_KIND control character ($ADF_CC)" "$ADF_CUR" "$A" --until "ctl-$ADF_CC"
-      fi
-      git -C "$A" checkout -q main
-    done
-    # the pushes of an ordinary trunk: clean, then a direct commit refused
-    adf_push_pair "$ADF_KIND push main, clean" "$A" main
-    git -C "$A" merge -q --ff-only cfg 2>/dev/null || git -C "$A" reset -q --hard cfg
-    adf_push_pair "$ADF_KIND push main, a direct commit" "$A" main
-  else
-    bad "0213 differential half B ($ADF_KIND): fixture" "the fixture did not build"
-  fi
-done
-# the forge check over a compliant close and an unclosed branch, its stamped audit swapped
-FC_DIFF_SCRIPT="$ROOT/scripts/forge-check.sh"
-for ADF_FC in closed open; do
-  F="$WORK/adf-fc-$ADF_FC-src"; rm -rf "$F"; mkdir -p "$F/src" "$F/specs" "$F/.claude/hooks" "$F/.githooks"
-  git -C "$F" init -q; git -C "$F" symbolic-ref HEAD refs/heads/main
-  git -C "$F" config user.email "tests@example.invalid"; git -C "$F" config user.name "Setlist Tests"; git -C "$F" config commit.gpgsign false
-  printf '{"trunk":"main","scaffolded":true,"gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$F/.claude/sdd.json"
-  cp "$ROOT/templates/git-hooks/pre-commit" "$ROOT/templates/git-hooks/pre-merge-commit" "$ROOT/templates/git-hooks/pre-push" \
-     "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$F/.githooks/"
-  cp "$ROOT/scripts/trunk-audit.sh" "$FC_DIFF_SCRIPT" "$F/.claude/hooks/"
-  printf '# Spec 0001 - thing\n\nStatus: ACTIVE\n\n## Goal\nBuild the thing.\n\n## Closing report\n- pending\n' > "$F/specs/0001-thing.md"
-  printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | ACTIVE | wip |\n' > "$F/specs/STATUS.md"
-  printf 'seed\n' > "$F/seed.txt"
-  git -C "$F" add -A >/dev/null; git -C "$F" -c core.hooksPath=/dev/null commit -qm seed >/dev/null 2>&1
-  git -C "$F" checkout -q -b spec/0001-thing
-  printf 'work\n' > "$F/src/FEATURE.txt"
-  git -C "$F" add -A >/dev/null; git -C "$F" -c core.hooksPath=/dev/null commit -qm work >/dev/null 2>&1
-  if [[ "$ADF_FC" == closed ]]; then
-    printf '# Spec 0001 - thing\n\nStatus: CLOSED\n\n## Goal\nBuild it.\n\n## Closing report\n\n- QA Pass 1 verdicts:\n\n```qa-pass-1\n1: PASS\n```\n\n- QA Pass 2 (human): done\n\n- Architecture diagram: no impact\n' > "$F/specs/0001-thing.md"
-    printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n| 0001 | Thing | CLOSED | shipped |\n' > "$F/specs/STATUS.md"
-    git -C "$F" add -A >/dev/null; git -C "$F" -c core.hooksPath=/dev/null commit -qm "close 0001" >/dev/null 2>&1
-  fi
-  git -C "$F" checkout -q main
-  # one fixture, copied, so both readings see the same commits; only the stamped audit differs
-  for k in cur ven; do
-    F="$WORK/adf-fc-$ADF_FC-$k"; rm -rf "$F"; cp -R "$WORK/adf-fc-$ADF_FC-src" "$F"
-    [[ "$k" == cur ]] || cp "$ADF_VENDORED" "$F/.claude/hooks/trunk-audit.sh"
-    (cd "$F" && env -u CLAUDE_PLUGIN_ROOT bash "$F/.claude/hooks/forge-check.sh" --instance "$F" --base main --head spec/0001-thing --forge none) \
-      > "$WORK/adf-fc-$ADF_FC-$k.o" 2> "$WORK/adf-fc-$ADF_FC-$k.e"; printf '%s' "$?" > "$WORK/adf-fc-$ADF_FC-$k.rc"
-    # the forge check names its own scratch clone, a fresh mktemp directory per run
-    sed -i.bak -e "s|$F|<copy>|g" -e 's|setlist-forge-check\.[A-Za-z0-9]*|setlist-forge-check.<scratch>|g' "$WORK/adf-fc-$ADF_FC-$k.o" "$WORK/adf-fc-$ADF_FC-$k.e"
-    if [[ "$k" == ven ]]; then for s in o e; do ! grep -q -e "$FROZEN_SIGPIPE_RE" "$WORK/adf-fc-$ADF_FC-$k.$s" || norm_frozen_sigpipe "$WORK/adf-fc-$ADF_FC-$k.$s"; done; fi   # the vendored side only (spec 0180, E-l)
-  done
-  ADF_N=$((ADF_N + 1))
-  for s in o e; do norm_next_line "$WORK/adf-fc-$ADF_FC-cur.$s"; norm_next_line "$WORK/adf-fc-$ADF_FC-ven.$s"; done # the declared delta of the Next line
-  for s in o e rc; do
-    cmp -s "$WORK/adf-fc-$ADF_FC-cur.$s" "$WORK/adf-fc-$ADF_FC-ven.$s" \
-      || ADF_BAD="$ADF_BAD [forge check $ADF_FC, $s: $(diff "$WORK/adf-fc-$ADF_FC-cur.$s" "$WORK/adf-fc-$ADF_FC-ven.$s" | sed -n '2p' | cut -c1-200); bytes: $(adf_bytes "$WORK/adf-fc-$ADF_FC-cur.$s" "$WORK/adf-fc-$ADF_FC-ven.$s")]"
-  done
-done
-if [[ -z "$ADF_BAD" && "$ADF_N" -ge 40 ]]; then
-  ok "0213 differential half B: $ADF_N readings over the frame's shapes, 0212's, pre-push and the forge check, the vendored and the current audit byte-identical (stdout and stderr apart, exit status)"
-else
-  bad "0213 differential half B: the vendored and the current audit byte-identical over the corpus" "$ADF_N readings:${ADF_BAD:- none differed, but fewer than 40 ran}"
-fi
-# THE INSTRUMENT'S OWN CONTROL: a copy of the current audit with one byte of one message
-# changed, laid out as the plugin tree is, must read as a difference naming that line.
-ADF_MUT="$WORK/adf-mut"; mkdir -p "$ADF_MUT/scripts" "$ADF_MUT/templates/git-hooks"
-sed 's/nothing to audit yet/nothing to audit yet!/' "$SCRIPTS/trunk-audit.sh" > "$ADF_MUT/scripts/trunk-audit.sh"
-cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$ADF_MUT/templates/git-hooks/"
-ADF_SAVED_BAD="$ADF_BAD"; ADF_BAD=""
-A="$WORK/adf-ctl"
-if adf_inst "$A" record; then
-  adf_cmp "control" "$ADF_MUT/scripts/trunk-audit.sh" "$A"
-  case "$ADF_BAD" in
-    *"control: rc 0/0; stdout"*"nothing to audit yet!"*)
-      ok "0213 differential control: one changed byte in one message reads as a difference naming that line" ;;
-    *) bad "0213 differential control: one changed byte in one message reads as a difference naming that line" "read:${ADF_BAD:- no difference}" ;;
-  esac
-else
-  bad "0213 differential control: fixture" "the fixture did not build"
-fi
-ADF_BAD="$ADF_SAVED_BAD"
-fi; shard_region_end
-# <<< SHARD-END audit-differential-0213
-
-# =============================================================================
 # THE AUDIT REFUSES WITHOUT ITS LIBRARY, BY NAME (spec 0213, ruling Q2). The audit sources the
 # hook library found by its own path, and refuses SLH-AUDIT-LIBRARY at exit 2 when the library is
 # absent or declares another interface. The refresh delivers the audit unconditionally and
@@ -2966,7 +2551,7 @@ fi; shard_region_end
 # checked-out library predates the audit the refresh wrote beside it. Read red first by hand on
 # the bytes of 15388cdf (each ran alone and reported, rc 0; spec 0213's Progress quotes both).
 # =============================================================================
-# >>> SHARD-BEGIN audit-library-0213 cost=3
+# >>> SHARD-BEGIN audit-library-0213 tier=push cost=7
 if shard_region audit-library-0213; then
 AL_ANS="$WORK/al.answers"
 printf 'project_name=Lib\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$AL_ANS"

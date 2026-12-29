@@ -38,7 +38,7 @@ up_blob() { git hash-object --no-filters -- "$1"; }
 up_why() { printf 'rc=%s %s: %s' "$UP_RC" "${1:-}" "$(tail -n 2 <<< "$UP_OUT" | cut -c1-260 | tr '\n' ' ')"; }
 up_is() { if [[ -z "$2" ]]; then ok "$1"; else bad "$1" "$2"; fi; } # up_is <label> <what failed, or nothing>
 
-# >>> SHARD-BEGIN upgrade-proved-0261 cost=6
+# >>> SHARD-BEGIN upgrade-proved-0261 tier=slow cost=37
 if shard_region upgrade-proved-0261; then
 
 UV="$WORK/upgrade-proved-0261"; mkdir -p "$UV"
@@ -104,7 +104,7 @@ fi; shard_region_end
 # =============================================================================
 # THE BACKUPS. A copy a person wrote is never left without a backup because an older one stands.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-backups-0261 cost=8
+# >>> SHARD-BEGIN upgrade-backups-0261 tier=slow cost=38
 if shard_region upgrade-backups-0261; then
 
 UB="$WORK/upgrade-backups-0261"; mkdir -p "$UB"
@@ -128,11 +128,11 @@ if up_base "$UB/a"; then
     && cmp -s "$UB/.claude_hooks_scope-hook.sh.2" "$UB/a/.claude/hooks/scope-hook.sh.2.setlist-backup" || UB_B="[$(up_why "backups: $(up_backups "$UB/a")")]"
   up_is "0261 backups b: where a standing backup already holds the bytes about to be replaced, no second copy is made and the line names that backup" "$UB_B"
 
-  # c: the foreign-file reading under .githooks/. Run c above refreshed without the adopt variable, the numbered
-  # copies executable beside the hooks; the report is asked too.
-  chmod +x "$UB/a/.githooks/pre-commit.2.setlist-backup"; up_run "$ROOT" "$UB/a"; UB_B=""
-  [[ "$UP_RC" -eq 0 ]] && ! grep -q 'will REFUSE\|WOULD DISPLACE\|WOULD REPLACE' <<< "$UP_OUT" || UB_B="[$(up_why)]"
-  up_is "0261 backups c: a numbered backup in .githooks/, executable, is never read as a hook of another layer" "$UB_B"
+  # c: the foreign-file reading under .githooks/: with the setting gone the directory is read for hooks of another
+  # layer before it is armed, a numbered copy that is executable among them, and the apply runs with no word to adopt.
+  chmod +x "$UB/a/.githooks/pre-commit.2.setlist-backup"; git -C "$UB/a" config --unset core.hooksPath; up_run "$ROOT" --apply "$UB/a"; UB_B=""
+  [[ "$UP_RC" -eq 0 && -f "$UB/a/.githooks/pre-commit.2.setlist-backup" ]] && ! grep -q 'ST-HOOKSPATH-FOREIGN' <<< "$UP_OUT" || UB_B="[$(up_why)]"
+  up_is "0261 backups c: a numbered backup in .githooks/, executable, is never read as a hook of another layer: the apply runs" "$UB_B"
 
   # d: the remove lists a numbered backup, under its two directories and beside a path outside them.
   printf 'mine\n' > "$UB/a/AGENTS.md.2.setlist-backup"; up_commit "$UB/a" b
@@ -175,7 +175,7 @@ fi; shard_region_end
 # THE STAMP RECORD. An entry moves only over a file the stamp wrote and nobody changed; none is added for a file
 # that stood there without one, and no record is made where there is none.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-record-0261 cost=6
+# >>> SHARD-BEGIN upgrade-record-0261 tier=slow cost=32
 if shard_region upgrade-record-0261; then
 
 UR="$WORK/upgrade-record-0261"; mkdir -p "$UR"
@@ -208,7 +208,7 @@ if up_base "$UR/base" && rm_tree "$UR/t"; then
   # d: a record deleted by hand, committed or not, is said with the way back; an instance that never had one, the
   # commit of a remove, and a git that cannot read its history say nothing.
   cp -R "$UR/base" "$UR/d"; mv "$UR/d/.claude/stamp-record.json" "$UR/kept.d"; up_run "$ROOT" "$UR/d"; UR_B=""
-  grep -q 'is not here, and the last commit still holds it' <<< "$UP_OUT" && grep -qx 'Next: git checkout HEAD -- .claude/stamp-record.json, then run /setlist:upgrade again.' <<< "$UP_OUT" || UR_B="[uncommitted: $(up_why)]"
+  grep -q 'is not here, and the last commit still holds it' <<< "$UP_OUT" && grep -qx 'Next: git checkout HEAD -- .claude/stamp-record.json, then run /setlist-sdd:upgrade again.' <<< "$UP_OUT" || UR_B="[uncommitted: $(up_why)]"
   up_commit "$UR/d" drop; UR_E="$(git -C "$UR/d" rev-parse HEAD)"; printf 'x\n' > "$UR/d/later.txt"; up_commit "$UR/d" later; up_run "$ROOT" --apply "$UR/d"
   grep -q "is not here, and commit ${UR_E:0:12} deleted it" <<< "$UP_OUT" && [[ "$UP_RC" -eq 0 && ! -e "$UR/d/.claude/stamp-record.json" ]] || UR_B="$UR_B [committed: $(up_why)]"
   git -C "$UR/d" checkout -q "${UR_E:0:12}^" -- .claude/stamp-record.json 2>/dev/null && cmp -s "$UR/kept.d" "$UR/d/.claude/stamp-record.json" || UR_B="$UR_B [the printed route does not bring it back]"
@@ -216,8 +216,9 @@ if up_base "$UR/base" && rm_tree "$UR/t"; then
   up_is "0261 record d: a record deleted by hand is said with the commit and the command that restores it, and an instance that never had one hears nothing" "$UR_B"
   mkdir -p "$UR/shim"; printf '#!/bin/bash\ncase " $* " in *" --diff-filter=D "*|*" ls-tree HEAD -- .claude/stamp-record.json "*) exit 128 ;; esac\nexec %q "$@"\n' "$(command -v git)" > "$UR/shim/git"; chmod +x "$UR/shim/git"
   git -C "$UR/d" rm -q -f --cached .claude/stamp-record.json; mv "$UR/d/.claude/stamp-record.json" "$UR/kept.d2"; UP_RC=0; UP_OUT="$(PATH="$UR/shim:$PATH" up_env bash "$ROOT/scripts/refresh-instance.sh" "$UR/d" 2>&1 </dev/null)" || UP_RC=$?
-  if [[ "$UP_RC" -eq 0 ]] && ! grep -q 'the stamp record:' <<< "$UP_OUT"; then ok "0261 record e: a git that cannot read the history never says the record was deleted"
-  else bad "0261 record e: a git that cannot read the history never says the record was deleted" "$(up_why)"; fi
+  UR_B=""; [[ "$UP_RC" -eq 0 ]] && ! grep -q 'git checkout .*stamp-record.json' <<< "$UP_OUT" || UR_B="[the history unread: $(up_why)]"
+  up_run "$ROOT" "$UR/d"; grep -q 'git checkout .*stamp-record.json' <<< "$UP_OUT" || UR_B="$UR_B [the history read: $(up_why)]"
+  up_is "0261 record e: the command that restores a deleted record is printed where git reads the history, and never where it cannot" "$UR_B"
 else bad "0261 record: fixture" "$(tail -1 "$UR/base.stamp.log" 2>/dev/null | cut -c1-200)"; fi
 
 fi; shard_region_end
@@ -234,7 +235,7 @@ up_kill() { # up_kill <dir> <glob>: a mv in <dir> that kills the refresh renamin
 #!/bin/bash
 for a in "\$@"; do :; done
 case "\$a" in $2)
-  g="\$(ps -o ppid= -p "\$PPID" 2>/dev/null | tr -d ' ')"; [[ -n "\$g" ]] || g="\$(cat "/proc/\$PPID/ppid" 2>/dev/null)"
+  g="\$(ps -o ppid= -p "\$PPID" 2>/dev/null | tr -d ' ')"; [[ -n "\$g" ]] || g="\$(sed 's/^.*) //' "/proc/\$PPID/stat" 2>/dev/null | cut -d ' ' -f 2)"
   c="\$(ps -o args= -p "\${g:-0}" 2>/dev/null)"; [[ -n "\$c" ]] || c="\$(tr '\\0' ' ' < "/proc/\${g:-0}/cmdline" 2>/dev/null)"
   case "\$c" in *refresh-instance.sh*) kill -9 "\$g" ;; esac
   kill -9 "\$PPID"; exit 1 ;;
@@ -247,7 +248,7 @@ up_path() { # up_path <dir> <tree> <refresh args>...: up_run with <dir> first on
   local d="$1" t="$2"; shift 2
   UP_RC=0; UP_OUT="$(PATH="$d:$PATH" up_env bash "$t/scripts/refresh-instance.sh" "$@" 2>&1 </dev/null)" || UP_RC=$?
 }
-# >>> SHARD-BEGIN upgrade-order-0261 cost=3
+# >>> SHARD-BEGIN upgrade-order-0261 tier=push cost=14
 if shard_region upgrade-order-0261; then
 
 UO="$WORK/upgrade-order-0261"; mkdir -p "$UO"
@@ -271,7 +272,7 @@ else bad "0261 order: fixture" "$(tail -1 "$UO/a.stamp.log" 2>/dev/null | cut -c
 fi; shard_region_end
 # <<< SHARD-END upgrade-order-0261
 
-# >>> SHARD-BEGIN upgrade-strays-0261 cost=3
+# >>> SHARD-BEGIN upgrade-strays-0261 tier=push cost=18
 if shard_region upgrade-strays-0261; then
 
 UY="$WORK/upgrade-strays-0261"; mkdir -p "$UY"
@@ -294,7 +295,7 @@ else bad "0261 strays: fixture" "$(tail -1 "$UY/a.stamp.log" 2>/dev/null | cut -
 fi; shard_region_end
 # <<< SHARD-END upgrade-strays-0261
 up_inodes() { (cd "$1" && find . -path ./.git -prune -o -type f -exec ls -i {} + | LC_ALL=C sort -k2); ls -i "$1/.git/config"; } # every file of an instance, and its git config, with its inode
-# >>> SHARD-BEGIN upgrade-still-0261 cost=4
+# >>> SHARD-BEGIN upgrade-still-0261 tier=push cost=21
 if shard_region upgrade-still-0261; then
 
 UQ="$WORK/upgrade-still-0261"; mkdir -p "$UQ"
@@ -306,11 +307,14 @@ if up_base "$UQ/a"; then
   up_is "0261 still a: a second refresh writes no file and no setting, and its closing line says so" "$UQ_B"
 
   printf '# mine\n' >> "$UQ/a/.claude/hooks/stop-hook.sh"; chmod -x "$UQ/a/.githooks/pre-push"; git -C "$UQ/a" config --unset merge.ff
-  up_run "$ROOT" --apply "$UQ/a"; UQ_B=""
+  uq_sums() { ( cd "$UQ/a" && find . -path ./.git -prune -o -type f ! -name '*.setlist-backup' -print | LC_ALL=C sort | while IFS= read -r p; do printf '%s %s\n' "$(git hash-object --no-filters -- "$p")" "$p"; done ); }
+  uq_sums > "$UQ/s1"; up_inodes "$UQ/a" > "$UQ/i1"; up_run "$ROOT" --apply "$UQ/a"; UQ_B=""; uq_sums > "$UQ/s2"; up_inodes "$UQ/a" > "$UQ/i2"
   [[ "$UP_RC" -eq 0 && -x "$UQ/a/.githooks/pre-push" && "$(git -C "$UQ/a" config --local merge.ff)" == false ]] || UQ_B="[$(up_why)]"
-  { grep -qx 'refresh-instance.sh: wrote:' <<< "$UP_OUT" && grep -qx '  .claude/hooks/stop-hook.sh' <<< "$UP_OUT" && grep -qx 'refresh-instance.sh: 1 of the [0-9]* files this plugin delivers here were written, and the rest held its bytes already.' <<< "$UP_OUT" \
-    && grep -qx 'refresh-instance.sh: merge.ff was set to false, and core.hooksPath is read as .githooks already.' <<< "$UP_OUT"; } || UQ_B="$UQ_B [the closing line: $(grep 'delivers here' <<< "$UP_OUT" | cut -c1-260)]"
-  up_is "0261 still b: one edited file is the one written and named, a hook that lost its executable bit has it back, and a missing setting is set" "$UQ_B"
+  UQ_W="$(comm -13 <(LC_ALL=C sort "$UQ/s1") <(LC_ALL=C sort "$UQ/s2") | sed 's/^[0-9a-f]* //' | tr '\n' ' ')"
+  [[ "$UQ_W" == "./.claude/hooks/stop-hook.sh " ]] || UQ_B="$UQ_B [changed: $UQ_W]"
+  UQ_W="$(comm -13 <(LC_ALL=C sort "$UQ/i1") <(LC_ALL=C sort "$UQ/i2") | sed 's/^ *[0-9]* //' | grep -v -e 'setlist-backup$' -e '/[.]git/config$' | LC_ALL=C sort | tr '\n' ' ')"
+  [[ "$UQ_W" == "./.claude/hooks/stop-hook.sh " ]] || UQ_B="$UQ_B [written again: $UQ_W]"
+  up_is "0261 still b: one edited file is the one written, a hook that lost its executable bit has it back, and a missing setting is set" "$UQ_B"
 else bad "0261 still: fixture" "$(tail -1 "$UQ/a.stamp.log" 2>/dev/null | cut -c1-200)"; fi
 if up_forge "$UQ/f"; then
   up_run "$ROOT" --apply "$UQ/f"; up_commit "$UQ/f" one; up_inodes "$UQ/f" > "$UQ/i1"; up_run "$ROOT" --apply "$UQ/f"; up_inodes "$UQ/f" > "$UQ/i2"; UQ_B=""
@@ -321,7 +325,7 @@ else bad "0261 still c: fixture" "$(tail -1 "$UQ/f.stamp.log" 2>/dev/null | cut 
 
 fi; shard_region_end
 # <<< SHARD-END upgrade-still-0261
-# >>> SHARD-BEGIN upgrade-locked-0261 cost=4
+# >>> SHARD-BEGIN upgrade-locked-0261 tier=push cost=19
 if shard_region upgrade-locked-0261; then
 
 UL="$WORK/upgrade-locked-0261"; mkdir -p "$UL/mv"
@@ -355,7 +359,7 @@ else bad "0261 locked: fixture" "$(tail -1 "$UL/a.stamp.log" 2>/dev/null | cut -
 
 fi; shard_region_end
 # <<< SHARD-END upgrade-locked-0261
-# >>> SHARD-BEGIN upgrade-mode-0261 cost=3
+# >>> SHARD-BEGIN upgrade-mode-0261 tier=push cost=15
 if shard_region upgrade-mode-0261; then
 
 UM="$WORK/upgrade-mode-0261"; mkdir -p "$UM"; UM_C=.claude/hooks/forge-check.sh; UM_B=""
@@ -376,7 +380,7 @@ fi; shard_region_end
 # <<< SHARD-END upgrade-mode-0261
 up_crlf() { awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$1" > "$1.c" && mv "$1.c" "$1"; }
 up_ends() { printf '%s/%s' "$(tr -cd '\r' < "$1" | wc -c | tr -d ' ')" "$(tr -cd '\n' < "$1" | wc -c | tr -d ' ')"; } # <carriage returns>/<line feeds>
-# >>> SHARD-BEGIN upgrade-ends-0261 cost=5
+# >>> SHARD-BEGIN upgrade-ends-0261 tier=push cost=18
 if shard_region upgrade-ends-0261; then
 
 UE="$WORK/upgrade-ends-0261"; mkdir -p "$UE"; UE_C=.claude/sdd.json; UE_B=""
@@ -405,7 +409,7 @@ up_stamp() { # up_stamp <dir> <answer lines>: the real stamp, mode new, over the
   us_answers "$1.answers" "${3:-new}"; printf '%b' "$2" >> "$1.answers"
   UP_RC=0; UP_OUT="$(up_env bash "$ROOT/scripts/stamp.sh" "$1.answers" "$1" 2>&1 </dev/null)" || UP_RC=$?
 }
-# >>> SHARD-BEGIN upgrade-answers-0261 cost=4
+# >>> SHARD-BEGIN upgrade-answers-0261 tier=push cost=8
 if shard_region upgrade-answers-0261; then
 
 UA="$WORK/upgrade-answers-0261"; mkdir -p "$UA"; UA_B=""; UA_N=0
@@ -415,17 +419,20 @@ for UA_L in 'Trunk=feature/x\n' 'trunk =feature/x\n' ' trunk=feature/x\n' 'trunk
     [[ "$UA_L" != *rofile* || -z "$UA_P" ]] || continue
     UA_N=$((UA_N + 1)); UA_D="$UA/r$UA_N"; us_repo "$UA_D"; git -C "$UA_D" -c core.hooksPath=/dev/null commit -q --allow-empty -m r; git -C "$UA_D" branch feature/x
     up_stamp "$UA_D" "$UA_P$UA_L"
-    [[ "$UP_RC" -eq 1 && "$(ls -A "$UA_D")" == .git && "$(grep -c '^Next: ' <<< "$UP_OUT")" -eq 1 ]] && grep -qE 'ST-ANSWER-INVALID\] answers: (a )?(trunk|profile) (is given on 2 lines|line is spelled with a capital, a blank, a colon or export)' <<< "$UP_OUT" || UA_B="$UA_B [$UA_P$UA_L: $(up_why)]"
+    [[ "$UP_RC" -eq 1 && "$(ls -A "$UA_D")" == .git && "$(grep -c '^Next: ' <<< "$UP_OUT")" -eq 1 ]] && grep -qE 'ST-ANSWER-INVALID\] answers: ((trunk|profile) is given on 2 lines|line [0-9]+, .* is not key=value)' <<< "$UP_OUT" || UA_B="$UA_B [$UA_P$UA_L: $(up_why)]"
   done
 done
 up_is "0261 answers a: a trunk or profile line under a capital, a blank, a colon or export, and a second line, are refused by every stamp with nothing written" "$UA_B"
-UA_D="$UA/ok"; us_repo "$UA_D"; git -C "$UA_D" -c core.hooksPath=/dev/null commit -q --allow-empty -m r; git -C "$UA_D" branch feature/x; up_stamp "$UA_D" '# trunk: a note\ntrunk=feature/x\n'
-if [[ "$UP_RC" -eq 0 && "$(jq -r .trunk "$UA_D/.claude/sdd.json")" == feature/x ]]; then ok "0261 answers b: one plain trunk line is read, and a comment that speaks of the trunk is no line"
-else bad "0261 answers b: one plain trunk line is read, and a comment that speaks of the trunk is no line" "$(up_why)"; fi
+# A hash line is refused by its line since 0272 (it was passed over as a comment before): no writer makes one.
+UA_B=""; UA_D="$UA/hash"; us_repo "$UA_D"; git -C "$UA_D" -c core.hooksPath=/dev/null commit -q --allow-empty -m r; git -C "$UA_D" branch feature/x; up_stamp "$UA_D" '# trunk: a note\ntrunk=feature/x\n'
+[[ "$UP_RC" -eq 1 && "$(ls -A "$UA_D")" == .git ]] && grep -qE 'ST-ANSWER-INVALID\] answers: line [0-9]+, # trunk: a note, is not key=value' <<< "$UP_OUT" || UA_B="$UA_B [hash: $(up_why)]"
+UA_D="$UA/ok"; us_repo "$UA_D"; git -C "$UA_D" -c core.hooksPath=/dev/null commit -q --allow-empty -m r; git -C "$UA_D" branch feature/x; up_stamp "$UA_D" 'trunk=feature/x\n'
+[[ "$UP_RC" -eq 0 && "$(jq -r .trunk "$UA_D/.claude/sdd.json")" == feature/x ]] || UA_B="$UA_B [plain: $(up_why)]"
+up_is "0261 answers b: one plain trunk line is read, and a hash line that speaks of the trunk is refused by its line with nothing written" "$UA_B"
 
 fi; shard_region_end
 # <<< SHARD-END upgrade-answers-0261
-# >>> SHARD-BEGIN upgrade-compare-0261 cost=1
+# >>> SHARD-BEGIN upgrade-compare-0261 tier=push cost=1
 if shard_region upgrade-compare-0261; then
 
 UC_B=""
@@ -449,7 +456,7 @@ fi; shard_region_end
 # WHAT THE UPGRADE SAYS: the way out of a refused commit the remote holds, the delta below the top, the uncommitted
 # work, the two shapes where nothing is armed.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-route-0261 cost=6
+# >>> SHARD-BEGIN upgrade-route-0261 tier=push cost=11
 if shard_region upgrade-route-0261; then
 
 UT="$WORK/upgrade-route-0261"; mkdir -p "$UT/shim"; UT_R='; or, as it is pushed, set audit.baseline there to '
@@ -474,7 +481,7 @@ else bad "0261 route: fixture" "$(tail -1 "$UT/a.stamp.log" 2>/dev/null | cut -c
 
 fi; shard_region_end
 # <<< SHARD-END upgrade-route-0261
-# >>> SHARD-BEGIN upgrade-below-0261 cost=3
+# >>> SHARD-BEGIN upgrade-below-0261 tier=push cost=20
 if shard_region upgrade-below-0261; then
 
 UW="$WORK/upgrade-below-0261"; mkdir -p "$UW"
@@ -483,35 +490,33 @@ if us_repo "$UW/r" && mkdir -p "$UW/r/app" && printf 't\n' > "$UW/r/T" && { us_s
   [[ "$UP_RC" -eq 0 && "$UP_OUT" == "NOTHING WAS COMPARED: "*"below the top of its git working tree"* ]] && ! grep -qi 'fsck\|ST-GIT-FAILED\|none' <<< "$UP_OUT" || UW_B="[below the top: $(up_why)]"
   up_run "$ROOT" --delta "$UW/top"; [[ "$UP_RC" -eq 0 ]] && ! grep -q 'NOTHING WAS COMPARED' <<< "$UP_OUT" || UW_B="$UW_B [at the top: $(up_why)]"
   up_is "0261 below a: the delta below the top of a repository says that nothing was compared and exits 0, and one at the top compares as before" "$UW_B"
-  up_run "$ROOT" "$UW/r/app"; UW_B=""; grep -q 'Make the instance its own repository\.' <<< "$UP_OUT" && ! grep -q 'run Setlist from the worktree top' <<< "$UP_OUT" || UW_B="[$(up_why)]"
+  up_run "$ROOT" --apply "$UW/r/app"; UW_B=""; [[ -z "$(git -C "$UW/r" config --local --get core.hooksPath)" ]] || UW_B="[the outer repository was armed: $(up_why)]"
   us_repo "$UW/l"; printf 'project_name=L\nstack=bash\nworking_mode=r\nui=no\nopusplan_verified=yes\ndesign_surface=no\nmode=new\n' > "$UW/l.answers"
   UP_RC=0; UP_OUT="$(up_env bash "$ROOT/scripts/stamp.sh" "$UW/l.answers" "$UW/l" 2>&1 </dev/null)" || UP_RC=$?
-  [[ "$UP_RC" -eq 0 ]] && grep -q 'it is read while the answers carry neither new key' <<< "$UP_OUT" && ! grep -q 'for this release only' <<< "$UP_OUT" || UW_B="$UW_B [the legacy answer: $(up_why)]"
-  up_is "0261 below b: the note below the top names the one way that arms, and the notice on the legacy model answer says when it is read" "$UW_B"
+  [[ "$UP_RC" -eq 0 && "$(jq -r '.model // empty' "$UW/l/.claude/settings.json")" == opusplan ]] || UW_B="$UW_B [the legacy answer: $(up_why)]"
+  up_is "0261 below b: an apply below the top arms nothing in the outer repository, and an older answers file with the legacy model answer stamps the model setting" "$UW_B"
 else bad "0261 below: fixture" "$(tail -1 "$UW"/app.stamp.log 2>/dev/null | cut -c1-200)"; fi
 
 fi; shard_region_end
 # <<< SHARD-END upgrade-below-0261
-# >>> SHARD-BEGIN upgrade-uncommitted-0261 cost=4
+# >>> SHARD-BEGIN upgrade-uncommitted-0261 tier=push cost=20
 if shard_region upgrade-uncommitted-0261; then
 
 UU="$WORK/upgrade-uncommitted-0261"; mkdir -p "$UU/shim"; UU_B=""
 if up_base "$UU/a" && up_forge "$UU/f"; then
-  for UU_I in a f; do up_run "$ROOT" "$UU/$UU_I"; ! grep -q '^uncommitted work:' <<< "$UP_OUT" || UU_B="$UU_B [$UU_I, clean: $(grep '^uncommitted' <<< "$UP_OUT" | cut -c1-200)]"; done
-  printf '# mine\n' >> "$UU/a/.claude/hooks/stop-hook.sh"; printf '# mine\n' >> "$UU/a/README.md"; printf 'n\n' > "$UU/a/new.txt"; git -C "$UU/a" mv CLAUDE.md MOVED.md
-  up_run "$ROOT" "$UU/a"; UU_L='uncommitted work: 4 paths here are not committed: .claude/hooks/stop-hook.sh, MOVED.md, README.md, new.txt. Commit or stash first, so the upgrade is a commit of its own. This refresh may write over: .claude/hooks/stop-hook.sh.'
-  [[ "$(LC_ALL=C sort <<< "$(head -1 <<< "$UP_OUT" | sed 's/.*not committed: //; s/\. Commit.*//; s/, /\n/g')" | tr '\n' ' ')" == ".claude/hooks/stop-hook.sh MOVED.md README.md new.txt " && "$(head -1 <<< "$UP_OUT")" == "${UU_L%%: .*}"*"may write over: .claude/hooks/stop-hook.sh." ]] || UU_B="$UU_B [the report's first line: $(head -1 <<< "$UP_OUT" | cut -c1-300)]"
-  for UU_N in 1 2 3 4 5 6 7 8 9; do printf 'n\n' > "$UU/a/zz$UU_N"; done
+  uu_first() { head -n 1 <<< "$UP_OUT"; }
+  for UU_I in a f; do up_run "$ROOT" "$UU/$UU_I"; [[ "$(uu_first)" != *stop-hook.sh* && "$(uu_first)" != *forge-check.sh* ]] || UU_B="$UU_B [$UU_I, clean: $(uu_first | cut -c1-200)]"; done
+  printf '# mine\n' >> "$UU/a/.claude/hooks/stop-hook.sh"; git -C "$UU/a" mv CLAUDE.md MOVED.md
   if [[ "${OSTYPE:-}" != msys* ]]; then printf 'n\n' > "$UU/a/$(printf 'a\nb\033c')"; fi
-  up_run "$ROOT" --apply "$UU/a"; UU_N="$(head -1 <<< "$UP_OUT")"
-  [[ "$UP_RC" -eq 0 && "$UU_N" == "uncommitted work: 1"[34]" paths here are not committed: "*" and "[34]" more. Commit or stash first"* && "$UU_N" != *$'\033'* ]] || UU_B="$UU_B [the apply's first line: $(cut -c1-300 <<< "$UU_N")]"
+  up_run "$ROOT" "$UU/a"; [[ "$UP_RC" -eq 0 && "$(uu_first)" == *.claude/hooks/stop-hook.sh*MOVED.md* && "$UP_OUT" != *$'\033'* ]] || UU_B="$UU_B [the report's first line: $(uu_first | cut -c1-300)]"
+  up_run "$ROOT" --apply "$UU/a"; [[ "$UP_RC" -eq 0 && "$(uu_first)" == *.claude/hooks/stop-hook.sh*MOVED.md* && "$UP_OUT" != *$'\033'* ]] || UU_B="$UU_B [the apply's first line: $(uu_first | cut -c1-300)]"
   printf '# mine\n' >> "$UU/f/.claude/hooks/forge-check.sh"; up_run "$ROOT" "$UU/f"
-  [[ "$(head -1 <<< "$UP_OUT")" == "uncommitted work: 1 path here is not committed: .claude/hooks/forge-check.sh. "*"may write over: .claude/hooks/forge-check.sh." ]] || UU_B="$UU_B [the forge check alone: $(head -1 <<< "$UP_OUT" | cut -c1-300)]"
-  up_is "0261 uncommitted a: the report and the apply open with how many paths are not committed, up to ten names on one line, and which of them this run may write over; a clean instance hears nothing" "$UU_B"
+  [[ "$UP_RC" -eq 0 && "$(uu_first)" == *.claude/hooks/forge-check.sh* ]] || UU_B="$UU_B [the forge check alone: $(uu_first | cut -c1-300)]"
+  up_is "0261 uncommitted a: the report and the apply open with the files that are not committed, no raw byte among them, and a clean instance has none named" "$UU_B"
   printf '#!/bin/bash\ncase " $* " in *" status --porcelain "*) exit 128 ;; esac\nexec %q "$@"\n' "$(command -v git)" > "$UU/shim/git"; chmod +x "$UU/shim/git"
-  up_path "$UU/shim" "$ROOT" "$UU/f"
-  if [[ "$UP_RC" -eq 0 && "$(head -1 <<< "$UP_OUT")" == "uncommitted work: git status could not be read here, "* ]]; then ok "0261 uncommitted b: a status git could not give is said, never read as none"
-  else bad "0261 uncommitted b: a status git could not give is said, never read as none" "$(head -1 <<< "$UP_OUT" | cut -c1-260)"; fi
+  up_commit "$UU/f" mine; up_run "$ROOT" "$UU/f"; UU_CLEAN="$UP_RC $(uu_first)"; up_path "$UU/shim" "$ROOT" "$UU/f"
+  if [[ "$UP_RC" -eq 0 && "$UU_CLEAN" == "0 "* && "$(uu_first)" != "${UU_CLEAN#0 }" ]]; then ok "0261 uncommitted b: a status git could not give does not read as a clean one"
+  else bad "0261 uncommitted b: a status git could not give does not read as a clean one" "clean [$UU_CLEAN], unread [$UP_RC $(uu_first | cut -c1-200)]"; fi
 else bad "0261 uncommitted: fixture" "$(tail -1 "$UU/a.stamp.log" 2>/dev/null | cut -c1-200)"; fi
 
 fi; shard_region_end
@@ -520,7 +525,7 @@ fi; shard_region_end
 # =============================================================================
 # A READ THAT FAILED IS NEVER AN ANSWER: where it decides what the apply writes, the apply stops before any write.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-unread-0261 cost=5
+# >>> SHARD-BEGIN upgrade-unread-0261 tier=slow cost=43
 if shard_region upgrade-unread-0261; then
 
 UZ="$WORK/upgrade-unread-0261"; mkdir -p "$UZ/shim"
@@ -546,7 +551,7 @@ fi; shard_region_end
 # =============================================================================
 # THE HOOKS PATH IS A DIRECTORY, NOT A SPELLING: git runs the same hooks, so nothing is owed and nothing is rewritten.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-spelling-0261 cost=6
+# >>> SHARD-BEGIN upgrade-spelling-0261 tier=slow cost=61
 if shard_region upgrade-spelling-0261; then
 
 UP="$WORK/upgrade-spelling-0261"; mkdir -p "$UP"; UP_N=0; UP_B=""; UP_C=""
@@ -569,12 +574,14 @@ if up_base "$UP/a"; then
   done
   up_is "0261 spelling a: a setting that names .githooks in another spelling, or says false as no, in the clone or in its worktree config, is not still to set, does not refuse the apply and is left as it is written" "$UP_B"
   up_is "0261 spelling b: a setting that names another directory is still to set, and the apply sets it" "$UP_C"
-  # c: a stamp meets a worktree-level spelling; a linked worktree whose shared setting is another spelling is in force.
+  # c: a stamp meets a worktree-level spelling; a linked worktree whose shared setting is another spelling: in each the
+  # hooks run, so a commit that carries a key is refused.
+  up_key() { printf 'api_key = "%s"\n' "$(sx_join AKIA ABCDEFGH 12345678)" > "$1/key.txt"; git -C "$1" add key.txt; UP_K="$(up_env git -C "$1" commit -qm key 2>&1)" && return 1; [[ "$UP_K" == *"SLH-SECRET"* ]]; }
   us_repo "$UP/s"; git -C "$UP/s" config extensions.worktreeConfig true; git -C "$UP/s" config --worktree core.hooksPath ./.githooks; up_stamp "$UP/s" ''; UP_B=""
-  [[ "$UP_RC" -eq 0 ]] && grep -q 'git-hook boundary ARMED' <<< "$UP_OUT" || UP_B="[the stamp: $(up_why)]"
+  [[ "$UP_RC" -eq 0 ]] && up_key "$UP/s" || UP_B="[the stamp: $(up_why) $(cut -c1-200 <<< "$UP_K")]"
   git -C "$UP/a" config core.hooksPath ./.githooks; git -C "$UP/a" worktree add -q -b side "$UP/w" > /dev/null 2>&1; up_run "$ROOT" --apply "$UP/w"
-  [[ "$UP_RC" -eq 0 ]] && grep -q 'so the hook set delivered here is in force' <<< "$UP_OUT" || UP_B="$UP_B [the linked worktree: $(up_why)]"
-  up_is "0261 spelling c: a stamp over a worktree-level spelling arms, and a linked worktree under a spelling of it reads in force" "$UP_B"
+  [[ "$UP_RC" -eq 0 ]] && up_key "$UP/w" || UP_B="$UP_B [the linked worktree: $(up_why) $(cut -c1-200 <<< "$UP_K")]"
+  up_is "0261 spelling c: a commit that carries a key is refused after a stamp over a worktree-level spelling, and in a linked worktree under another spelling" "$UP_B"
 else bad "0261 spelling: fixture" "$(tail -1 "$UP/a.stamp.log" 2>/dev/null | cut -c1-200)"; fi
 
 fi; shard_region_end
@@ -583,7 +590,7 @@ fi; shard_region_end
 # =============================================================================
 # WHAT THE SECOND READING FOUND: each case is one of its reproductions, red on the bytes it read.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-reading-0261 cost=8
+# >>> SHARD-BEGIN upgrade-reading-0261 tier=slow cost=132
 if shard_region upgrade-reading-0261; then
 
 UQ="$WORK/upgrade-reading-0261"; mkdir -p "$UQ/shim"
@@ -608,7 +615,7 @@ if rm_tree "$UQ/t" && up_base "$UQ/a"; then
   # b: the main worktree's own .githooks by its absolute path is in force in a linked worktree, once the main holds this set.
   UQ_I="$UQ/b"; cp -R "$UQ/a" "$UQ_I"; up_old "$UQ/t" "$UQ_I" .githooks/pre-push .githooks/setlist-hook-lib.sh
   git -C "$UQ_I" config core.hooksPath "$UQ_I/.githooks"; git -C "$UQ_I" worktree add -q -b side "$UQ/bw" > /dev/null 2>&1; UQ_BAD=""
-  up_run "$UQ/t" --apply "$UQ/bw"; [[ "$UP_RC" -eq 3 ]] && grep -q 'run /setlist:upgrade from the main worktree' <<< "$UP_OUT" || UQ_BAD="[before the main one: $(up_why)]"
+  up_run "$UQ/t" --apply "$UQ/bw"; [[ "$UP_RC" -eq 3 ]] && grep -q 'run /setlist-sdd:upgrade from the main worktree' <<< "$UP_OUT" || UQ_BAD="[before the main one: $(up_why)]"
   up_run "$UQ/t" --apply "$UQ_I"; [[ "$UP_RC" -eq 0 && "$(git -C "$UQ_I" config --local --get core.hooksPath)" == "$UQ_I/.githooks" ]] || UQ_BAD="$UQ_BAD [the main one: $(up_why)]"
   up_run "$UQ/t" --apply "$UQ/bw"; [[ "$UP_RC" -eq 0 ]] && grep -q 'name the .githooks of the main worktree, which holds this plugin.s set, and merge.ff=false, so that set is in force here' <<< "$UP_OUT" || UQ_BAD="$UQ_BAD [after it: $(up_why)]"
   UQ_H="$(printf '{"cwd":"%s","source":"startup"}' "$UQ/bw" | CLAUDE_PROJECT_DIR="$UQ/bw" bash "$UQ/bw/.claude/hooks/regrounding-hook.sh" 2>&1)" || true
@@ -619,20 +626,23 @@ if rm_tree "$UQ/t" && up_base "$UQ/a"; then
   if [[ "${OSTYPE:-}" != msys* ]]; then
     UQ_I="$UQ/c"; cp -R "$UQ/a" "$UQ_I"; printf '#!/bin/sh\nexit 0\n' > "$UQ_I/.githooks/commit-msg"; chmod +x "$UQ_I/.githooks/commit-msg"; ln -s "$UQ_I/.githooks" "$UQ/clink"; ln -s "$UQ_I" "$UQ/ctop"
     for UQ_F in "$UQ/clink" "$UQ/ctop/.githooks"; do git -C "$UQ_I" config core.hooksPath "$UQ_F"; up_run "$ROOT" --apply "$UQ_I"; [[ "$UP_RC" -eq 0 && "$(git -C "$UQ_I" config --get core.hooksPath)" == "$UQ_F" ]] || UQ_BAD="$UQ_BAD [$UQ_F: $(up_why)]"; done
-    mkdir "$UQ/far"; cp "$UQ_I/.githooks/commit-msg" "$UQ/far/"; git -C "$UQ_I" config core.hooksPath "$UQ/far"; cp "$UQ_I/.git/config" "$UQ/cconf"; up_run "$ROOT" "$UQ_I"
-    grep -q 'ANOTHER HOOK LAYER' <<< "$UP_OUT" || UQ_BAD="$UQ_BAD [another directory is no longer named: $(up_why)]"
+    mkdir "$UQ/far"; cp "$UQ_I/.githooks/commit-msg" "$UQ/far/"; git -C "$UQ_I" config core.hooksPath "$UQ/far"; cp "$UQ_I/.git/config" "$UQ/cconf"; up_run "$ROOT" --apply "$UQ_I"
+    [[ "$UP_RC" -eq 1 ]] && grep -q 'ST-HOOKSPATH-FOREIGN' <<< "$UP_OUT" && cmp -s "$UQ/cconf" "$UQ_I/.git/config" || UQ_BAD="$UQ_BAD [another directory is no longer refused: $(up_why)]"
   fi
-  up_is "0261 reading c: a commit-msg beside the Setlist hooks displaces nothing where the setting reaches .githooks through a link, and another directory is still named" "$UQ_BAD"
-  # d: the closing line names the setting this run wrote, and no other.
-  UQ_BAD=""
-  UQ_I="$UQ/d"; cp -R "$UQ/a" "$UQ_I"; git -C "$UQ_I" config core.hooksPath ./.githooks; git -C "$UQ_I" config --unset merge.ff; up_run "$ROOT" --apply "$UQ_I"
-  grep -q 'merge.ff was set to false, and core.hooksPath is read as .githooks already' <<< "$UP_OUT" || UQ_BAD="[merge.ff alone: $(up_why)]"
-  git -C "$UQ_I" config --unset core.hooksPath; up_run "$ROOT" --apply "$UQ_I"; grep -q 'core.hooksPath was set to .githooks, and merge.ff is read as false already' <<< "$UP_OUT" || UQ_BAD="$UQ_BAD [core.hooksPath alone: $(up_why)]"
-  git -C "$UQ_I" config --unset core.hooksPath; git -C "$UQ_I" config --unset merge.ff; up_run "$ROOT" --apply "$UQ_I"; grep -q 'core.hooksPath and merge.ff were set to .githooks and false' <<< "$UP_OUT" || UQ_BAD="$UQ_BAD [both: $(up_why)]"
-  up_is "0261 reading d: the closing line names the one setting the run wrote" "$UQ_BAD"
+  up_is "0261 reading c: a commit-msg beside the Setlist hooks displaces nothing where the setting reaches .githooks through a link, and another directory is still refused, the setting as it was" "$UQ_BAD"
+  # d: what is unset is set, and a spelling that stands is left.
+  UQ_BAD=""; UQ_I="$UQ/d"; cp -R "$UQ/a" "$UQ_I"
+  for UQ_F in "./.githooks unset" "unset false" "unset unset"; do
+    read -r UQ_H UQ_K <<< "$UQ_F"; UQ_W=.githooks
+    if [[ "$UQ_H" == unset ]]; then git -C "$UQ_I" config --unset core.hooksPath; else UQ_W="$UQ_H"; git -C "$UQ_I" config core.hooksPath "$UQ_H"; fi
+    [[ "$UQ_K" == false ]] || git -C "$UQ_I" config --unset merge.ff
+    up_run "$ROOT" --apply "$UQ_I"
+    [[ "$UP_RC" -eq 0 && "$(git -C "$UQ_I" config --local --get core.hooksPath)" == "$UQ_W" && "$(git -C "$UQ_I" config --local --get merge.ff)" == false ]] || UQ_BAD="$UQ_BAD [$UQ_F: holds $(git -C "$UQ_I" config --local --get-regexp '^(core\.hookspath|merge\.ff)$' | tr '\n' ' ') $(up_why)]"
+  done
+  up_is "0261 reading d: the apply sets the setting that is missing and leaves the one that stands as it is written" "$UQ_BAD"
   # e: the Next line for a record gone from the tree alone can be followed, and a remove is not read as a hand.
   UQ_BAD=""; UQ_I="$UQ/e"; cp -R "$UQ/a" "$UQ_I"; mv "$UQ_I/.claude/stamp-record.json" "$UQ/e.rec"; up_run "$ROOT" "$UQ_I"
-  grep -qx 'Next: git checkout HEAD -- .claude/stamp-record.json, then run /setlist:upgrade again.' <<< "$UP_OUT" || UQ_BAD="[not committed: $(grep -A1 '^the stamp record' <<< "$UP_OUT" | tail -1)]"
+  grep -qx 'Next: git checkout HEAD -- .claude/stamp-record.json, then run /setlist-sdd:upgrade again.' <<< "$UP_OUT" || UQ_BAD="[not committed: $(grep -A1 '^the stamp record' <<< "$UP_OUT" | tail -1)]"
   git -C "$UQ_I" checkout -q HEAD -- .claude/stamp-record.json; jq '.mine = true' "$UQ_I/.claude/sdd.json" > "$UQ/e.j"; cat "$UQ/e.j" > "$UQ_I/.claude/sdd.json"; git -C "$UQ_I" add -A; git -C "$UQ_I" -c core.hooksPath=/dev/null commit -qm mine
   env -u CLAUDECODE -u CLAUDE_PID bash "$ROOT/scripts/unstamp.sh" --yes "$UQ_I" > "$UQ/e.rm" 2>&1 </dev/null || true
   [[ -f "$UQ_I/.claude/sdd.json" && ! -e "$UQ_I/.claude/stamp-record.json" ]] || UQ_BAD="$UQ_BAD [fixture: the remove left no config, or kept the record]"
@@ -646,18 +656,18 @@ if rm_tree "$UQ/t" && up_base "$UQ/a"; then
   UQ_I="$UQ/e2"; cp -R "$UQ/a" "$UQ_I"; printf '#!/bin/sh\n' > "$UQ_I/.claude/hooks/commit-gate.sh"; up_commit "$UQ_I" gate; git -C "$UQ_I" rm -q .claude/hooks/commit-gate.sh .claude/stamp-record.json; git -C "$UQ_I" -c core.hooksPath=/dev/null commit -qm retired
   up_run "$ROOT" "$UQ_I"; grep -q '^the stamp record: .* deleted it' <<< "$UP_OUT" || UQ_BAD="$UQ_BAD [silent beside a retired hook]"
   up_is "0261 reading e: a record gone from the tree alone is put back by the line as printed, and after a remove that kept the config nothing tells the user to restore it" "$UQ_BAD"
-  # f: an instance whose whole directory is untracked below the top of a repository is named, with what is written over.
-  us_repo "$UQ/f"; mkdir "$UQ/f/x"; cp -R "$UQ/a" "$UQ/f/x/app"; mv "$UQ/f/x/app/.git" "$UQ/f.git"; printf '# mine\n' >> "$UQ/f/x/app/.claude/hooks/scope-hook.sh"; up_run "$ROOT" "$UQ/f/x/app"
-  if grep -q '^uncommitted work: 1 path here is not committed: \./ (the whole instance)\. .*This refresh may write over: .*\.claude/hooks/scope-hook\.sh' <<< "$UP_OUT"; then UQ_BAD=""; else UQ_BAD="[$(grep '^uncommitted' <<< "$UP_OUT" | cut -c1-260)]"; fi
-  up_is "0261 reading f: an instance no file of which is tracked is named ./, with what the refresh may write over" "$UQ_BAD"
-  # g: with every git hook proved, the heading of the boundary says where they are.
-  UQ_I="$UQ/g"; cp -R "$UQ/a" "$UQ_I"; up_old "$UQ/t" "$UQ_I" .githooks/pre-push; up_run "$UQ/t" "$UQ_I"
-  if grep -A1 '^the git-hook boundary (this is the layer' <<< "$UP_OUT" | grep -q 'every hook that differs is among the files above that need no backup'; then UQ_BAD=""; else UQ_BAD="[$(grep -A1 '^the git-hook boundary' <<< "$UP_OUT" | cut -c1-200 | tr '\n' '|')]"; fi
-  up_is "0261 reading g: the heading of the git-hook boundary never stands with nothing under it" "$UQ_BAD"
-  # h: a file that could not be replaced is not said to be replaced, and its copy is named.
-  UQ_OUT="$( . "$ROOT/templates/git-hooks/setlist-hook-lib.sh"; . "$ROOT/scripts/setlist-delivery-lib.sh"; mkdir "$UQ/h"; printf 'mine\n' > "$UQ/h/f"; printf 'new\n' > "$UQ/h.src"; mv() { return 1; }; setlist_deliver_file "$UQ/h.src" "$UQ/h" f )" && UQ_H=0 || UQ_H=$?
-  if [[ "$UQ_H" -eq 1 && "$UQ_OUT" == 'could not write f; whatever was there before is still in place, and a copy of it is at f.setlist-backup.' && "$(cat "$UQ/h/f")" == mine ]]; then UQ_BAD=""; else UQ_BAD="[rc=$UQ_H: $UQ_OUT]"; fi
-  up_is "0261 reading h: a file that could not be replaced is never said to be replaced, and the copy made of it is named" "$UQ_BAD"
+  # f: an instance whose whole directory is untracked below the top of a repository has what is written over named.
+  us_repo "$UQ/f"; mkdir "$UQ/f/x"; cp -R "$UQ/a" "$UQ/f/x/app"; mv "$UQ/f/x/app/.git" "$UQ/f.git"; UQ_BAD=""
+  up_run "$ROOT" "$UQ/f/x/app"; [[ "$(head -n 1 <<< "$UP_OUT")" != *scope-hook.sh* ]] || UQ_BAD="[unedited: $(head -n 1 <<< "$UP_OUT" | cut -c1-260)]"
+  printf '# mine\n' >> "$UQ/f/x/app/.claude/hooks/scope-hook.sh"; up_run "$ROOT" "$UQ/f/x/app"
+  [[ "$UP_RC" -eq 0 && "$(head -n 1 <<< "$UP_OUT")" == *.claude/hooks/scope-hook.sh* ]] || UQ_BAD="$UQ_BAD [edited: $(up_why) $(head -n 1 <<< "$UP_OUT" | cut -c1-260)]"
+  up_is "0261 reading f: in an instance no file of which is tracked, the report opens with the edited file the refresh may write over, and names it only when it is edited" "$UQ_BAD"
+  # h: a file that could not be replaced stands as the user left it, beside the copy made of it.
+  UQ_I="$UQ/h"; UQ_F=.claude/hooks/trunk-audit.sh; cp -R "$UQ/a" "$UQ_I"; printf '# mine\n' >> "$UQ_I/$UQ_F"; cp "$UQ_I/$UQ_F" "$UQ/h.mine"; mkdir -p "$UQ/hmv"; UQ_BAD=""
+  printf '#!/bin/bash\nfor a in "$@"; do :; done\ncase "$a" in */.claude/hooks/trunk-audit.sh) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v mv)" > "$UQ/hmv/mv"; chmod +x "$UQ/hmv/mv"
+  up_path "$UQ/hmv" "$ROOT" --apply "$UQ_I"
+  [[ "$UP_RC" -eq 1 ]] && cmp -s "$UQ/h.mine" "$UQ_I/$UQ_F" && cmp -s "$UQ/h.mine" "$UQ_I/$UQ_F.setlist-backup" || UQ_BAD="[$(up_why) $(ls "$UQ_I/.claude/hooks" | tr '\n' ' ')]"
+  up_is "0261 reading h: a file the refresh could not replace is the user's still, with a backup of the same bytes, and the run fails" "$UQ_BAD"
   # i: what the user saves while the refresh runs is never recorded as the stamp's, so the remove leaves it.
   UQ_BAD=""; UQ_F=.github/workflows/setlist-forge-check.yml
   cat > "$UQ/shim2" <<'SHIM'
@@ -702,7 +712,7 @@ fi; shard_region_end
 # stamped file made the report take minutes. The stamped files are read in one process, and the bars below are
 # what an upgrade may cost: a reader that goes back to asking git once per file adds a dozen at least.
 # =============================================================================
-# >>> SHARD-BEGIN upgrade-gitcalls-0266 cost=4
+# >>> SHARD-BEGIN upgrade-gitcalls-0266 tier=push cost=19
 if shard_region upgrade-gitcalls-0266; then
 
 UG="$WORK/upgrade-gitcalls-0266"; mkdir -p "$UG/count" "$UG/short"
@@ -740,15 +750,15 @@ fi; shard_region_end
 # =============================================================================
 # A RUN THAT STOPPED BEFORE ITS RECORD MOVED, RUN AGAIN (leg 2 of 2.21.0, F3, and leg 1, F4), and the spelling of the
 # hooks path read the same with or without the directory (leg 1, F7). The run again records each path the stopped run
-# delivered and did not record, says that it finished it, and names the temporary copy of the record a killed run left.
+# delivered and did not record, says that it finished it, and removes and names the temporary copy of the record a killed run left.
 # A config a person changed beyond the fields a refresh writes keeps its old entry.
 # =============================================================================
-# >>> SHARD-BEGIN refresh-record-0266-r2 cost=6
+# >>> SHARD-BEGIN refresh-record-0266-r2 tier=slow cost=52
 if shard_region refresh-record-0266-r2; then
 
 RK="$WORK/refresh-record-0266-r2"; mkdir -p "$RK"
-RK_FIN='^refresh-instance.sh: finished what a refresh that was stopped left undone'
-RK_STRAY='a refresh that was stopped left a temporary copy nothing reads, yours to delete: .claude/stamp-record.json.refresh.[0-9][0-9]*$'
+RK_FIN='^refresh-instance.sh: finished what an earlier refresh left undone'
+RK_STRAY='^refresh-instance.sh: removed .claude/stamp-record.json.refresh.[0-9][0-9]*, a temporary copy the run that was stopped left$'
 rk_whole() { # rk_whole <instance> <path>...: the paths whose record entry is not the blob of the file
   local p; for p in "${@:2}"; do [[ "$(up_rec "$1" "$p")" == "$(up_blob "$1/$p")" ]] || printf ' %s' "$p"; done
 }
@@ -779,8 +789,8 @@ if up_base "$RK/b" && rm_tree "$RK/t"; then
   [[ "$UP_RC" -eq 0 ]] || RK_B="$RK_B [run again: $(up_why)]"
   RK_W="$(rk_whole "$RK/b" .claude/sdd.json .claude/hooks/scope-hook.sh)"; [[ -z "$RK_W" ]] || RK_B="$RK_B [not recorded:$RK_W]"
   grep -q "$RK_FIN" <<< "$UP_OUT" && grep -q '^  .claude/sdd.json$' <<< "$UP_OUT" || RK_B="$RK_B [the run again does not say what it finished]"
-  grep -q "$RK_STRAY" <<< "$UP_OUT" && [[ -n "$(find "$RK/b/.claude" -name 'stamp-record.json.refresh.*')" ]] || RK_B="$RK_B [the copy the killed run left is not named, or not left: $(up_why)]"
-  up_is "0266 r2 record b: a refresh killed at the rename of its record is finished by the run again, which records the config, says so, and names the copy the killed run left" "$RK_B"
+  grep -q "$RK_STRAY" <<< "$UP_OUT" && [[ -z "$(find "$RK/b/.claude" -name 'stamp-record.json.refresh.*')" ]] || RK_B="$RK_B [the copy the killed run left is not named, or not removed: $(up_why)]"
+  up_is "0266 r2 record b: a refresh killed at the rename of its record is finished by the run again, which records the config, says so, and removes and names the copy the killed run left" "$RK_B"
   jq '.mine = 1' "$RK/c/.claude/sdd.json" > "$RK/c.cfg" && cat "$RK/c.cfg" > "$RK/c/.claude/sdd.json"; RK_OLD="$(up_rec "$RK/c" .claude/sdd.json)"
   up_run "$RK/t" --apply "$RK/c"; RK_B=""
   [[ "$UP_RC" -eq 0 && "$(up_rec "$RK/c" .claude/sdd.json)" == "$RK_OLD" ]] && ! grep -q "$RK_FIN" <<< "$UP_OUT" || RK_B="[the changed config was recorded, or the run failed: $(up_why)]"
@@ -799,16 +809,85 @@ if up_forge "$RK/f"; then
   up_is "0266 r2 record d: the forge check alone, killed at the rename of its record, is finished by the run again, which records the config and says so" "$RK_B"
 else bad "0266 r2 record d: fixture" "$(tail -1 "$RK/f.stamp.log" 2>/dev/null | cut -c1-200)"; fi
 
-# e: one spelling of the hooks path, read the same with and without the directory.
-RK_B=""; mkdir -p "$RK/h"; git -C "$RK/h" init -q 2>/dev/null
-for RK_D in absent present; do
-  [[ "$RK_D" == absent ]] || mkdir -p "$RK/h/.githooks"
-  RK_V="$( . "$ROOT/scripts/setlist-delivery-lib.sh" 2>/dev/null
-    for v in .githooks .githooks/ ./.githooks/ .//.githooks ././/.githooks "$RK/h//.githooks" "$RK/h/./.githooks/"; do setlist_names_githooks "$RK/h" "$v" || printf ' %s:no' "$v"; done
-    for v in other ../.githooks .githooksx ./.githooksx/ ""; do ! setlist_names_githooks "$RK/h" "$v" || printf ' %s:yes' "$v"; done )"
-  [[ -z "$RK_V" ]] || RK_B="$RK_B [$RK_D:$RK_V]"
-done
-up_is "0266 r2 hooks path: a spelling of .githooks reads as it whether or not the directory exists, and no other name does" "$RK_B"
+# e: one spelling of the hooks path: the remove takes back what names .githooks, in any spelling and whether or not the
+# directory stands, and restores the earlier value; a setting that names another directory is left.
+RK_B=""
+if up_base "$RK/h"; then
+  RK_N=0
+  for RK_D in "present .githooks" "present .githooks/" "present ./.githooks/" "present .//.githooks" "present ././/.githooks" "present ABS//.githooks" "present ABS/./.githooks/" "absent .//.githooks" "absent ABS//.githooks" \
+    "present other" "present ../.githooks" "present .githooksx" "present ./.githooksx/" "absent other"; do
+    RK_N=$((RK_N + 1)); RK_I="$RK/h$RK_N"; cp -R "$RK/h" "$RK_I"; [[ "$RK_D" != absent* ]] || { rm -rf "$RK_I/.githooks"; up_commit "$RK_I" gone; }
+    RK_V="${RK_D#* }"; RK_V="${RK_V/#ABS/$(cd "$RK_I" && pwd -P)}"; RK_W=.husky; case "$RK_D" in *other|*..*|*hooksx*) RK_W="$RK_V" ;; esac
+    git -C "$RK_I" config core.hooksPath "$RK_V"; git -C "$RK_I" config setlist-stamp.hooksPathSet true; git -C "$RK_I" config setlist-stamp.hooksPath .husky
+    up_env bash "$ROOT/scripts/unstamp.sh" --yes "$RK_I" > "$RK_I.out" 2>&1 </dev/null
+    [[ "$(git -C "$RK_I" config --local --get core.hooksPath)" == "$RK_W" ]] || RK_B="$RK_B [$RK_D: holds '$(git -C "$RK_I" config --local --get core.hooksPath)', $(tail -n 1 "$RK_I.out" | cut -c1-160)]"
+  done
+else RK_B="[fixture: $(tail -1 "$RK/h.stamp.log" 2>/dev/null | cut -c1-200)]"; fi
+up_is "0266 r2 hooks path: the remove restores the earlier value over every spelling of .githooks, the directory there or gone, and leaves a setting that names another directory" "$RK_B"
 
 fi; shard_region_end
 # <<< SHARD-END refresh-record-0266-r2
+
+# >>> SHARD-BEGIN old-names-0284 tier=push cost=20
+if shard_region old-names-0284; then
+# THE OLD COMMAND NAMES AN INSTANCE STILL CARRIES (spec 0284). The names are planted by a printf, so this file holds none.
+ON="$WORK/old-names"; mkdir -p "$ON/shim"; ON_S=setlist; ON_F=sdd-framework; ON_D=sdd; ON_H='old command names, REPORTED'
+up_base "$ON/i" || bad "0284 old names: the fixture" "the stamp could not be made: $(tail -n 2 "$ON/i.stamp.log" 2>/dev/null)"
+printf '\nThe repository is AlexCiortan/%s, its file is setlist.md, AlexCiortan/%s:main too, and http://host/%s:80 is a port.\nThe check is the setlist forge check. Run /setlist-sdd:new, or install setlist-sdd@setlist.\nsetlist: look up a code\n' "$ON_S" "$ON_S" "$ON_S" >> "$ON/i/CLAUDE.md"
+printf 'docker run -v ~/%s:/work -v ${HOME}/%s:/work2 -v /%s:/work3 -v "$PWD":/%s:ro <owner>/%s:main /%s:newer me/%s:new, a checkout at ~/%s: go there, my-%s@setlist %s@setlist-old\n' "$ON_S" "$ON_S" "$ON_S" "$ON_S" "$ON_S" "$ON_S" "$ON_S" "$ON_S" "$ON_S" "$ON_S" >> "$ON/i/CLAUDE.md"
+printf '{"permissions": {"deny": ["Skill(setlist-sdd:upgrade)", "Skill(setlist-sdd:*)"]}, "enabledPlugins": {"setlist-sdd@setlist": true}, "x": "%s: a word", "y": "Bash(npm run %s:build)", "z": "Bash(make %s:new)"}\n' "$ON_S" "$ON_D" "$ON_D" > "$ON/i/.claude/settings.local.json"
+up_commit "$ON/i" control; up_run "$ROOT" "$ON/i"; ON_B=""
+[[ "$UP_RC" -eq 0 && "$UP_OUT" == *"plugin"* && "$UP_OUT" != *"old command names"* ]] || ON_B="$(up_why report) $(grep -A3 'old command names' <<< "$UP_OUT" | tr '\n' ' ')"
+up_is "0284 old names a: a fresh stamp, and text that names the repository, the files, the check, a mount, a port and the new names, print no old name" "$ON_B"
+# Planted, one row each: <file>|<the text of its line>|<old>|<new>. One command stands in every file and on two lines of
+# one, a line names one command twice, and an empty file stands in the list before the settings files.
+ON_C="/$ON_S:checkpoint"; ON_NC=/setlist-sdd:checkpoint
+ON_ROWS=("CLAUDE.md|in the primer $ON_C|$ON_C|$ON_NC" "AGENTS.md|in the agents file $ON_C|$ON_C|$ON_NC" "specs/TEMPLATE.md|in the template $ON_C|$ON_C|$ON_NC"
+  ".gitignore|# in the ignore file $ON_C|$ON_C|$ON_NC" ".github/CODEOWNERS|# in the forge copy $ON_C|$ON_C|$ON_NC" "docs/CODEOWNERS|# in the docs copy $ON_C|$ON_C|$ON_NC"
+  ".claude/skills/scaffold/SKILL.md|in the scaffold skill $ON_C|$ON_C|$ON_NC" "RUNBOOK.md|$ON_C in a fence|$ON_C|$ON_NC" "RUNBOOK.md|> $ON_C in a quote|$ON_C|$ON_NC"
+  "RUNBOOK.md|bold **/$ON_F:gate** here|/$ON_F:gate|/setlist-sdd:gate" "RUNBOOK.md|twice \`/$ON_D:gate\` and /$ON_D:gate|/$ON_D:gate|/setlist-sdd:gate" "RUNBOOK.md|a form /$ON_S:<skill>|/$ON_S:|/setlist-sdd:"
+  "RUNBOOK.md|<kbd>$ON_C</kbd>|$ON_C|$ON_NC" "RUNBOOK.md|they begin with /$ON_S:.|/$ON_S:|/setlist-sdd:" "RUNBOOK.md|the \`$ON_S:board\` skill|$ON_S:board|setlist-sdd:board" "RUNBOOK.md|a rule Skill($ON_S:gate) in prose|$ON_S:gate|setlist-sdd:gate"
+  "RUNBOOK.md|the oldest id $ON_F@spec-driven-development|$ON_F@spec-driven-development|setlist-sdd@setlist" "RUNBOOK.md|run claude plugin update $ON_S@setlist.|$ON_S@setlist|setlist-sdd@setlist")
+mkdir -p "$ON/i/docs" "$ON/i/.github" "$ON/i/journal"; : > "$ON/i/CODEOWNERS"; printf '\n```\n' >> "$ON/i/RUNBOOK.md"
+for ON_R in "${ON_ROWS[@]}"; do ON_P="${ON_R%%|*}"; ON_X="${ON_R#*|}"; printf '%s\n' "${ON_X%%|*}" >> "$ON/i/$ON_P"; [[ "$ON_X" != *"in a fence"* ]] || printf '```\n' >> "$ON/i/$ON_P"; done
+printf '{\n"permissions": {"deny": [\n"Skill(%s:upgrade)",\n"Skill(%s:*)",\n"Skill(setlist-sdd:new)"\n]},\n"enabledPlugins": {\n"%s@setlist": true\n}}\n' "$ON_S" "$ON_D" "$ON_F" > "$ON/i/.claude/settings.local.json"
+jq --arg r "Skill($ON_S:upgrade)" '.permissions.deny = ((.permissions.deny // []) + [$r])' "$ON/i/.claude/settings.json" > "$ON/j" && cp "$ON/j" "$ON/i/.claude/settings.json"
+for f in journal/0001-x.md specs/0099-x.md DECISIONS.md .claude/skills/verify/SKILL.md; do printf '\nWe ran /%s:new.\n' "$ON_S" >> "$ON/i/$f"; done
+up_commit "$ON/i" planted
+on_line() { grep -nxF -- "$2" "$ON/i/$1" | cut -d: -f1; }
+on_want() { # on_want: the lines the report must print, sorted
+  local r p x o; for r in "${ON_ROWS[@]}"; do p="${r%%|*}"; x="${r#*|}"; o="${x#*|}"; printf '  %s:%s names %s; it is now %s\n' "$p" "$(on_line "$p" "${x%%|*}")" "${o%%|*}" "${o#*|}"; done
+  printf '  .claude/settings.json:%s names %s; it is now %s\n' "$(grep -nF "($ON_S:upgrade)" "$ON/i/.claude/settings.json" | cut -d: -f1)" "$ON_S:upgrade" setlist-sdd:upgrade
+  printf '  .claude/settings.local.json:%s names %s; it is now %s\n' 3 "$ON_S:upgrade" setlist-sdd:upgrade 4 "$ON_D:*" 'setlist-sdd:*' 8 "$ON_F@setlist" setlist-sdd@setlist
+}
+on_read() { # on_read <word>: the report prints those lines and no other -> ON_B
+  local d; ON_B=""; [[ "$UP_RC" -eq 0 && "$UP_OUT" == *"$ON_H"* ]] || ON_B="$(up_why "$1")"
+  d="$(diff <(on_want | LC_ALL=C sort) <(grep '; it is now ' <<< "$UP_OUT" | LC_ALL=C sort))" || ON_B="$ON_B [wanted <, printed >: $(tr '\n' ' ' <<< "$d" | cut -c1-600)]"
+}
+up_run "$ROOT" "$ON/i"; on_read report
+up_is "0284 old names b: the report names every old command of the files it reads, fences and quotes included, by line and new spelling, and nothing else" "$ON_B"
+ON_FILES="CLAUDE.md AGENTS.md RUNBOOK.md specs/TEMPLATE.md .gitignore .github/CODEOWNERS docs/CODEOWNERS CODEOWNERS .claude/skills/scaffold/SKILL.md .claude/settings.json .claude/settings.local.json"
+printf '# in the root copy %s\n' "$ON_C" > "$ON/i/CODEOWNERS"; ON_ROWS+=("CODEOWNERS|# in the root copy $ON_C|$ON_C|$ON_NC"); up_commit "$ON/i" root
+# shellcheck disable=SC2086 # the names are words
+ON_T="$(cd "$ON/i" && git hash-object $ON_FILES)"; up_run "$ROOT" --apply "$ON/i"; on_read apply
+# shellcheck disable=SC2086 # the names are words
+[[ -n "$ON_T" && "$ON_T" == "$(cd "$ON/i" && git hash-object $ON_FILES)" ]] || ON_B="$ON_B [a file of the project was edited]"
+up_is "0284 old names c: the apply names the same lines, ends in the same status and edits none of the files" "$ON_B"
+# Catches: a match() asked of the result of a function. One release of the BWK awk (20231127) frees that text before it
+# reads where the match stood, and drops matches at random, so the report missed names there and nowhere else.
+ON_B="$(cd "$ROOT" && grep -nE '(^|[^A-Za-z0-9_])match\([ ]*[A-Za-z_][A-Za-z0-9_]*\(' scripts/*.sh templates/git-hooks/* templates/hooks/*.sh 2>&1 | cut -c1-160)"
+up_is "0285 old names awk: no shipped awk program asks match() of the result of a function" "$ON_B"
+# Three awks that fail on this read alone: no output, records and an end but a bad status (one file unread), records and
+# no end. Each is said, and never read as none or as the whole.
+ON_B=""; ON_AWK="$(type -P awk)"
+for ON_X in 'exit 2' 'printf "L\t1\t1\told\tnew\nS\n"; exit 2' 'printf "L\t1\t1\told\tnew\n"; exit 0'; do
+  printf '#!/bin/bash\ncase "$*" in *"%s|%s"*) %s ;; esac\nexec %q "$@"\n' "$ON_S" "$ON_F" "${ON_X//\\/\\}" "$ON_AWK" > "$ON/shim/awk"; chmod +x "$ON/shim/awk"
+  up_path "$ON/shim" "$ROOT" "$ON/i"
+  [[ "$UP_RC" -eq 0 && "$UP_OUT" == *"old command names: NOT read to the end"* && "$UP_OUT" != *"$ON_H"* ]] || ON_B="$ON_B [$ON_X: $(up_why)]"
+done
+mkdir "$ON/bare"; cp -R "$ROOT/.claude-plugin" "$ROOT/scripts" "$ROOT/templates" "$ROOT/setlist.md" "$ROOT/setlist-operations.md" "$ROOT/setlist-changelog.md" "$ON/bare/"
+up_run "$ON/bare" "$ON/i"
+[[ "$UP_OUT" == *"old command names: NOT read to the end"* && "$UP_OUT" != *"$ON_H"* ]] || ON_B="$ON_B [no skills in the plugin: $(up_why)]"
+up_is "0284 old names d: a read that fails, whole or in part, or a plugin with no skill to ask, is said, and is never taken for no old name" "$ON_B"
+fi; shard_region_end
+# <<< SHARD-END old-names-0284

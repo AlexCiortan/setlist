@@ -46,7 +46,7 @@ f63_unread() { # f63_unread <label> <code>: the check stopped, gave no verdict a
   [[ "$S36_RC" -eq 2 && -z "$S36_TOK" && "$S36_ERR" == *"[$2]"* ]] || F62_BAD="$F62_BAD [$1: $(s36_fwhy)]"
 }
 
-# >>> SHARD-BEGIN read-check-0263 cost=10
+# >>> SHARD-BEGIN read-check-0263 tier=push cost=14
 if shard_region read-check-0263; then
 printf '\n== a read that fails: the forge check (spec 0263) ==\n'
 F6="$WORK/f63c"; mkdir -p "$F6"; F62_I="$F6/i"; s36_full "$F62_I" 'profile=full\ntrunk=main\n'
@@ -88,7 +88,7 @@ s36_verdict "0263 check f: a merge git reports and did not make stops the check,
 fi; shard_region_end
 # <<< SHARD-END read-check-0263
 
-# >>> SHARD-BEGIN read-hooks-0263 cost=27
+# >>> SHARD-BEGIN read-hooks-0263 tier=slow cost=41
 if shard_region read-hooks-0263; then
 printf '\n== a read that fails: the hooks and the audit (spec 0263) ==\n'
 F6="$WORK/f63h"; mkdir -p "$F6"; F62_I="$F6/i"; s36_full "$F62_I" 'profile=full\ntrunk=main\n'
@@ -198,7 +198,7 @@ s36_verdict "0263 hooks q: a trunk whose case could not be compared is not anoth
 fi; shard_region_end
 # <<< SHARD-END read-hooks-0263
 
-# >>> SHARD-BEGIN read-stamp-0263 cost=29
+# >>> SHARD-BEGIN read-stamp-0263 tier=slow cost=58
 if shard_region read-stamp-0263; then
 printf '\n== a read that fails: the stamp (spec 0263) ==\n'
 F6="$WORK/f63s"; mkdir -p "$F6"
@@ -238,9 +238,12 @@ s36_verdict "0263 stamp e: a session hook arrives whole or not at all, and a sta
 F62_BAD=""; F62_N="$(jq -r '.files | length' "$F62_S/.claude/stamp-record.json" 2>/dev/null)"; [[ "${F62_N:-0}" -gt 0 ]] || F62_BAD="[no record of the stop]"
 s36_refresh "$F62_S"; [[ "$S36_RC" -ne 0 || "$S36_OUT" == *scope-hook* ]] || F62_BAD="$F62_BAD [the report reads it as whole: $(s36_why)]"
 cp -R "$F62_S" "$F62_S.r"; s36_refresh "$F62_S.r" --apply; [[ "$S36_RC" -ne 0 || "$S36_OUT" == *scope-hook* ]] || F62_BAD="$F62_BAD [the refresh reads it as whole: $(s36_why)]"
-printf 'mine\n' > "$F62_S/.claude/mine.md"; s36_unstamp "$F62_S" --yes; f63_want "the remove" 0
+printf 'mine\n' > "$F62_S/.claude/mine.md"; F62_O="$(git -C "$F62_S" status --porcelain -uall | tr '\n' ' ')"
+s36_unstamp "$F62_S" --yes; f63_want "the remove beside the note of the stopped run" 1 "[ST-RUN-STOPPED]"
+[[ "$F62_O" == "$(git -C "$F62_S" status --porcelain -uall | tr '\n' ' ')" ]] || F62_BAD="$F62_BAD [the refused remove changed the tree]"
+rm -f "$F62_S/.claude/setlist-run.json"; s36_unstamp "$F62_S" --yes; f63_want "the remove" 0
 F62_N="$(git -C "$F62_S" status --porcelain -uall | grep -v '^?? specs/' | tr '\n' ' ')"; [[ "$F62_N" == "?? .claude/mine.md ?? .claude/status.json " ]] || F62_BAD="$F62_BAD [after the remove: $F62_N]"
-s36_verdict "0263 stamp f: the record a stopped stamp leaves is taken out by the remove, with nothing else, and is never read as a whole instance in silence" "$F62_BAD"
+s36_verdict "0263 stamp f: the record a stopped stamp leaves is taken out by the remove once its note is deleted, with nothing else, and is never read as a whole instance in silence" "$F62_BAD"
 F62_BAD=""; F62_D="$F6/case"; f62_add "$F62_D"; f62_cfg "$F62_D" '.trunk = "Main"'; s36_commit "$F62_D" Main; F62_O="$(s36_snap "$F62_D")"
 # On a disk that does not fold case Main is no branch, so a list that came empty leaves the grow refused for that
 for F62_T in fail empty; do F62_C=ST-GIT-FAILED; [[ "$F62_T" == fail || -e "$F62_D/.GIT" ]] || F62_C=ST-GROW-FORGE
@@ -270,7 +273,7 @@ s36_verdict "0263 stamp l: a record that is no JSON is named and left, and the s
 fi; shard_region_end
 # <<< SHARD-END read-stamp-0263
 
-# >>> SHARD-BEGIN read-after-0263 cost=100
+# >>> SHARD-BEGIN read-after-0263 tier=slow cost=182
 if shard_region read-after-0263; then
 printf '\n== a read that fails: the refresh and the remove (spec 0263) ==\n'
 F6="$WORK/f63r"; mkdir -p "$F6"; F62_I="$F6/i"; s36_full "$F62_I" 'profile=full\ntrunk=main\n'; printf 'n\n' > "$F62_I/docs/n.md"; s36_commit "$F62_I" later
@@ -290,7 +293,7 @@ for F62_T in fail empty; do
   for F62_N in specs/STATUS.md specs/TEMPLATE.md .claude/status.json $F62_L; do [[ ! -e "$F62_O/$F62_N" || -e "$F62_D/$F62_N" ]] || F62_BAD="$F62_BAD [$F62_T: $F62_N is gone]"; done
 done
 ! grep -qF -e '-F -- specs/STATUS.md' "$ROOT/scripts/unstamp.sh" || F62_BAD="$F62_BAD [the remove greps specs/STATUS.md by name again: aim a shim at that call]"
-f63_shim "$F6/rowg.s" grep two ''; f63_un rowg; f63_hit grep "$F6/rowg.s" grep
+f63_shim "$F6/rowg.s" grep two ''; F62_D="$F6/rowg"; cp -R "$F62_I" "$F62_D"; printf '# mine\n' >> "$F62_D/.githooks/pre-commit"; PATH="$F6/rowg.s:$PATH" s36_unstamp "$F62_D" --yes; f63_hit grep "$F6/rowg.s" grep
 for F62_N in specs/STATUS.md specs/TEMPLATE.md .claude/status.json; do [[ ! -e "$F62_I/$F62_N" || -e "$F62_D/$F62_N" ]] || F62_BAD="$F62_BAD [grep: $F62_N is gone]"; done
 mkdir -p "$F6/plain.s"; f63_un plain; f63_want "the plain remove" 0 "specs/"; [[ -e "$F62_D/specs/STATUS.md" && ! -e "$F62_D/.githooks" && ! -e "$F62_D/.claude/stamp-record.json" ]] || F62_BAD="$F62_BAD [the plain remove left: $(f62_left "$F62_D" | cut -c1-200)]"
 s36_verdict "0263 after a: the remove keeps the inventory, the template and the status record whatever tool fails, and a plain remove is unchanged" "$F62_BAD"
@@ -321,7 +324,7 @@ F62_BAD=""; f63_shim "$F6/dead.s" git fail ""; f63_un dead; f63_want "the remove
 PATH="$F6/dead.s:$PATH" s36_refresh "$F62_I"; f63_want "the report" 1 "[ST-TOOL-MISSING]"
 f63_shim "$F6/hash.s" git empty "hash-object --no-filters~~/.githooks/pre-push"; f63_un hash; f63_want "one file" 4 "not finished"; [[ -e "$F62_D/.claude/stamp-record.json" ]] || F62_BAD="$F62_BAD [one file: the record is gone]"
 for F62_T in "--get core.hooksPath" "--get setlist-stamp.mergeFfSet" "--show-toplevel"; do f63_shim "$F6/set${#F62_T}.s" git fail "$F62_T"; f63_un "set${#F62_T}"; f63_want "$F62_T" 4 "not finished"; [[ -e "$F62_D/.claude/stamp-record.json" ]] || F62_BAD="$F62_BAD [$F62_T: the record is gone]"; done
-f63_shim "$F6/word.s" jq fail '. + "|"'; f63_un word; [[ "$S36_RC" -ne 0 && "$S36_OUT" == *"[ST-"* ]] || F62_BAD="$F62_BAD [a name unread: $(s36_why)]"
+f63_shim "$F6/word.s" jq fail '. + "|"'; f63_un word; [[ "$S36_RC" -eq 4 && "$S36_OUT" == *"could not be decoded"* && -e "$F62_D/.claude/stamp-record.json" ]] || F62_BAD="$F62_BAD [a name unread: $(s36_why)]"
 s36_verdict "0263 after e: a remove or a refresh under a dead git says so, and one that could not read a file or a setting keeps its record" "$F62_BAD"
 F62_BAD=""; F62_D="$F6/wired"; cp -R "$F62_I" "$F62_D"; jq '(.hooks.PreToolUse[] | select(.matcher == "Bash|PowerShell") | .matcher) = "Bash"' "$F62_D/.claude/settings.json" > "$F62_D.j"; cat "$F62_D.j" > "$F62_D/.claude/settings.json"; s36_commit "$F62_D" half
 cp -R "$F62_D" "$F62_D.2"; s36_refresh "$F62_D" --apply; f63_want "the plain refresh" 3; f63_shim "$F6/wire" jq empty "--arg tool PowerShell"; PATH="$F6/wire:$PATH" s36_refresh "$F62_D.2" --apply; f63_want "the query empty" 3 "[ST-REFRESH-INCOMPLETE]"
@@ -391,9 +394,9 @@ F62_BAD=""; F62_S="${S36_ANS}mode=retrofit\nprofile=solo\nsrc_role=src\ntests_ro
 F62_D="$F6/g-behind"; cp -R "$F6/fa" "$F62_D"; printf 'u\n' > "$F62_D/docs/u.md"; s36_commit "$F62_D" up; F62_C="$(git -C "$F62_D" rev-parse HEAD)"; git -C "$F62_D" checkout -q -b grow HEAD~1; git -C "$F62_D" branch -f main HEAD; git -C "$F62_D" update-ref refs/remotes/origin/main "$F62_C"
 for F62_T in fail empty; do f63_held "a trunk behind origin, the list $F62_T" ST-GROW-FORGE ST-GIT-FAILED git "$F62_T" 'for-each-ref --sort=-refname' "$F62_S"; done; f63_held "a trunk behind origin, the ancestry" ST-GROW-FORGE - git empty 'merge-base' "$F62_S"
 F62_D="$F6/s-feat"; s36_seed "$F62_D"; git -C "$F62_D" checkout -q -b feat; for F62_T in fail empty; do f63_held "no trunk answer on a feature branch, $F62_T" ST-ANSWER-INVALID - git "$F62_T" 'for-each-ref --format=%(refname) refs/heads/' "${S36_ANS}mode=retrofit\n"; done
-for F62_T in fail empty; do f63_held "no trunk answer, the branch checked out, $F62_T" ST-ANSWER-INVALID ST-GIT-FAILED git "$F62_T" 'symbolic-ref -q --short HEAD' "${S36_ANS}mode=retrofit\n"; done
+for F62_T in fail empty; do f63_held "no trunk answer, the branch checked out, $F62_T" ST-ANSWER-INVALID ST-GIT-FAILED git "$F62_T" 'symbolic-ref -q HEAD' "${S36_ANS}mode=retrofit\n"; done
 F62_D="$F6/s-dev"; s36_seed "$F62_D"; git -C "$F62_D" update-ref refs/remotes/origin/dev HEAD; git -C "$F62_D" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/dev
-for F62_T in fail empty; do f63_shim "$F6/dev-$F62_T" git "$F62_T" 'symbolic-ref -q --short refs/remotes/origin/HEAD'
+for F62_T in fail empty; do f63_shim "$F6/dev-$F62_T" git "$F62_T" 'symbolic-ref -q refs/remotes/origin/HEAD'
   for F62_C in full forge; do PATH="$F6/dev-$F62_T:$PATH" s36_stamp "$F62_D" "${S36_ANS}mode=retrofit\nprofile=$F62_C\n"; f63_want "the default branch of origin, $F62_C $F62_T" 1 "[ST-GIT-FAILED]" "Nothing has been written"; done
   [[ -e "$F6/dev-$F62_T/git.hit" ]] || F62_BAD="$F62_BAD [origin/HEAD $F62_T: the fault met no call]"; done
 F62_D="$F6/u-noaudit"; cp -R "$F62_I" "$F62_D"; jq '.mode = "forge"' "$F62_D/.claude/stamp-record.json" > "$F62_D.j"; cat "$F62_D.j" > "$F62_D/.claude/stamp-record.json"; git -C "$F62_D" rm -q -f .claude/hooks/trunk-audit.sh; s36_commit "$F62_D" rec; f63_held "a forge record over the hooks" ST-FORGE-RECORD-KEPT - grep two 'setlist pre-push' unstamp
@@ -419,3 +422,111 @@ f63_run - dfl bash "$F6/tree/scripts/unstamp.sh" --yes "$F62_I"; [[ "$S36_RC" -n
 s36_verdict "0263 after t: a stamp or a remove that stops on an unset value does not end at 0" "$F62_BAD"
 fi; shard_region_end
 # <<< SHARD-END read-after-0263
+
+# >>> SHARD-BEGIN remove-reads-table-0271 tier=slow cost=230
+if shard_region remove-reads-table-0271; then
+printf '\n== the remove: every tool it calls, failing and printing nothing (spec 0271) ==\n'
+# ONE ROW PER CALL SITE of the plan and the apply of scripts/unstamp.sh and the library functions it calls: the tool,
+# a text its arguments carry there, and the fixture that reaches it. Each row runs twice under --yes, the tool failing
+# (status 5) and ending 0 with no output, and each run holds the one invariant of r71_inv (shard 37), never a sentence.
+# A fault that meets no call is red by name, so a call that moves or goes leaves a red row, never a silent one.
+T71="$WORK/remove-reads-table-0271"; mkdir -p "$T71"
+t71_fx() { # t71_fx <name>: the fixture, built once
+  local d="$T71/fx-$1"; [[ -d "$d" ]] && return 0
+  case "$1" in
+    base) r71_base "$d" ;;
+    kept) t71_fx base && cp -R "$T71/fx-base" "$d" && printf '\n' >> "$d/.claude/settings.json" && r71_commit "$d" kept ;;
+    hook) t71_fx base && cp -R "$T71/fx-base" "$d" && printf '\n# mine\n' >> "$d/.githooks/pre-commit" && r71_commit "$d" hook ;;
+    bak) t71_fx base && cp -R "$T71/fx-base" "$d" && printf 'a\n' > "$d/.claude/a.setlist-backup" && printf 'b\n' > "$d/.claude/b.setlist-backup" && r71_commit "$d" bak ;;
+    arec) t71_fx base && cp -R "$T71/fx-base" "$d" && mkdir -p "$d/.git/setlist" && printf 'x\n' > "$d/.git/setlist/audit-record" ;;
+    rec) t71_fx base && cp -R "$T71/fx-base" "$d" && git -C "$d" config setlist-stamp.hooksPathSet true && git -C "$d" config setlist-stamp.hooksPath .own ;;
+    chain) t71_fx base && cp -R "$T71/fx-base" "$d" && git -C "$d" config --remove-section setlist-stamp \
+             && jq '.hooks_chain = "$GIT_DIR/hooks"' "$d/.claude/sdd.json" > "$d.j" && cat "$d.j" > "$d/.claude/sdd.json" && r71_commit "$d" chain ;;
+    crlf) t71_fx base && git clone -q -c core.autocrlf=true "$T71/fx-base" "$d" 2>/dev/null && git -C "$d" config user.email crlf@x.test && git -C "$d" config user.name crlf ;;
+    norec) rm_norec "$d" && r71_commit "$d" norec ;;
+    forge) s36_add "$d" ;;
+    forgehook) t71_fx forge && cp -R "$T71/fx-forge" "$d" && mkdir -p "$d/.githooks" && printf '#!/bin/sh\nexit 0\n' > "$d/.githooks/pre-push" && r71_commit "$d" own-pre-push ;;
+  esac
+}
+# tool;text;fixture (a text ~or~ a text: either; @nth:K@ the K-th call that carries it, where an earlier site carries
+# the same arguments; @ROOT@ the plugin tree): the plan's reads, then the apply's writes and their reads back
+T71_ROWS='dirname;unstamp.sh;base
+jq;-n 1;base
+jq;-r .[];base
+git;-t blob --stdin;base
+jq;.record == 1;base
+jq;.mode == "forge";forge
+jq;fromjson~or~.[0].mode == "forge";forge
+jq;known;forge
+jq;length == 1;forge
+git;--get core.hooksPath;forge
+grep;setlist pre-push;forgehook
+jq;.roles[$k];base
+jq;. + "|";base
+jq;keys[] | @json;base
+jq;.files[$p];base
+cut;-f1;base
+git;--no-filters;base
+git;@nth:1@--no-filters -- @ROOT@/;base
+awk;ENVIRON["SLH_P"];norec
+awk;NF != 4;norec
+git;--show-toplevel;base
+git;@nth:1@--show-toplevel;base
+git;@nth:2@--show-toplevel;base
+git;--show-toplevel;norec
+git;--path=;crlf
+git;ls-files -s;crlf
+find;setlist-backup;bak
+sort;-z;bak
+tr;\001-\037\177;base
+find;! -type d;base
+grep;-qF;kept
+jq;.dirs | type;base
+jq;.dirs[];base
+find;-maxdepth 1;base
+jq;.plugin.version;norec
+head;-n 1;norec
+git;--is-inside-work-tree;base
+git;--git-dir;base
+git;--git-common-dir;base
+jq;hooks_chain;chain
+git;-z --get;base
+grep;setlist-hook-lib.sh;hook
+git;--unset-all;base
+git;config --local core.hooksPath .own;rec
+rm;audit-record;arec
+rm;AGENTS.md;base
+rmdir;--;base
+git;@nth:2@-z --get core.hooksPath;base
+git;@nth:2@-z --get merge.ff;base
+git;@nth:3@-z --get core.hooksPath;base
+git;@nth:3@-z --get merge.ff;base
+git;@nth:4@-z --get core.hooksPath;base
+git;--remove-section;base
+git;--get-regexp;base
+lsof;-d cwd;session
+sed;s/^n//p;session'
+T71_BAD=""; T71_N=0; T71_ROOT="$(cd "$ROOT" && pwd -P)" # the remove resolves its own tree, so a tree behind a link is named as it names it
+while IFS=';' read -r T71_T T71_X T71_F; do
+  [[ -n "$T71_T" ]] || continue
+  T71_X="${T71_X//@ROOT@/$T71_ROOT}" # a call site told from another of the same arguments by the path it reads
+  T71_S=""; if [[ "$T71_F" == session ]]; then
+    # the session directory is read by lsof only where /proc does not answer for it
+    [[ ! -e "/proc/$$/cwd" ]] || { skip "0271 table: $T71_T $T71_X: this host reads the session directory from /proc, so lsof is not called"; continue; }
+    T71_F=base; T71_S=1
+  fi
+  t71_fx "$T71_F" || { T71_BAD="$T71_BAD [fixture $T71_F]"; continue; }
+  [[ -f "$T71/plain-$T71_F.list" ]] || { r71_plain "$T71/fx-$T71_F" "$T71/plain-$T71_F"; printf '%s\n' "$R71_PLAIN" > "$T71/plain-$T71_F.list"; }
+  T71_PL="$(cat "$T71/plain-$T71_F.list")"
+  for T71_M in fail empty; do
+    T71_N=$((T71_N + 1)); T71_D="$T71/r$T71_N"
+    r71_prep "$T71/fx-$T71_F" "$T71_D"; r71_shim "$T71_D.s" "$T71_T" "$T71_M" "$T71_X"
+    if [[ -n "$T71_S" ]]; then R71_RC=0; R71_OUT="$(cd "$T71" && PATH="$T71_D.s:$PATH" env -u CLAUDE_CONFIG_DIR -u CLAUDE_PLUGIN_ROOT GIT_CONFIG_NOSYSTEM=1 CLAUDECODE=1 CLAUDE_PID=$$ bash "$ROOT/scripts/unstamp.sh" --yes "$T71_D" 2>&1 </dev/null)" || R71_RC=$?
+    else r71_run "$T71_D.s" --yes "$T71_D"; fi
+    [[ -e "$T71_D.s/$T71_T.hit" ]] || T71_BAD="$T71_BAD [$T71_T $T71_X $T71_M: the fault met no call]"
+    R71_BAD=""; r71_inv "$T71_D" "$T71_T $T71_X $T71_M ($T71_F)" "$T71_PL"; T71_BAD="$T71_BAD$R71_BAD"
+  done
+done <<< "$T71_ROWS"
+s36_verdict "0271 table: each tool the remove calls, failing or printing nothing, ends 0 only with every file read and the plan whole, 4 with the record kept, or as it stood ($T71_N runs)" "$T71_BAD"
+fi; shard_region_end
+# <<< SHARD-END remove-reads-table-0271

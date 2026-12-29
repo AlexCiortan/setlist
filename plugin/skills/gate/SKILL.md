@@ -7,7 +7,7 @@ argument-hint: "[which transition, e.g. gate 1 to 2]"
 
 You are running a stage-gate transition session. This is a planning-only
 session: no src or tests edits. Gates are evidence-gated, never time-gated.
-The five steps below are the whole session. For what they do not carry, a
+For what the five steps do not carry, a
 gated-off stage's reference designs and runway file, a stage playbook, the
 release-readiness sweep on a launch row, or recording outside feedback, read
 the edition's Part: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" 7b`. On
@@ -16,17 +16,14 @@ any conflict the edition wins.
 ## The five steps, in order
 
 1. **Re-ground and scan.** Read STATUS.md, ROADMAP.md (the gate and the next
-   stage's table), and the DECISIONS.md index. Run /setlist:validate and
+   stage's table), and the DECISIONS.md index. Run /setlist-sdd:validate and
    report findings. Compare `specs/` against the inventory. Confirm the tree
-   is clean and the trunk is green and integrable (invariant (a)). A gate asks
-   whether the trunk is HEALTHY, never whether it has been released. What
-   users run is invariant (b), it is allowed to lag the trunk by design, and
-   failing a gate on it would block planning on a release that was never owed.
+   is clean and the trunk is green and integrable (invariant (a)); an
+   unreleased trunk (invariant (b)) fails no gate.
    Skim the Closing reports of specs closed since the last transition
-   (deviations and follow-ups only). Where a design surface exists, read its
-   committed record, `docs/design/INDEX.md` and the redlines locked since the
-   last transition, for drift. The repo as it exists is the ground truth, and
-   the roadmap's assumptions are not.
+   (deviations and follow-ups only). Where a design surface exists, read
+   `docs/design/INDEX.md` and the redlines locked since the
+   last transition, for drift.
 2. **Verify the gate, leg by leg.** Quote each leg and state PASS or FAIL with
    evidence, verified live this session (gates re-run in this session). Usage
    and desire legs are answered by the human and taken as the evidence; never
@@ -37,8 +34,7 @@ any conflict the edition wins.
    model it resolved to, its tokens, and its cost where the harness reports
    one. Where no subagent can be started, run it yourself, once, and say so in
    that line. A delegated run is never a fork, which runs on this session's
-   model; the journal line's model field is the check. If ANY leg fails: stop.
-   A failed gate is a finding to act on, and arguing with it is no move. Name
+   model. If ANY leg fails: stop, and do not argue with it. Name
    the smallest work that addresses the failing leg as the next action and end
    the session.
 3. **Reconcile the next stage's backlog.** For each row: keep, amend the
@@ -53,7 +49,7 @@ any conflict the edition wins.
 5. **Close on one commit:** the reconciled ROADMAP, the new spec, STATUS.md
    (phase line, inventory row, named next action), and a journal entry
    carrying the gate evidence and reconciliation decisions. Then
-   /setlist:checkpoint opens the spec branch.
+   /setlist-sdd:checkpoint opens the spec branch.
 
 A gate that reverses a standing constraint (for example "no backend") gets a
 dedicated heavyweight planning session on the escalation tier of the model
@@ -61,5 +57,4 @@ ladder, not this standard flow.
 
 ## Gotchas (field-observed)
 
-None recorded yet for this surface. Entries come from dogfood runs and
-instance journals; nothing lands here without a real observed occurrence.
+None observed yet.

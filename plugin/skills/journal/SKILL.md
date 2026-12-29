@@ -1,13 +1,10 @@
 ---
 name: journal
-description: Write the numbered journal entry for a substantive session (raw notes, what surprised you, no narrative smoothing)
+description: Use when a substantive session in a Setlist project ends, such as a long build, a planning decision or a QA pass with real issues. Use it too when asked what to write down about a session, or whether an entry is owed.
 argument-hint: "[session subject, e.g. spec 0042 build]"
 ---
 
-Write the journal entry for this session. This file carries an ordinary entry
-whole. For the provenance banner's exact form when historical text moves into
-an entry, read the edition's Part: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/part.sh" 4`.
-On any conflict the edition wins.
+Write the journal entry for this session. On any conflict the edition wins.
 
 ## When an entry is owed
 
@@ -17,8 +14,7 @@ transition. Not a five-minute chore. Substantive work done on another surface
 (the design project) lands as a companion entry, numbered in the same
 sequence, written from that surface's own record. Any deliberate deviation
 from the declared working mode (a model experiment, a process trial) gets one
-line stating the intent: the repo cannot tell drift from experiment; that
-line can.
+line stating the intent.
 
 ## The entry
 
@@ -30,27 +26,25 @@ line can.
   what you would change about the spec with hindsight. Nothing in the entry
   substitutes for the STATUS.md, Closing-report, or ADR updates the session
   already owes.
-- Style: raw notes, no narrative smoothing, no em-dashes (as everywhere).
+- Style: raw notes, no narrative smoothing, under the instance's own style rule.
   Sections like "the actual session," "what surprised me," "what the spec got
   right / was silent on," "what I'd change in the spec now." Candid about
-  what did not work. Audience: future-you and future sessions only.
+  what did not work.
 - Historical text relocated into an entry moves verbatim under a dated
-  provenance banner; never edit the moved text.
+  provenance banner stating where it came from and anything now known to be
+  stale; never edit the moved text.
 - Update the STATUS.md pointer to the latest journal entry in the same
   commit.
 
 ## Gotchas (field-observed)
 
-- Session narratives are not evidence. Agent accounts of hook and gate
-  interactions have confabulated (a whole-command deny narrated as a partial
-  success). When an entry records an enforcement event, write what the repo
+- Session narratives are not evidence. When an entry records an enforcement
+  event, write what the repo
   shows (branch, status, checksums) and leave out the session's own account.
-- Name the scanner accurately when an entry records one. A scan that matches
-  token-shaped strings is a token-shape scan, not a secret scan; writing the
-  stronger name into the record is how a later reader inherits a guarantee
-  nobody made. The same goes for "the suite passed" when what ran was a subset.
-- Quoted history keeps its punctuation. Pasted verifier output, upstream text
-  and relocated documents are evidence of what was written then; the em-dash
-  rule is forward-only and governs what this project writes now. Do not
-  "correct" quoted material into compliance, and if a path must hold such
-  content verbatim, scope the scan by path rather than weakening it.
+- Name a check for what it ran: a scan that matches
+  token-shaped strings is not a secret scan, and "the suite passed" is not
+  what a subset showed.
+- Quoted history (pasted verifier output, upstream text, relocated documents)
+  keeps its punctuation: never correct it; the em-dash rule is forward-only.
+  Where the scan would refuse it, list the path in `scan_exclusions` in
+  `.claude/sdd.json`, which takes that path out of the em-dash and secret scans.

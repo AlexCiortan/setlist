@@ -3,6 +3,6 @@
 .env.*
 !.env.example
 
-# Never exclude .claude/: it is part of the framework instance (/setlist:validate checks this).
+# Never exclude .claude/: it is part of the framework instance (/setlist-sdd:validate checks this).
 
 # /scaffold appends the stack-specific lines (build output, dependency dirs, caches).

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Field reports are the framework's fuel, and a refusal is the most useful one: every message the hooks print carries a bracketed code, the refusal index (Appendix D of setlist-operations.md) gives each code's first sentence and, for a refusal, the Next line that clears it, and the code plus the command that drew it is usually enough to reproduce. Paste, do not paraphrase.
+        Field reports are the framework's fuel, and a refusal is the most useful one: every message the hooks print carries a bracketed code, the refusal index (Appendix D of setlist-operations.md) lists every code, and the code plus the command that drew it is usually enough to reproduce. Paste, do not paraphrase.
   - type: dropdown
     id: platform
     attributes:

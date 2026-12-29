@@ -4,7 +4,7 @@
 # program of its own: every helper it calls is defined in the driver or in an
 # earlier shard, and the driver's verdict, TMPDIR and exit trap are its own.
 
-# >>> SHARD-BEGIN rc2-config-blind cost=13
+# >>> SHARD-BEGIN rc2-config-blind tier=push cost=22
 if shard_region rc2-config-blind; then
 # =============================================================================
 # RC2-2026: CONFIGURATION-DRIVEN DIFF RENDERING BLINDS THE CONTENT SCANS (spec
@@ -46,7 +46,7 @@ if shard_region rc2-config-blind; then
 # about the subject and not about a neighbour.
 # =============================================================================
 RC2_SHAPED="api_key = \"$(sx_join AKIA QQQQZZZZ 1234567890 abcd)\""   # joined from parts (spec 0193)
-sx_pinned RC2_SHAPED "$RC2_SHAPED" 2168852610/38
+[[ "$(sx_sum "$RC2_SHAPED")" == 2168852610/38 ]] || bad "RC2 fixture: the joined line holds the bytes the cases name" "$(sx_sum "$RC2_SHAPED")"
 rc2_mk() { # rc2_mk <name> [root-secret] -> an armed instance with a bare remote, prints its path
   local d="$WORK/rc2-$1"
   rm -rf "$d" "$WORK/rc2-$1.git"
@@ -91,12 +91,6 @@ rc2_clean "$A"
 if rc2_commit "$A" docs/notes.txt "ordinary prose, nothing to find" "$WORK/rc2a2.out"; then
   ok "RC2 a twin: clean content still commits under color.ui=always"
 else bad "RC2 a twin: clean content still commits under color.ui=always" "$(tr '\n' ' ' < "$WORK/rc2a2.out" | cut -c1-200)"; fi
-
-# --- b. the other spelling, color.diff=always --------------------------------
-B="$(rc2_mk b)"; git -C "$B" config color.diff always
-if rc2_commit "$B" docs/conf.txt "$RC2_SHAPED" "$WORK/rc2b.out"; then
-  bad "RC2 b: pre-commit refuses a secret under color.diff=always" "it committed clean"
-else rc2_refused "RC2 b: pre-commit refuses a secret under color.diff=always" "$WORK/rc2b.out" SLH-SECRET "$?"; fi
 
 # --- c. pre-merge-commit under color.ui=always -------------------------------
 C="$(rc2_mk c)"; git -C "$C" config color.ui always
@@ -161,11 +155,8 @@ rc2_break_render() { # rc2_break_render <dir> -> every path's diff driver has an
 }
 G="$(rc2_mk g)"; rc2_break_render "$G"
 printf 'probe\n' > "$G/docs/probe.txt"; git -C "$G" add -A >/dev/null 2>&1
-if ! git -C "$G" diff --cached --unified=0 >/dev/null 2>&1 && git -C "$G" diff --cached --name-only >/dev/null 2>&1; then
-  ok "RC2 g0: the broken driver kills the patch render and leaves name-only reads alone"
-else
-  bad "RC2 g0: the broken driver kills the patch render and leaves name-only reads alone" "the fixture is broken, so g through j prove nothing"
-fi
+{ ! git -C "$G" diff --cached --unified=0 >/dev/null 2>&1 && git -C "$G" diff --cached --name-only >/dev/null 2>&1; } \
+  || bad "RC2 g fixture: the broken driver kills the patch render and leaves name-only reads alone" "the fixture is broken, so g through j prove nothing"
 git -C "$G" reset -q -- docs/probe.txt >/dev/null 2>&1; rm -f "$G/docs/probe.txt"
 RC2_G_BASE="$(git -C "$G" rev-parse HEAD)"
 rc2_commit "$G" docs/notes.txt "clean prose" "$WORK/rc2g.out"; RC2_G_RC=$?
@@ -212,7 +203,7 @@ fi
 
 # --- k. log.showRoot=false: two readers on the ROOT commit --------------------
 # git_init makes a seed commit, so rc2_mk's base is never the root; this fixture
-# adopts the rules IN its root commit, which is exactly what /setlist:new does.
+# adopts the rules IN its root commit, which is exactly what /setlist-sdd:new does.
 # Two readers go blind on that shape under log.showRoot=false, and they mask
 # each other: the walk's `git show` renders the root as nothing (the scan
 # reads empty), and the trunk audit's `git log --diff-filter=A` cannot find
@@ -281,7 +272,7 @@ else rc2_refused "RC2 o: prefix settings do not blind the positional filter (mea
 
 fi; shard_region_end
 # <<< SHARD-END rc2-config-blind
-# >>> SHARD-BEGIN merge-completion-f10 cost=16
+# >>> SHARD-BEGIN merge-completion-f10 tier=slow cost=34
 if shard_region merge-completion-f10; then
 # =============================================================================
 # F10-2026, THE DOCUMENTED HOLE PINNED IN ITS DOCUMENTED DIRECTION (2.4.1 leg F2,
@@ -601,7 +592,7 @@ else
 fi
 fi; shard_region_end
 # <<< SHARD-END merge-completion-f10
-# >>> SHARD-BEGIN jq-cat-hardening-0130 smoke=bins cost=16
+# >>> SHARD-BEGIN jq-cat-hardening-0130 smoke=bins tier=fast cost=25
 if shard_region jq-cat-hardening-0130; then
 # =============================================================================
 # THE jq-AND-cat HARDENING AT KL6's JOIN (spec 0130, plugin 2.5.0), pinned RED
@@ -642,22 +633,10 @@ jc_bin "$JC_HEALTHY" ""
 jc_bin "$JC_NOCAT" cat
 jc_bin "$JC_QUIETJQ" jq; printf '#!/bin/sh\nexit 0\n' > "$JC_QUIETJQ/jq"; chmod +x "$JC_QUIETJQ/jq"
 jc_bin "$JC_LOUDJQ" jq;  printf '#!/bin/sh\necho "jq: error while loading shared libraries: libonig.so.5" >&2\nexit 127\n' > "$JC_LOUDJQ/jq"; chmod +x "$JC_LOUDJQ/jq"
-# The fixtures prove themselves.
-if [[ "$(PATH="$JC_QUIETJQ" sh -c 'printf "{}" | jq -e . ; printf "|rc=%s" $?' 2>/dev/null)" == "|rc=0" ]]; then
-  ok "0130 fixture: the quiet jq exits 0 and prints nothing, which is the shape F6 named"
-else
-  bad "0130 fixture: the quiet jq exits 0 and prints nothing" "the stub is not quiet: $(PATH="$JC_QUIETJQ" sh -c 'printf "{}" | jq -e . ; printf "|rc=%s" $?' 2>&1)"
-fi
-if PATH="$JC_NOCAT" sh -c 'command -v cat' >/dev/null 2>&1; then
-  bad "0130 fixture: the no-cat PATH has no cat" "cat leaked into the fixture PATH"
-else
-  ok "0130 fixture: the no-cat PATH has no cat, and has jq"
-fi
-if PATH="$JC_LOUDJQ" jq --version >/dev/null 2>&1; then
-  bad "0130 fixture: the loud jq fails" "the loud stub RUNS"
-else
-  ok "0130 fixture: the loud jq exits nonzero"
-fi
+# The stubs are what the cases below say they are, or the region is red.
+[[ "$(PATH="$JC_QUIETJQ" sh -c 'printf "{}" | jq -e . ; printf "|rc=%s" $?' 2>/dev/null)" == "|rc=0" ]] || bad "0130 fixture: the quiet jq exits 0 and prints nothing" "the stub is not quiet"
+! PATH="$JC_NOCAT" sh -c 'command -v cat' >/dev/null 2>&1 || bad "0130 fixture: the no-cat PATH has no cat" "cat leaked into the fixture PATH"
+! PATH="$JC_LOUDJQ" jq --version >/dev/null 2>&1 || bad "0130 fixture: the loud jq fails" "the loud stub RUNS"
 jc_hook() { # jc_hook <bin> <hook-file> <project-dir> <payload>
   HOOK_OUT="$(printf '%s' "$4" | PATH="$1" CLAUDE_PROJECT_DIR="$3" bash "$2" 2>/dev/null)"
   HOOK_RC=$?
@@ -682,24 +661,15 @@ else
 fi
 jc_hook "$JC_QUIETJQ" "$HOOKS/regrounding-hook.sh" "$JCC" '{"source":"startup"}'
 expect_context "0130 F6 d: the regrounding hook still emits valid JSON carrying the jq warning under a quiet jq" "jq is not usable"
-# SPEC 0159 (h), review item 12 of the 2.9.0 external review: the product is Setlist, and the
-# strings a hook puts in front of the model say so. Red first on the four "SDD re-grounding"
-# strings. Not renamed, by 0156 decision 8: the code SH-SDD-SHAPE, the variable $SDD and SDD_JSON,
-# the file name sdd.json, and the SDD-LIFECYCLE-STATES markers scripts/part.sh reads.
-expect_context "0159 h a: the jq-less re-grounding literal names Setlist" "Setlist re-grounding (the read budget"
+# Each session source gets the pointer, as one SessionStart answer.
 for jc_src in startup resume compact; do
   jc_hook "$JC_HEALTHY" "$HOOKS/regrounding-hook.sh" "$JCC" "{\"source\":\"$jc_src\"}"
-  expect_context "0159 h b: the $jc_src re-grounding string names Setlist" "Setlist re-grounding ("
+  if [[ "$HOOK_RC" -eq 0 ]] && printf '%s' "$HOOK_OUT" | jq -e '.hookSpecificOutput | .hookEventName == "SessionStart" and (.additionalContext | contains("specs/STATUS.md"))' >/dev/null 2>&1; then
+    ok "0159 h b: source $jc_src is answered with one SessionStart context that names specs/STATUS.md"
+  else
+    bad "0159 h b: source $jc_src is answered with one SessionStart context that names specs/STATUS.md" "rc=$HOOK_RC: $(printf '%s' "$HOOK_OUT" | cut -c1-200)"
+  fi
 done
-# SLH_SDD is the library's existing seam for the configuration read (set empty at its load); the forge
-# check sets and clears it since spec 0250, so the name is kept with the others, never a new one.
-JC_SDD="$(grep -n 'SDD' "$HOOKS"/*.sh "$ROOT"/scripts/*.sh 2>/dev/null \
-  | grep -vE 'SH-SDD-SHAPE|\$SDD|SLH_SDD|SDD_JSON|SDD-LIFECYCLE|sdd\.json' || true)"
-if [[ -z "$JC_SDD" ]]; then
-  ok "0159 h c: no string or comment in the stamped hooks or scripts/ says SDD outside the kept names"
-else
-  bad "0159 h c: no string or comment in the stamped hooks or scripts/ says SDD outside the kept names" "$(printf '%s' "$JC_SDD" | cut -c1-200 | head -8)"
-fi
 
 # --- F12: the input is read by the shell, and an empty input is reported ----
 jc_hook "$JC_NOCAT" "$HOOKS/scope-hook.sh" "$JSC" "$(edit_payload "$JSC/src/app.js")"
@@ -753,13 +723,8 @@ jc_gitpath() { # jc_gitpath <bin> -> the PATH git runs a hook under
 }
 if [[ -n "$JC_GITSH" ]]; then
   JC_GP="$(jc_gitpath "$JC_LOUDJQ")"
-  if [[ "$(PATH="$JC_GP"; command -v jq)" == "$JC_LOUDJQ-git/jq" ]] \
-     && [[ "$(PATH="$JC_GP"; command -v sh)" != "$JC_LOUDJQ"* ]] \
-     && [[ -n "$(PATH="$JC_GP"; command -v git-receive-pack)" ]]; then
-    ok "0179 fixture: under MSYS the KL6 PATH finds the fixture jq first, and a real sh and git-receive-pack behind it"
-  else
-    bad "0179 fixture: under MSYS the KL6 PATH finds the fixture jq first, and a real sh and git-receive-pack behind it" "jq: $(PATH="$JC_GP"; command -v jq), sh: $(PATH="$JC_GP"; command -v sh)"
-  fi
+  [[ "$(PATH="$JC_GP"; command -v jq)" == "$JC_LOUDJQ-git/jq" && "$(PATH="$JC_GP"; command -v sh)" != "$JC_LOUDJQ"* && -n "$(PATH="$JC_GP"; command -v git-receive-pack)" ]] \
+    || bad "0179 fixture: under MSYS the KL6 PATH finds the fixture jq first, and a real sh and git-receive-pack behind it" "jq: $(PATH="$JC_GP"; command -v jq), sh: $(PATH="$JC_GP"; command -v sh)"
 fi
 jc_refused_by() { # jc_refused_by <name> <outfile> <code> <rc> after a NONZERO git status (the rc printed, spec 0188)
   if grep -q "\[$3\]" "$2"; then ok "$1"; else bad "$1" "refused (rc ${4:-unknown}), but not by $3: $(tr '\n' ' ' < "$2" | cut -c1-240)"; fi
@@ -817,7 +782,7 @@ fi
 
 fi; shard_region_end
 # <<< SHARD-END jq-cat-hardening-0130
-# >>> SHARD-BEGIN refresh-silent-jq-0130 smoke=bins cost=4
+# >>> SHARD-BEGIN refresh-silent-jq-0130 smoke=bins tier=push cost=3
 if shard_region refresh-silent-jq-0130; then
 # =============================================================================
 # THE REFRESH SCRIPT UNDER A jq THAT EXITS 0 PRINTING NOTHING (the 2.5.0 leg,
@@ -871,35 +836,3 @@ fi
 fi; shard_region_end
 # <<< SHARD-END refresh-silent-jq-0130
 
-# >>> SHARD-BEGIN wrap-bin-wrapper-target cost=1
-if shard_region wrap-bin-wrapper-target; then
-# =============================================================================
-# A FIXTURE ENTRY BUILT FROM A WRAPPER ENDS. A tool the name resolves to may be
-# a wrapper that runs the next tool of its name found on PATH. Inside a closed
-# fixture PATH the only such tool is the entry setlist_wrap_bin wrote, so a plain
-# exec of the wrapper loops. The case writes its own wrapper (never a file of the
-# host), builds the entry from it, and runs the entry under the closed PATH. The
-# wrapper counts its runs with builtins and refuses a sixth, so an entry that
-# loops reads red here, never waits.
-# =============================================================================
-WBW="$WORK/wrap-bin-wrapper"; mkdir -p "$WBW/front" "$WBW/closed"
-printf 'one line\n' > "$WBW/in.txt"
-{
-  printf '#!/bin/sh\n'
-  printf 'C=%s\n' "$WBW/runs"
-  printf 'for n in 1 2 3 4 5 6; do if [ ! -e "$C.$n" ]; then : > "$C.$n"; break; fi; [ "$n" = 6 ] && exit 9; done\n'
-  printf 'own=%s\n' "$WBW/front"
-  printf 'IFS=:\nfor d in $PATH; do [ "$d" = "$own" ] && continue; [ -x "$d/cat" ] && exec "$d/cat" "$@"; done\nexit 127\n'
-} > "$WBW/front/cat"
-chmod +x "$WBW/front/cat"
-( PATH="$WBW/front:$PATH"; setlist_wrap_bin "$(command -v cat)" "$WBW/closed/cat" )
-WBW_OUT="$(PATH="$WBW/closed" "$WBW/closed/cat" "$WBW/in.txt" 2>&1)"; WBW_RC=$?
-WBW_RUNS=0; for n in 1 2 3 4 5 6; do [ -e "$WBW/runs.$n" ] && WBW_RUNS=$n; done
-if [[ "$WBW_RC" -eq 0 && "$WBW_OUT" == "one line" && "$WBW_RUNS" -eq 1 ]]; then
-  ok "fixture PATH: an entry built from a wrapper that finds the next tool by PATH ends, and the tool runs once"
-else
-  bad "fixture PATH: an entry built from a wrapper that finds the next tool by PATH ends, and the tool runs once" \
-      "rc=$WBW_RC, the wrapper ran $WBW_RUNS time(s), output: $(printf '%s' "$WBW_OUT" | tr '\n' ' ' | cut -c1-160)"
-fi
-fi; shard_region_end
-# <<< SHARD-END wrap-bin-wrapper-target

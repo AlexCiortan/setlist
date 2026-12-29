@@ -27,14 +27,10 @@
 # because Owns: lines are appended on the branch. The Owns: set of a spec on the board
 # is the union of the trunk header and the branch header.
 #
-# It needs no server and works from any clone: what it cannot see is a claim
-# nobody pushed.
 
 set -u
 LC_ALL=C; export LC_ALL
 
-# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
-# the refusal prints fixed text with its code and its Next line, and no value.
 __say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
 # shellcheck disable=SC2034  # read by the library guard
 SLH_READERS_ONLY=$$
@@ -60,15 +56,13 @@ while [[ $# -gt 0 ]]; do
     --spec) OWNS_SPEC="${2:-}"; shift 2 || die "[ST-USAGE] --spec wants a number" "run the board again with the spec number after --spec, for example --spec 0012." ;;
     --dir) DIR="${2:-}"; shift 2 || die "[ST-USAGE] --dir wants a path" "run the board again with the instance directory after --dir." ;;
     -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "[ST-USAGE] unknown argument: $1" "run /setlist:board again, or the same script with --help as its only argument to see the options it takes." ;;
+    *) die "[ST-USAGE] unknown argument: $1" "run /setlist-sdd:board again, or the same script with --help as its only argument to see the options it takes." ;;
   esac
 done
 if [[ "$MODE" == owns ]] && [[ -z "$OWNS_FILE" || -z "$OWNS_SPEC" ]]; then
   die "[ST-USAGE] --owns <file> needs --spec <NNNN>, the spec making the append" "run the board again with --spec <NNNN> beside --owns, naming the spec that makes the append."
 fi
 
-# Text from the repository is printed through safe (below), the first message included: the instance path and the
-# directory asked for are paths the user chose.
 safe() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._/ :;+=@,()-' '?'; }
 
 command -v jq >/dev/null 2>&1 && [[ "$(printf '{"p":"x"}' | jq -r .p 2>/dev/null)" == x ]] \
@@ -76,21 +70,12 @@ command -v jq >/dev/null 2>&1 && [[ "$(printf '{"p":"x"}' | jq -r .p 2>/dev/null
 ROOT="$(git -C "${DIR:-.}" rev-parse --show-toplevel 2>/dev/null)" || cant "[ST-NOT-A-REPO] $(safe "${DIR:-.}") is not inside a git repository" "run the board again with --dir pointing at a clone of the instance."
 [[ -f "$ROOT/.claude/sdd.json" ]] || cant "[ST-NOT-AN-INSTANCE] $(safe "$ROOT") has no .claude/sdd.json, so it is not a Setlist instance" "run the board again with --dir pointing at the clone that carries .claude/sdd.json."
 jq -e . "$ROOT/.claude/sdd.json" >/dev/null 2>&1 || cant "[ST-CONFIG-UNREADABLE] .claude/sdd.json does not parse" "run jq . .claude/sdd.json to find the syntax error, then fix it."
-# Paths are read as git stores them: git quotes a path with a
-# non-ASCII byte by default, and a quoted spec file name would match no spec pattern, so its number
-# would be offered again and no collision would name it.
 G() { git -C "$ROOT" -c core.quotePath=false "$@"; }
 
-# Text from the repository is shown through the path set every Setlist message
-# uses: any other byte becomes ?, so a branch or a handle cannot carry markup.
-# Local to the board by design: bytes at or above 0x80 (C1, bidi) become ?, a cell takes no quotes.
-# (safe is defined above, before the first message that quotes a path.)
 
 TRUNK="$(jq -r '.trunk // "main" | if . == "" then "main" else . end' "$ROOT/.claude/sdd.json")"
 STALE_NOTE=""
 STALE_DAYS="$(jq -r '.stale_days // empty' "$ROOT/.claude/sdd.json")"
-# A value of zeros alone ("0", "00") is no positive number: "00" would
-# read as stale after 00 days and make every claim stale.
 case "$STALE_DAYS" in
   '') STALE_DAYS=7; STALE_NOTE="stale_days not set: the default" ;;
   *[!0-9]*) STALE_NOTE="stale_days reads \"$(safe "$STALE_DAYS")\", not a positive whole number of days, so 7"; STALE_DAYS=7 ;;
@@ -127,7 +112,6 @@ age_words() { # seconds -> "3 days", "5 hours", "under an hour", with a suffix
   else echo "under an hour$suf"; fi
 }
 
-# 1. The refs: the trunk revision the board reads, and the spec branches (name, tip).
 : > "$W/branches"
 TRUNK_REV=""; SOURCE_LINE=""
 if [[ -z "$REMOTE" ]]; then
@@ -168,8 +152,6 @@ else
 fi
 LOCAL_TRUNK="$(G rev-parse --verify -q "refs/heads/$TRUNK^{commit}" 2>/dev/null)"
 
-# 2. The header of a spec file, as the board needs it: one TSV row and its Owns lines.
-#    The header ends at the first "## " heading; a placeholder value reads as unset.
 read_header() { # <rev> <path> <source> <ref> <ct>  appends to rows and owns
   local rev="$1" path="$2" src="$3" ref="$4" ct="$5" base num slug
   base="${path#specs/}"; base="${base%.md}"
@@ -185,8 +167,6 @@ read_header() { # <rev> <path> <source> <ref> <ct>  appends to rows and owns
 }
 : > "$W/rows"; : > "$W/owns"; : > "$W/record"
 
-# NUL-separated: a name git would quote (a quote, a backslash, a control character) is
-# read as its bytes, so the spec it names is listed rather than failing the pattern on the git quoting.
 G ls-tree -z --name-only "$TRUNK_REV" specs/ > "$W/trunk-files" 2>/dev/null || cant "[ST-GIT-FAILED] git ls-tree of the trunk's specs/ failed" "run git ls-tree $TRUNK_REV specs/ here to see the error; git fsck names a damaged object."
 while IFS= read -r -d '' p; do
   [[ "$p" =~ ^specs/[0-9]+[a-z]*-.+\.md$ ]] || continue
@@ -211,10 +191,6 @@ while IFS="$(printf '\t')" read -r name sha; do
   bnum=""; [[ "$name" =~ ^spec/([0-9]+[a-z]*)- ]] && bnum="${BASH_REMATCH[1]}"
   found=0
   if [[ -n "$bnum" ]]; then
-    # The spec file of the branch itself is the one its name carries. A branch cut from a
-    # trunk that already holds another spec of its number carries that file too,
-    # and it belongs to the trunk, not this branch; so the named file is read, and
-    # only when the branch holds none is every file of its number read.
     G ls-tree -z --name-only "$sha" specs/ > "$W/bfiles" 2>/dev/null || cant "[ST-GIT-FAILED] git ls-tree of $(safe "$name") failed" "run git ls-tree $sha specs/ here to see the error; git fsck names a damaged object."
     own_file="specs/${name#spec/}.md"
     own_found=0
@@ -232,7 +208,6 @@ while IFS="$(printf '\t')" read -r name sha; do
   [[ "$found" -eq 1 ]] || printf 'branch\t%s\t%s\t\t\t%s\t%s\n' "${bnum:--}" "$bslug" "$name" "$ct" >> "$W/rows"
 done < "$W/branches"
 
-# 3. The local trunk numbers count toward the next number (a cut not yet pushed).
 : > "$W/local-nums"
 if [[ -n "$LOCAL_TRUNK" ]]; then
   while IFS= read -r -d '' p; do
@@ -245,7 +220,6 @@ NEXT="$(cat "$W/local-nums" <(cut -f2 "$W/rows") <(cut -f1 "$W/record") | sed -n
 
 if [[ "$MODE" == next ]]; then echo "$NEXT"; exit 0; fi
 
-# 4. The units: one per (number, slug), the trunk row first, its branch beside it.
 UNITS="$(awk -F'\t' -v now="$NOW" -v stale="$STALE_DAYS" -v recf="$W/record" -v ownf="$W/owns" '
   function norm(n,   d, s) { d = n; sub(/[a-z]+$/, "", d); s = substr(n, length(d) + 1); sub(/^0+/, "", d); if (d == "") d = "0"; return d s }
   BEGIN {
@@ -282,8 +256,6 @@ if [[ "$MODE" == owns ]]; then
     echo "owns: no other spec on the trunk at ACTIVE, and no spec on a $( [[ -n "$REMOTE" ]] && safe "$REMOTE" || echo local) spec branch, declares $(safe "$OWNS_FILE") ($SOURCE_LINE)."
   else
     echo "owns: $(safe "$OWNS_FILE") is also declared by:"
-    # Split on the unit separator, never on a tab: a tab is white space to read, so an empty driver field
-    # merged with its neighbour and the next field was printed as the driver.
     while IFS="$(printf '\037')" read -r n s st d _ b _ _; do
       echo "  - spec $(safe "$n")-$(safe "$s") ($(safe "$st")), driver $( [[ -n "$d" ]] && safe "$d" || echo unknown), $( [[ -n "$b" ]] && echo "branch $(safe "$b")" || echo "no branch on the remote")"
     done <<< "$hits"
@@ -292,7 +264,6 @@ if [[ "$MODE" == owns ]]; then
   exit 0
 fi
 
-# 5. The board.
 echo "Setlist board (a read of the trunk and the remote; it refuses nothing)"
 echo "$SOURCE_LINE"
 tl="trunk: $(safe "$TRUNK") at $(G rev-parse --short "$TRUNK_REV" 2>/dev/null)"

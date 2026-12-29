@@ -1,10 +1,5 @@
 # flowchart: the pieces and which talk to which
 
-Invent no topology, keep exact names, label every arrow, one figure one claim, no
-line ranges as evidence, no rendered image as source; and hold the skill's four
-ceilings: twelve edges, 45 characters a label, 400 characters of label text, no
-subgraph as an endpoint, with any clause moved into the prose under the figure.
-
 This is the type for L2 containers and L3 components, and for the two questions
 that look like their own types and are not: the WORKFLOW question (approval
 chains, CI stages, runbook steps) and the DATA-FLOW question (pipelines,
@@ -61,10 +56,10 @@ trust boundary), never a category you invented to tidy the picture:
 ```mermaid
 flowchart TD
   subgraph runner["ci runner"]
-    check["scripts/forge-check.sh"]
+    wf[".github/workflows/setlist-forge-check.yml"] -->|"runs"| check["scripts/forge-check.sh"]
   end
   subgraph local[".githooks"]
-    push["pre-push"]
+    push["pre-push"] -->|"sources"| lib["setlist-hook-lib.sh"]
   end
   check -->|"same audit, same refusals"| audit["scripts/trunk-audit.sh"]
   push -->|"same audit, same refusals"| audit
@@ -82,33 +77,22 @@ A subgraph's id and its title are both drawn names, resolved exactly as a
 node's label is. So a boundary that IS a directory should spell it as the id
 (`subgraph templates/git-hooks["the hook layer"]`), and it is then checked; a
 boundary that is a process or a trust boundary has no path to spell, and both its
-id and its title come back printed as not path-shaped, which is the report doing
-its job rather than a complaint. The one thing neither may be is a stale path: a
+id and its title come back printed as not path-shaped. The one thing neither may be is a stale path: a
 path-shaped subgraph id your own spec drew and the tree does not have refuses the
 close like any other drawn name.
 
 ## Altitude
 
-L2 draws containers, the deployables and the stores, not the files inside them,
-and it lives in the document a reader of this system actually opens: the bottom
-of `steering/structure.md` for an ordinary application, the project's own README
-for a library or a tool whose readers are not its maintainers. One L2 view
-exists, in one place. L3 lives at `docs/diagrams/components/<role-path>.md`, one
-file per role path, and draws inside one container. Twelve primary nodes is the
-bound at both altitudes; over twelve, split into `components/<parent>/<child>.md`
-and let the parent node stand for the child diagram. Validate reports the count
-and refuses nothing, so a thirteenth node is your decision to make.
-**Where there is no child to split into**, which is every
-diagram drawn inline in a README or an ADR, that escape is unavailable and the
-bound is hard: cut a node, and say in the prose that it is not drawn.
+L2 draws containers, the deployables and the stores, not the files inside them.
+L3 lives at `docs/diagrams/components/<role-path>.md`, one
+file per role path, and draws inside one container; over twelve nodes, split
+into `components/<parent>/<child>.md`
+and let the parent node stand for the child diagram.
 
-The container view is where the label ceilings bite, because it is the view
-that mixes senses and so the one tempted to explain itself on the arrows. At most
-twelve edges, no label over 45 characters, at most 400 characters of label text in
-the figure. A label that grows a second clause (`reads it first; with no instance
+The container view is where the label ceilings bite. A label that grows a
+second clause (`reads it first; with no instance
 every hook exits 0`) keeps its verb on the arrow (`reads the trunk and the role
-paths`) and moves the clause into the sentences under the figure that say what it
-encodes, which is where a reader looks for a condition anyway.
+paths`) and moves the clause into the sentences under the figure.
 
 ## The data-flow variant
 
@@ -122,18 +106,11 @@ flowchart LR
   clean -->|"one row per event, deduped"| marts["data/marts"]
 ```
 
-`Encodes: nothing writes to data/marts except src/etl.` That sentence is the
-claim; the arrows are how you see it. Without it the picture is decoration.
+`Encodes: nothing writes to data/marts except src/etl.`
 
 ## What goes wrong
 
 - Drawing the org chart instead of the mechanism. If a box is a team, it is not a
   container.
-- A node named for what the component MEANS rather than where it lives, which
-  reads well and cannot be checked.
-- Arrows that mean "depends on" in three different senses in one figure with
-  nothing to tell them apart. The rule is **one sense per ARROW, named in the
-  label**, not one sense per figure: the block at the top of this file mixes an
-  invocation with a read, as any truthful container view does, and it is legible
-  because each arrow says which it is. An arrow whose sense the reader has to
-  guess is the defect; a figure with two named senses is not.
+- An arrow whose sense the reader has to guess. A figure with two named senses
+  is legible.

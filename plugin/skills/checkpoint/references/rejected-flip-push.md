@@ -1,8 +1,6 @@
 # A rejected flip push is the lock working
 
-Read on demand from `/setlist:checkpoint` (its SKILL.md names when).
-
-- **A rejected flip push is the lock working**. The trunk
+- The trunk
   moved: git rejects the push as not a fast-forward, or the stamped `pre-push`
   refuses it first as `SLH-SCAN-UNREADABLE-RANGE` or
   `SLH-CLAIM-UNREADABLE`, because this clone never fetched the remote end of

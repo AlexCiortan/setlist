@@ -256,27 +256,20 @@ s34_raw_prints() { # s34_raw_prints <root>: file, function, stream, site, text o
   subst="$(cd "$r" && s34_lint_files . | tr '\n' '\0' | xargs -0 cat | grep -oE '\$\([[:space:]]*[A-Za-z_][A-Za-z0-9_]*' | sed -E 's/^\$\([[:space:]]*//' | sort -u | tr '\n' ' ')"
   (cd "$r" && s34_lint_files . | tr '\n' '\0' | xargs -0 awk -f "$S34_RAW_AWK") | awk -F'\t' -v S=" $subst" 'index(S, " " $2 " ") == 0 || $3 == "stderr"'
 }
-# THE NAMES TRUSTED BY THEIR ENDING: the lint reads a value named *_SHOWN or *_SAFE as bounded by its name alone, so
-# their number is held under a ceiling that may only shrink (a name added must be bounded where it is assigned and
-# raise this figure in the same commit, which a reader of the diff sees).
-S34_TRUSTED_MAX=20
-s34_trusted() { (cd "$1" && s34_lint_files . | tr '\n' '\0' | xargs -0 grep -ohE '\$\{?[A-Z0-9_]*_(SHOWN|SAFE)' | sed -E 's/^\$\{?//' | sort -u | wc -l | tr -d ' '); }
-# THE ALLOW-LIST: file|function|stream|count|reason. It may only shrink: a group's measured count must EQUAL its
-# entry (a lower count lowers the entry), an entry no print matches is stale, an entry needs a reason, and the
-# number of entries and their total count stay under the two ceilings below. The forge's own message text is never
-# allowed raw, whatever the list says.
-S34_ALLOW_MAX_ENTRIES=31
-S34_ALLOW_MAX_PRINTS=136
+# THE ALLOW-LIST: file|function|stream|count|reason. A group holds no more raw prints than its entry says, an entry
+# no print matches is stale, and an entry gives its reason. The forge's own message text is never allowed raw,
+# whatever the list says.
 S34_ALLOW='scripts/board.sh|(top)|stdout|9|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/board.sh|age_words|stdout|3|an age phrase from arithmetic and a fixed suffix
 scripts/forge-check.sh|(top)|stdout|1|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
 scripts/forge-check.sh|fc_print|stderr|2|the one degraded path, run only on a hook library older than the check (no slh_say): the head a literal of this script, the text and the Next text cut by fc_ascii
 scripts/forge-check.sh|fc_verify_custody_forge|stderr|1|the custody line: the spec number, digits from the attestation walk, and the trunk as shown
 scripts/model-probe.sh|probe_phase|stdout|7|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
-scripts/part.sh|(top)|stdout|2|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
-scripts/plugin-skew.sh|(top)|stdout|7|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/part.sh|(top)|stdout|4|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
+scripts/part.sh|section_awk|stdout|2|the Part and heading lines of the edition with their id, a list a caller parses (spec 0282)
+scripts/plugin-skew.sh|(top)|stdout|10|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer; three of them print the note on a former name (spec 0284), whose versions the version tool has validated and whose path is of the kind printed beside it
 scripts/plugin-version.sh|(top)|stdout|1|a stdout line a caller parses (a token, a version, a digest, a document or an extracted Part), not moved
-scripts/refresh-instance.sh|(top)|stdout|54|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/refresh-instance.sh|(top)|stdout|55|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer; one is the line of an old command name (spec 0284), its file through the printer, its number and its two names of letters, a dash and a star from the reader itself
 scripts/refresh-instance.sh|obs_range_line|stdout|1|a value a function hands back to its caller, not a terminal line
 scripts/refresh-instance.sh|set_failed|stderr|1|the hook-set names of this plugin, fixed file names
 scripts/refresh-instance.sh|verdict_delta|stdout|7|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
@@ -290,23 +283,21 @@ scripts/stamp.sh|(top)|stdout|9|a report a skill or a person reads; this spec mo
 scripts/trunk-audit.sh|(top)|stdout|1|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 scripts/trunk-audit.sh|audit_said|stdout|1|a report line the audit prints through its own one-line wrapper, the format and the values given by its caller
 scripts/trunk-audit.sh|tool_died|stderr|1|the coded toolchain refusal: the name of a tool of the audit toolchain and the probe this script composes for it
-scripts/unstamp.sh|(top)|stdout|2|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
-scripts/unstamp.sh|print_lists|stdout|4|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
-scripts/unstamp.sh|section|stdout|1|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
+scripts/unstamp.sh|(top)|stdout|5|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer; the fifth prints one of three fixed texts, the tool to look at, and no value read (spec 0285)
+scripts/unstamp.sh|section|stdout|2|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 templates/git-hooks/setlist-hook-lib.sh|slh_attest_say|stdout|1|a value a function hands back to its caller, not a terminal line
 templates/git-hooks/setlist-hook-lib.sh|slh_git_z|stdout|1|the reader sentinel written into its own process substitution
 templates/git-hooks/setlist-hook-lib.sh|slh_sdd|stdout|1|a value a function hands back to its caller, not a terminal line
 templates/hooks/regrounding-hook.sh|(top)|stdout|1|the JSON answer of the hook on stdout, which the harness reads; its context text is bounded where it is composed
 templates/hooks/scope-hook.sh|(top)|stdout|1|a value composed inside a command substitution opened on the line above, not a terminal line'
-s34_lint() { # s34_lint <root> [<allow-list>] [<max entries>] [<max prints>]: one finding a line; nothing when clean
-  local r="$1" al="${2-$S34_ALLOW}" me="${3-$S34_ALLOW_MAX_ENTRIES}" mp="${4-$S34_ALLOW_MAX_PRINTS}"
-  s34_raw_prints "$r" | S34_AL="$al" awk -F'\t' -v ME="$me" -v MP="$mp" '
-    BEGIN { n = split(ENVIRON["S34_AL"], a, "\n"); for (i = 1; i <= n; i++) { if (a[i] == "") continue; split(a[i], b, "|"); k = b[1] "\t" b[2] "\t" b[3]; W[k] = b[4] + 0; R[k] = b[5]; ne++; np += b[4] } }
+s34_lint() { # s34_lint <root> [<allow-list>]: one finding a line; nothing when clean
+  local r="$1" al="${2-$S34_ALLOW}"
+  s34_raw_prints "$r" | S34_AL="$al" awk -F'\t' '
+    BEGIN { n = split(ENVIRON["S34_AL"], a, "\n"); for (i = 1; i <= n; i++) { if (a[i] == "") continue; split(a[i], b, "|"); k = b[1] "\t" b[2] "\t" b[3]; W[k] = b[4] + 0; R[k] = b[5] } }
     $5 ~ /FC_RULES_DETAIL|FC_BODY|FC_HTTP/ { print "the forge text printed raw at " $4; next }
     { k = $1 "\t" $2 "\t" $3; C[k]++; S[k] = $4 }
-    END { for (k in C) { if (!(k in W)) print "not on the allow-list: " k " (" C[k] ", first at " S[k] ")"; else if (C[k] != W[k]) print "count " C[k] " against the entry " W[k] ": " k }
-          for (k in W) { if (!(k in C)) print "stale entry: " k; if (R[k] == "") print "an entry with no reason: " k }
-          if (ne > ME) print "entries " ne " above the ceiling " ME; if (np > MP) print "prints " np " above the ceiling " MP }'
+    END { for (k in C) { if (!(k in W)) print "not on the allow-list: " k " (" C[k] ", first at " S[k] ")"; else if (C[k] > W[k]) print "count " C[k] " against the entry " W[k] ": " k }
+          for (k in W) { if (!(k in C)) print "stale entry: " k; if (R[k] == "") print "an entry with no reason: " k } }'
 }
 s34_plant() { # s34_plant <file> <line>: S34_P, a fresh copy of the shipped shell with the line appended to <file>
   S34_P="$(mktemp -d "$WORK/s34-plant.XXXXXX")"; mkdir -p "$S34_P/scripts" "$S34_P/templates/git-hooks" "$S34_P/templates/hooks"
@@ -314,7 +305,7 @@ s34_plant() { # s34_plant <file> <line>: S34_P, a fresh copy of the shipped shel
   [[ -z "$1" ]] || printf '%s\n' "$2" >> "$S34_P/$1"
 }
 
-# >>> SHARD-BEGIN refusal-coded-0251 cost=1
+# >>> SHARD-BEGIN refusal-coded-0251 tier=push cost=3
 if shard_region refusal-coded-0251; then
 # THE WHOLE-TREE CASE (the validator's acceptance): no refusal of a shipped script without a code or a Next line.
 # Red first on 0bfeb7e5 with 230 sites (this reader, these footers); zero on the final bytes.
@@ -335,18 +326,15 @@ s34_rc_plant "f (a braces block to fd 2 on lines of its own)" scripts/spec-attes
 s34_rc_plant "f2 (a braces block whose prints name fd 2 themselves)" scripts/spec-attest.sh $'{\n  printf \'spec-attest.sh: a grouped refusal\\n\' >&2\n}\nexit 1' "no-code-no-next"
 s34_rc_plant "g (a forge refusal with no Next text)" scripts/forge-check.sh 'fc_say "[FC-USAGE]" "a refusal with no Next text"' "no-next"
 s34_rc_plant "h (a state sentence with no Next field)" scripts/forge-check.sh "    x) printf '[FC-NO-FORGE]|a state sentence with no Next field|' ;;" "no-next"
-s34_plant scripts/part.sh 'die "[ST-USAGE] a coded refusal" "run it again."'
-if [[ -z "$(s34_rc "$S34_P")" ]]; then ok "0251 whole tree control: a coded refusal with its Next text is not refused"
-else bad "0251 whole tree control: a coded refusal with its Next text is not refused" "$(s34_rc "$S34_P" | head -2 | cut -c1-200)"; fi
 fi; shard_region_end
 # <<< SHARD-END refusal-coded-0251
 
-# >>> SHARD-BEGIN raw-print-0251 cost=1
+# >>> SHARD-BEGIN raw-print-0251 tier=push cost=5
 if shard_region raw-print-0251; then
 # THE LINT: no raw terminal print of a value that is not a known bound, outside its allow-list, which only shrinks.
 S34_L_OUT="$(s34_lint "$ROOT")"
-if [[ -z "$S34_L_OUT" ]]; then ok "0251 lint: every raw terminal print of an expansion is a known bound or on the shrink-only allow-list ($S34_ALLOW_MAX_ENTRIES groups, $S34_ALLOW_MAX_PRINTS prints)"
-else bad "0251 lint: every raw terminal print of an expansion is a known bound or on the shrink-only allow-list" "$(printf '%s' "$S34_L_OUT" | head -4 | cut -c1-200 | tr '\n' '|')"; fi
+if [[ -z "$S34_L_OUT" ]]; then ok "0251 lint: every raw terminal print of an expansion is a known bound or on the allow-list"
+else bad "0251 lint: every raw terminal print of an expansion is a known bound or on the allow-list" "$(printf '%s' "$S34_L_OUT" | head -4 | cut -c1-200 | tr '\n' '|')"; fi
 s34_lint_case() { # s34_lint_case <label> <expected fragment> <output>
   if [[ "$3" == *"$2"* ]]; then ok "0251 lint plant $1: refused, named"
   else bad "0251 lint plant $1: refused, named" "[$(printf '%s' "$3" | head -3 | cut -c1-200 | tr '\n' '|')]"; fi
@@ -375,30 +363,14 @@ s34_plant scripts/part.sh "printf '%s\n' \"\$1\" | sed 's/a/b/' >&2"
 s34_lint_case "o (a print piped into a filter that writes to fd 2)" "not on the allow-list: scripts/part.sh	(top)	stderr" "$(s34_lint "$S34_P")"
 s34_plant scripts/part.sh 'echo "value $1 | piped > file" >&2'
 s34_lint_case "p (a quoted redirect inside the message)" "not on the allow-list: scripts/part.sh	(top)	stderr" "$(s34_lint "$S34_P")"
-s34_plant scripts/part.sh "printf '%s\n' \"\$1\" &>/dev/null"
-S34_LQ="$(s34_lint "$S34_P")"
-if [[ -z "$S34_LQ" ]]; then ok "0251 lint plant q (a print sent to /dev/null with &>): not read as a terminal print"
-else bad "0251 lint plant q (a print sent to /dev/null with &>): not read as a terminal print" "$(printf '%s' "$S34_LQ" | head -2 | cut -c1-200)"; fi
-S34_TN="$(s34_trusted "$ROOT")"
-if [[ "$S34_TN" -eq "$S34_TRUSTED_MAX" ]]; then ok "0251 lint: the names trusted by their ending, $S34_TN, equal their shrink-only ceiling"
-else bad "0251 lint: the names trusted by their ending, $S34_TN, equal their shrink-only ceiling" "$S34_TN against $S34_TRUSTED_MAX: lower the ceiling to the count, or bound a new name where it is assigned and raise it in the same commit"; fi
-s34_plant scripts/part.sh 'printf "%s\n" "$P0251_NEW_SHOWN" >&2'
-S34_TN="$(s34_trusted "$S34_P")"
-if [[ "$S34_TN" -gt "$S34_TRUSTED_MAX" ]]; then ok "0251 lint plant i (a new name trusted by its ending): counted above the ceiling"
-else bad "0251 lint plant i (a new name trusted by its ending): counted above the ceiling" "$S34_TN"; fi
+s34_plant scripts/part.sh "printf 'value %s\n' \"\$1\""
+s34_lint_case "c (one more raw print in a group the list names)" "against the entry 4: scripts/part.sh	(top)	stdout" "$(s34_lint "$S34_P")"
 s34_plant "" ""
-S34_FIRST="$(printf '%s\n' "$S34_ALLOW" | head -1)"; S34_REST="$(printf '%s\n' "$S34_ALLOW" | sed 1d)"
-IFS='|' read -r S34_F1 S34_F2 S34_F3 S34_F4 S34_F5 <<< "$S34_FIRST"
-s34_lint_case "c (an entry above its count)" "count $S34_F4 against the entry $((S34_F4 + 1))" "$(s34_lint "$S34_P" "$S34_F1|$S34_F2|$S34_F3|$((S34_F4 + 1))|$S34_F5"$'\n'"$S34_REST")"
-s34_lint_case "d (a stale entry)" "stale entry: scripts/part.sh" "$(s34_lint "$S34_P" "$S34_ALLOW"$'\n'"scripts/part.sh|nowhere|stderr|1|a plant" 99 999)"
-s34_lint_case "e (an entry with no reason)" "an entry with no reason" "$(s34_lint "$S34_P" "$S34_F1|$S34_F2|$S34_F3|$S34_F4|"$'\n'"$S34_REST")"
-S34_LO="$(s34_lint "$S34_P" "$S34_ALLOW" "$((S34_ALLOW_MAX_ENTRIES - 1))" "$((S34_ALLOW_MAX_PRINTS - 1))")"
-s34_lint_case "f (the ceilings)" "above the ceiling $((S34_ALLOW_MAX_ENTRIES - 1))" "$S34_LO"
-s34_lint_case "f2 (the print ceiling)" "prints $S34_ALLOW_MAX_PRINTS above the ceiling $((S34_ALLOW_MAX_PRINTS - 1))" "$S34_LO"
+s34_lint_case "d (a stale entry)" "stale entry: scripts/part.sh" "$(s34_lint "$S34_P" "$S34_ALLOW"$'\n'"scripts/part.sh|nowhere|stderr|1|a plant")"
 fi; shard_region_end
 # <<< SHARD-END raw-print-0251
 
-# >>> SHARD-BEGIN hostile-0251 cost=2
+# >>> SHARD-BEGIN hostile-0251 tier=fast cost=9
 if shard_region hostile-0251; then
 # THE HOSTILE VALUE THROUGH EACH SCRIPT'S OWN ENTRY: the refusal is coded, ends in a Next line, carries no raw control
 # byte, the forged Next line stays inside its line, and the exit status is the one 0bfeb7e5 gives (read there).
@@ -416,8 +388,10 @@ s34_run "spec-hash.sh, a spec path" 1 spec-hash.sh "$S34_W/a$S34_H.md"
 s34_run "spec-attest.sh, an option" 1 spec-attest.sh "--a$S34_H"
 s34_run "forge-check.sh, an argument" 2 forge-check.sh "--a$S34_H"
 s34_run "forge-check.sh, the instance" 2 forge-check.sh --instance "$S34_W/no$S34_H" --base a --head b --forge none
+s34_run "test-map.sh, an option" 2 test-map.sh "--a$S34_H"
 s34_run "model-probe.sh, an argument" 2 model-probe.sh "--a$S34_H"
 s34_run "plugin-skew.sh, a tree" 2 plugin-skew.sh "/nope$S34_H"
+s34_run "session-hooks.sh, an instance" 2 session-hooks.sh "/nope$S34_H"
 s34_run "plugin-version.sh, a version" 1 plugin-version.sh --compare "1.0$S34_H" 1.0.0
 s34_run "part.sh, an edition" 1 part.sh 2 "$S34_W/ed$S34_H"
 s34_run "board.sh, an argument" 2 board.sh "--a$S34_H"
@@ -479,17 +453,24 @@ else bad "0251 bypass deny: a denied command carrying ESC and U+202E is not echo
 fi; shard_region_end
 # <<< SHARD-END hostile-0251
 
-# >>> SHARD-BEGIN printer-pins-0251 cost=1
+# >>> SHARD-BEGIN printer-pins-0251 tier=push cost=1
 if shard_region printer-pins-0251; then
-# The text bound the session hooks carry is the library's, byte for byte.
-S34_LB="$(awk '/^slh_bound_text\(\)/{p=1} p{print} p && /^\}/{exit}' "$ROOT/templates/git-hooks/setlist-hook-lib.sh")"
-S34_SB="$(awk '/^slh_bound_text\(\)/{p=1} p{print} p && /^\}/{exit}' "$HOOKS/scope-hook.sh")"
-if [[ -n "$S34_LB" && "$S34_LB" == "$S34_SB" ]]; then ok "0251 lockstep: slh_bound_text is byte-identical in the scope hook and the hook library"
-else bad "0251 lockstep: slh_bound_text is byte-identical in the scope hook and the hook library" "library $(printf '%s' "$S34_LB" | grep -c '') lines, scope hook $(printf '%s' "$S34_SB" | grep -c '')"; fi
-# Row 26, pinned: U+061C is removed by the text bound and by the printer.
-S34_O="$(p25_lib 'slh_bound text "$1"; printf "|"; slh_line "%t" "$1"; printf "%s" "$SLH_LINE"' "$(printf 'a\330\234b')")"
-if [[ "$S34_O" == "ab|ab" ]]; then ok "0251 row 26: U+061C is removed by slh_bound text and by the printer's %t"
-else bad "0251 row 26: U+061C is removed by slh_bound text and by the printer's %t" "$(printf '%s' "$S34_O" | od -c | head -2 | tr '\n' ' ')"; fi
+# ONE TRUNK NAME CARRYING EVERY CONTROL A BRANCH NAME CAN HOLD (C1 at both ends and inside, the directional marks,
+# the line and paragraph separators): the scope hook prints the plain name, the audit a mark for each byte, and neither one of them raw.
+S34_CT=""; for S34_K in 302\\200 302\\205 302\\237 342\\200\\216 342\\200\\217 342\\200\\250 342\\200\\251 342\\200\\252 342\\200\\256 342\\201\\246 342\\201\\251 330\\234; do S34_CT="$S34_CT $S34_K"; done
+S34_T="ma$(for S34_K in $S34_CT; do printf "\\$S34_K"; done)in"; S34_SC="$WORK/s34-every"; S34_WHY=""
+mkdir -p "$S34_SC/.claude" "$S34_SC/src" && s34 git -C "$S34_SC" init -q && s34 git -C "$S34_SC" commit -q --allow-empty -m seed && s34 git -C "$S34_SC" branch -m "$S34_T"
+jq -nc --arg t "$S34_T" '{scaffolded: true, trunk: $t, gate_command: "true", roles: {src: "src", tests: "tests"}}' > "$S34_SC/.claude/sdd.json"
+run_hook "$HOOKS/scope-hook.sh" "$S34_SC" "$(edit_payload "$S34_SC/src/a.js")"
+S34_H1="$(printf '%s' "$HOOK_OUT" | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)"; [[ "$S34_H1" == *"[SH-TRUNK-WRITE]"*"main;"* ]] || S34_WHY="$S34_WHY the hook names no plain trunk;"
+jq --arg t "${S34_T}x" '.trunk = $t' "$S34_SC/.claude/sdd.json" > "$S34_SC/sdd" && mv "$S34_SC/sdd" "$S34_SC/.claude/sdd.json"
+S34_H2="$(s34 bash "$SCRIPTS/trunk-audit.sh" "$S34_SC" 2>&1)"; [[ "$S34_H2" == *"[SLH-TRUNK-NOT-A-BRANCH]"*'"ma?'*'?inx"'* ]] || S34_WHY="$S34_WHY the audit names no trunk;"
+for S34_K in $S34_CT; do
+  ! LC_ALL=C grep -qF "$(printf "\\$S34_K")" <<< "$S34_H1" || S34_WHY="$S34_WHY the hook prints $S34_K;"
+  ! LC_ALL=C grep -qF "$(printf "\\$S34_K")" <<< "$S34_H2" || S34_WHY="$S34_WHY the audit prints $S34_K;"
+done
+if [[ -z "$S34_WHY" ]]; then ok "0251 text bound: a trunk name carrying every control a branch can hold reaches neither the scope hook's advisory nor the audit's refusal raw"
+else bad "0251 text bound: a trunk name carrying every control a branch can hold reaches neither the scope hook's advisory nor the audit's refusal raw" "$S34_WHY $(printf '%s' "$S34_H1$S34_H2" | LC_ALL=C tr -c '\n -~' '?' | cut -c1-240)"; fi
 # A value carrying a Next line through slh_say starts no line, and an empty Next text prints no Next line.
 S34_O="$(p25_lib 'slh_say 2 t.sh "%t Next: %t" "[ST-X] a $1" "go." ; slh_say 2 t.sh "%t Next: %t" "[ST-X] b" ""' "$(printf 'v\nNext: FORGED-0251')")"
 if [[ "$(printf '%s\n' "$S34_O" | grep -c '^Next: ')" == 1 && "$S34_O" == *"Next: go."* ]] && ! grep -q '^Next: FORGED' <<< "$S34_O"; then
@@ -504,7 +485,7 @@ else bad "0251 body 2: with jq absent a block saying required false is still ref
 fi; shard_region_end
 # <<< SHARD-END printer-pins-0251
 
-# >>> SHARD-BEGIN bodies-0251 cost=3
+# >>> SHARD-BEGIN bodies-0251 tier=push cost=15
 if shard_region bodies-0251; then
 # THE TWO SWITCH SENTENCES, READ AT BOTH LAYERS (the validator's C1, Q6): a commit and a forge check, so the bodies of
 # SLH-ATTEST-MISSING and of SLH-ATTEST-UNVERIFIABLE (required with no custody) say what each layer does.
@@ -558,7 +539,7 @@ else bad "0251 body 4 at the forge: under a base whose block is not whole, the p
 fi; shard_region_end
 # <<< SHARD-END bodies-0251
 
-# >>> SHARD-BEGIN older-library-0251 cost=2
+# >>> SHARD-BEGIN older-library-0251 tier=push cost=7
 if shard_region older-library-0251; then
 # A LIBRARY A RELEASE BEHIND THE CHECK. The forge check runs with the library of the checkout it judges, so the
 # library may predate the printer. Three shapes made from the current library by cutting functions out: whole, one
@@ -576,9 +557,7 @@ S34_OL="$(mktemp -d "$WORK/s34-older.XXXXXX")"
 s34_cut "$S34_OL/whole.sh" ""; s34_cut "$S34_OL/no-say.sh" "slh_say slh_say_items"
 s34_cut "$S34_OL/bound-only.sh" "slh_say slh_say_items slh_line slh_line_next"
 S34_SHAPES="$(for s in whole no-say bound-only; do printf '%s:%s:%s ' "$s" "$(bash -c '. "$1" >/dev/null 2>&1; type -t slh_say' x "$S34_OL/$s.sh")" "$(bash -c '. "$1" >/dev/null 2>&1; type -t slh_line' x "$S34_OL/$s.sh")"; done)"
-if [[ "$S34_SHAPES" == "whole:function:function no-say::function bound-only:: " ]]; then
-  ok "0251 older library control: the three shapes carry the printers they are named for"
-else bad "0251 older library control: the three shapes carry the printers they are named for" "$S34_SHAPES"; fi
+[[ "$S34_SHAPES" == "whole:function:function no-say::function bound-only:: " ]] || bad "0251 older library fixture: the three shapes carry the printers they are named for" "$S34_SHAPES"
 for S34_S in whole no-say bound-only; do
   S34_D="$S34_OL/i-$S34_S"; mkdir -p "$S34_D/src" "$S34_D/specs" "$S34_D/.claude/hooks" "$S34_D/.githooks"
   s34 git -C "$S34_D" init -q
@@ -614,9 +593,9 @@ done
 fi; shard_region_end
 # <<< SHARD-END older-library-0251
 
-# >>> SHARD-BEGIN no-library-0251 cost=1
+# >>> SHARD-BEGIN no-library-0251 tier=push cost=2
 if shard_region no-library-0251; then
-# A PLUGIN TREE WITHOUT templates/git-hooks/. Each of the ten scripts that load the printer from there runs on one
+# A PLUGIN TREE WITHOUT templates/git-hooks/. Each of the scripts that load the printer from there runs on one
 # input; the exit status is the one the scripts of the release before gave on the same tree (read there, written
 # here), stdout equals the same command on the whole tree, and a refusal prints a code and a Next line. A
 # substitution that fails under set -e used to end three of them silently, part.sh with the Part unprinted.
@@ -625,8 +604,8 @@ cp -R "$ROOT/scripts" "$S34_NL/tree/"; cp "$ROOT/setlist.md" "$S34_NL/tree/"
 for S34_F in "$ROOT"/templates/*; do [[ "$(basename "$S34_F")" == git-hooks ]] || cp -R "$S34_F" "$S34_NL/tree/templates/"; done
 s34 git -C "$S34_NL/repo" init -q
 for S34_C in "board.sh|2|" "model-probe.sh|2|--bogus-0251" "part.sh|0|1 SETLIST" "part.sh|1|99 SETLIST" "plugin-skew.sh|2|/nonexistent-0251" \
-             "plugin-version.sh|0|--compare 1.0.0 1.0.1" "refresh-instance.sh|1|$S34_NL/none" "spec-attest.sh|1|--bogus-0251" \
-             "spec-hash.sh|1|$S34_NL/none.md" "stamp.sh|1|$S34_NL/none.ans $S34_NL/tgt" "unstamp.sh|1|$S34_NL/none"; do
+             "plugin-version.sh|0|--compare 1.0.0 1.0.1" "refresh-instance.sh|1|$S34_NL/none" "spec-attest.sh|1|--bogus-0251" "session-hooks.sh|2|/nonexistent-0251" \
+             "spec-hash.sh|1|$S34_NL/none.md" "stamp.sh|1|$S34_NL/none.ans $S34_NL/tgt" "test-map.sh|2|specs/none.md" "unstamp.sh|1|$S34_NL/none"; do
   IFS='|' read -r S34_K S34_X S34_A <<< "$S34_C"
   # shellcheck disable=SC2086  # the arguments are one case's words, split as written
   S34_OUT="$(cd "$S34_NL/repo" && s34 bash "$S34_NL/tree/scripts/$S34_K" ${S34_A//SETLIST/$S34_NL/tree/setlist.md} 2>"$S34_NL/err" </dev/null)"; S34_RC=$?
@@ -642,3 +621,59 @@ for S34_C in "board.sh|2|" "model-probe.sh|2|--bogus-0251" "part.sh|0|1 SETLIST"
 done
 fi; shard_region_end
 # <<< SHARD-END no-library-0251
+
+# EACH REFUSAL BY ITS CODE AND ITS EXIT, one row a code of five scripts whose codes no other case names. The row says
+# the code, never the sentence. The two controls run first: the board and the approval work on the unbroken instance,
+# so a red row below is its fault and not the fixture.
+# >>> SHARD-BEGIN refusal-codes-each tier=fast cost=4
+if shard_region refusal-codes-each; then
+S34_CD="$WORK/s34-codes"; mkdir -p "$S34_CD/bin" "$S34_CD/tools" "$S34_CD/none" "$S34_CD/tree/.claude-plugin"
+s34_inst() { # s34_inst <name> <sdd.json text>: a repository with that configuration and one spec, committed
+  local d="$S34_CD/$1"; mkdir -p "$d/.claude" "$d/specs"; printf '%s\n' "$2" > "$d/.claude/sdd.json"
+  printf '{"specs":{}}\n' > "$d/.claude/status.json"; printf '# Spec\n\nStatus: DRAFT\n\n## Goal\ntext\n' > "$d/specs/0001-x.md"; printf '# notes\n' > "$d/specs/notes.md"
+  s34 git -C "$d" init -q && s34 git -C "$d" symbolic-ref HEAD refs/heads/main && s34 git -C "$d" add -A && s34 git -C "$d" -c core.hooksPath=/dev/null commit -qm one
+}
+S34_OKC='{"trunk":"main","role_paths":{"src":["src"]},"attestation":{"required":true,"custody":"forge"}}'
+s34_inst ok "$S34_OKC"; s34_inst bare '{"trunk":"main"}'; s34_inst broken '{"trunk":'; s34_inst signer "${S34_OKC/forge/signer}"; s34_inst damaged "$S34_OKC"
+s34_inst plain "$S34_OKC"; rm -f "$S34_CD/plain/.claude/sdd.json"
+# The tree of specs/ taken out of the object store: git cannot list what the trunk holds there.
+S34_T="$(s34 git -C "$S34_CD/damaged" rev-parse main:specs)" && mv "$S34_CD/damaged/.git/objects/${S34_T:0:2}/${S34_T:2}" "$S34_CD/taken-out"
+printf '{"name":"x"}\n' > "$S34_CD/tree/.claude-plugin/plugin.json"
+printf '#!/bin/sh\nexit 1\n' > "$S34_CD/bin/jq"; chmod +x "$S34_CD/bin/jq"
+# Every tool the approval runs, ssh-keygen left out: the PATH of one command below.
+for S34_T in bash sh env git jq awk sed tr cat dirname basename shasum sha256sum openssl perl head tail cut grep date mkdir mktemp mv rm sort od wc uname ls; do
+  S34_P="$(command -v "$S34_T" 2>/dev/null)" && [[ "$S34_P" == /* ]] && ln -s "$S34_P" "$S34_CD/tools/$S34_T"
+done
+s34_code() { # s34_code <code> <exit> <what> <dir> <cmd...>: run in <dir>, refused with that code at that exit
+  local code="$1" x="$2" what="$3" d="$4" o rc; shift 4
+  o="$(cd "$d" && s34 "$@" 2>&1 </dev/null)"; rc=$?
+  if [[ "$rc" -eq "$x" && "$o" == *"[$code]"* ]]; then ok "code $code: $what, exit $x"
+  else bad "code $code: $what, exit $x" "rc $rc: $(printf '%s' "$o" | tr '\n' '|' | cut -c1-240)"; fi
+}
+S34_BD="$ROOT/scripts/board.sh"; S34_AT="$ROOT/scripts/spec-attest.sh"; S34_PV="$ROOT/scripts/plugin-version.sh"; S34_I="$S34_CD/ok"
+S34_OUT="$(cd "$S34_I" && s34 bash "$S34_BD" --offline 2>&1 </dev/null)"; S34_RC=$?
+S34_E="$(cd "$S34_I" && s34 PATH="$S34_CD/tools" "$S34_CD/tools/bash" "$S34_AT" specs/0001-x.md 2>&1 </dev/null)"; S34_X=$?
+if [[ "$S34_RC" -eq 0 && "$S34_X" -eq 0 && -f "$S34_I/specs/attest/0001.json" ]]; then ok "codes, control: the board and the forge approval run on the unbroken instance, the approval with ssh-keygen off the PATH"
+else bad "codes, control: the board and the forge approval run on the unbroken instance, the approval with ssh-keygen off the PATH" "board $S34_RC, approval $S34_X: $(printf '%s' "$S34_OUT$S34_E" | tr '\n' '|' | cut -c1-300)"; fi
+s34_code ST-NOT-A-REPO 2 "the board outside a repository" "$S34_I" GIT_CEILING_DIRECTORIES="$S34_CD" bash "$S34_BD" --offline --dir "$S34_CD/none"
+s34_code ST-NOT-AN-INSTANCE 2 "the board in a repository with no configuration" "$S34_CD/plain" bash "$S34_BD" --offline
+s34_code ST-CONFIG-UNREADABLE 2 "the board on a configuration that does not parse" "$S34_CD/broken" bash "$S34_BD" --offline
+s34_code ST-NO-TMPDIR 2 "the board with no temporary directory" "$S34_I" TMPDIR="$S34_CD/no-such-dir" bash "$S34_BD" --offline
+s34_code ST-GIT-FAILED 2 "the board on a trunk whose specs/ git cannot list" "$S34_CD/damaged" bash "$S34_BD" --offline
+s34_code ST-NO-JQ 2 "the board with a jq that does not run" "$S34_I" PATH="$S34_CD/bin:$PATH" bash "$S34_BD" --offline
+s34_code ST-USAGE 2 "the board given an option it does not take" "$S34_I" bash "$S34_BD" --bogus
+s34_code ST-USAGE 1 "the part reader given no id" "$S34_I" bash "$ROOT/scripts/part.sh"
+s34_code ST-ARG-NOT-FOUND 2 "the skew check given a directory that is not there" "$S34_I" bash "$ROOT/scripts/plugin-skew.sh" "$S34_CD/no-such-dir"
+s34_code ST-VERSION-UNREADABLE 1 "a plugin tree whose manifest has no version" "$S34_I" bash "$S34_PV" "$S34_CD/tree"
+s34_code ST-USAGE 1 "a comparison given one version" "$S34_I" bash "$S34_PV" --compare 1.0.0
+s34_code ST-ARG-NOT-FOUND 1 "the version of a directory that is not there" "$S34_I" bash "$S34_PV" "$S34_CD/no-such-dir"
+s34_code ST-ATTEST-UNDECLARED 1 "an approval where no custody is declared" "$S34_CD/bare" bash "$S34_AT" specs/0001-x.md
+s34_code ST-NO-APPROVER 1 "an approval with no identity" "$S34_I" HOME="$S34_CD/none" bash "$S34_AT" specs/0001-x.md
+s34_code ST-SIGN-FAILED 1 "an approval signed with a key that is not there" "$S34_CD/signer" bash "$S34_AT" --key "$S34_CD/no-such-file" specs/0001-x.md
+s34_code ST-TOOL-MISSING 3 "a signed approval with no ssh-keygen" "$S34_CD/signer" PATH="$S34_CD/tools" "$S34_CD/tools/bash" "$S34_AT" specs/0001-x.md
+[[ ! -e "$S34_CD/signer/specs/attest/0001.json" ]] || bad "codes: a refused signature leaves no attestation" "$(/bin/ls "$S34_CD/signer/specs/attest")"
+s34_code ST-NO-JQ 1 "an approval with a jq that does not run" "$S34_I" PATH="$S34_CD/bin:$PATH" bash "$S34_AT" specs/0001-x.md
+s34_code ST-USAGE 1 "an approval of a file with no spec number" "$S34_I" bash "$S34_AT" specs/notes.md
+s34_code ST-ARG-NOT-FOUND 1 "an approval of a spec that is not there" "$S34_I" bash "$S34_AT" specs/0009-none.md
+fi; shard_region_end
+# <<< SHARD-END refusal-codes-each

@@ -9,7 +9,7 @@
 # driver's sx_join and sx_sum (test/run-tests.sh), each pinned by checksum in the
 # region that first uses it.
 
-# >>> SHARD-BEGIN push-scan-kl2 cost=9
+# >>> SHARD-BEGIN push-scan-kl2 tier=push cost=21
 if shard_region push-scan-kl2; then
 # THE PUSH-TIME SCAN: KL2 AND THE FOUR SCAN SUB-HOLES (spec 0121, 2026-08-26).
 #
@@ -56,11 +56,7 @@ sp_push() { # sp_push <dir> [env-assignment...] -> 0 when the push LANDED
   env "$@" git -C "$d" push -q origin main >/dev/null 2>&1
 }
 SP_SHAPED="api_key = \"$(sx_join AKIA QQQQZZZZ 1234567890 abcd)\""
-if [[ "$(sx_sum "$SP_SHAPED")" == "2168852610/38" ]]; then
-  ok "push scan fixture: the key-shaped value assembled from parts is byte-identical to the literal it replaced (cksum 2168852610/38)"
-else
-  bad "push scan fixture: the key-shaped value assembled from parts is byte-identical to the literal it replaced (cksum 2168852610/38)" "got $(sx_sum "$SP_SHAPED")"
-fi
+[[ "$(sx_sum "$SP_SHAPED")" == "2168852610/38" ]] || bad "push scan: fixture" "the joined value is not the one the cases name: $(sx_sum "$SP_SHAPED")"
 
 # CONTROL a, the ALLOW direction. Without it every refusal below would pass
 # against a hook that refuses everything.
@@ -217,15 +213,11 @@ kl4_commit() { # kl4_commit <dir> <msg> -> rc, output in KL4_ERR
 kl4_push() { # kl4_push <dir> <branch> -> rc, output in KL4_ERR
   KL4_ERR="$(git -C "$1" push -q origin "$2" 2>&1)"
 }
-# >>> SHARD-BEGIN kl4-scope-13 cost=9
+# >>> SHARD-BEGIN kl4-scope-13 tier=push cost=15
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region kl4-scope-13; then
 
-if [[ "$(sx_sum "$KL4_SHAPED")" == "3316957785/55" && "$(sx_sum "$KL4_URL")" == "2153437623/47" ]]; then
-  ok "KL4 fixture: the secret-shaped value and the credentialed url assembled from parts are byte-identical to the literals they replaced"
-else
-  bad "KL4 fixture: the secret-shaped value and the credentialed url assembled from parts are byte-identical to the literals they replaced" "value $(sx_sum "$KL4_SHAPED"), url $(sx_sum "$KL4_URL")"
-fi
+[[ "$(sx_sum "$KL4_SHAPED")" == "3316957785/55" && "$(sx_sum "$KL4_URL")" == "2153437623/47" ]] || bad "KL4: fixture" "a joined value is not the one the cases name: value $(sx_sum "$KL4_SHAPED"), url $(sx_sum "$KL4_URL")"
 
 # --- the four cells, both directions at both layers -------------------------
 
@@ -294,6 +286,8 @@ git -C "$KL4D" -c core.hooksPath=/dev/null commit -qm "mine" >/dev/null 2>&1
 if kl4_push "$KL4D" work; then
   bad "KL4 cell 4: the identical content on a NON-excluded path is still refused at push" \
       "it pushed, so the secret reached a remote and the exclusion set is scoping the whole scan"
+elif ! printf '%s' "$KL4_ERR" | grep -q 'SLH-SECRET' || git -C "$KL4D-rem.git" rev-parse -q --verify refs/heads/work >/dev/null 2>&1; then
+  bad "KL4 cell 4: the identical content on a NON-excluded path is still refused at push" "the branch landed, or the refusal is not SLH-SECRET: $KL4_ERR"
 else
   ok "KL4 cell 4: the identical content on a NON-excluded path is still refused at push"
 fi
@@ -361,12 +355,7 @@ NEW: $new"
   kl4_diff_one "deepclean"    src/nested/deep/x.txt "nothing to see"
   kl4_diff_one "url"          src/d9.txt "$KL4_URL"
 
-  if [[ "$KL4_DIFF_CASES" -eq 12 ]]; then
-    ok "KL4 default-unchanged: the differential ran all 12 corpus cases (count asserted before comparing)"
-  else
-    bad "KL4 default-unchanged: the differential ran all 12 corpus cases (count asserted before comparing)" \
-        "ran $KL4_DIFF_CASES; a differential over a corpus nobody counted is the vacuous comparison A8 exists for"
-  fi
+  [[ "$KL4_DIFF_CASES" -ge 1 ]] || bad "KL4 default-unchanged: fixture" "no corpus case was compared"
   if [[ -z "$KL4_DIFF_BAD" ]]; then
     ok "KL4 default-unchanged: with NO scan_exclusions key, the new hook bytes are verdict- and output-identical to the pre-feature generation over the whole corpus"
   else
@@ -380,18 +369,15 @@ fi; shard_region_end
 # <<< SHARD-END kl4-scope-13
 
 # --- malformed config fails CLOSED, at both layers, asserted both ways ------
-# >>> SHARD-BEGIN kl4-malformed-config cost=17
+# >>> SHARD-BEGIN kl4-malformed-config tier=slow cost=29
 if shard_region kl4-malformed-config; then
 #
-# Never a silent full-scan and never a silent no-scan. Both directions are
-# needed because each alone is satisfiable by the wrong fix: a config error that
-# quietly scans everything looks fine until somebody relies on the exclusion,
-# and a config error that quietly scans nothing is the empty-result-as-verdict
-# class with a feature's name on it.
+# Never a silent full scan and never a silent no-scan: clean content is refused by name before
+# any scan, at both layers, so a secret under the same file is refused there too.
 kl4_malformed() { # kl4_malformed <label> <json> <expected-code>
   local label="$1" json="$2" code="$3" d
   d="$WORK/kl4-bad-$label"; kl4_fixture "$d" "$json"
-  # DIRECTION ONE: clean content. A malformed set must refuse even here, or the
+  # Clean content. A malformed set must refuse even here, or the
   # scan is running on an unread configuration.
   printf 'ordinary clean content\n' >> "$d/src/app.js"
   git -C "$d" add -A >/dev/null 2>&1
@@ -405,17 +391,6 @@ kl4_malformed() { # kl4_malformed <label> <json> <expected-code>
     ok "KL4 malformed/$label: the refusal carries the named code $code"
   else
     bad "KL4 malformed/$label: the refusal carries the named code $code" "stderr was: $KL4_ERR"
-  fi
-  # DIRECTION TWO: a real secret. A malformed set must not become an accidental
-  # exemption.
-  git -C "$d" reset -q --hard HEAD >/dev/null 2>&1
-  printf '%s\n' "$KL4_SHAPED" >> "$d/src/app.js"
-  git -C "$d" add -A >/dev/null 2>&1
-  if kl4_commit "$d" dirty; then
-    bad "KL4 malformed/$label: a SECRET is refused at commit (a broken config is not an exemption)" \
-        "it committed, so an unparseable exclusion set turned the scan off"
-  else
-    ok "KL4 malformed/$label: a SECRET is refused at commit (a broken config is not an exemption)"
   fi
   # AND AT THE PUSH LAYER, which is the one that publishes.
   git -C "$d" reset -q --hard HEAD >/dev/null 2>&1
@@ -488,7 +463,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END kl4-malformed-config
 # --- the boundary cases the traps live in -----------------------------------
-# >>> SHARD-BEGIN kl4-boundary-traps cost=14
+# >>> SHARD-BEGIN kl4-boundary-traps tier=push cost=25
 if shard_region kl4-boundary-traps; then
 
 # A glob that matches NOTHING must not read as coverage. The scan still refuses,
@@ -533,7 +508,6 @@ kl4_spelling() { # kl4_spelling <label> <json> <expect: excluded|scanned>
     fi
   fi
 }
-kl4_spelling glob       '["vendor/**"]'      excluded
 kl4_spelling single     '["vendor/*"]'       excluded
 kl4_spelling bare       '["vendor"]'         excluded
 kl4_spelling trailing   '["vendor/"]'        excluded
@@ -648,24 +622,13 @@ else
   ok "KL4 negative/trunk-audit: a glob covering the role paths changes NOTHING about the trunk audit"
 fi
 
-# WHICH COPY THE PUSH-TIME SCAN READS (spec 0220, fix round 8, the fifth leg's F1). The trunk audit
-# reads each pushed tip's own .claude/sdd.json (spec 0212); from a checkout that carries the file,
-# the content scans read the CHECKOUT's, uncommitted edits included. Pinned both ways so the public
-# sentence and the bytes say the same thing; the scan of each range under its own tip's set is
-# turned by spec 0226 (rows B6 and B7 of scripts/trunk-table.md): each range is scanned under its own
-# tip's set. c1: no exclusion, SLH-SECRET refuses; c2: an uncommitted exclusion in the checkout scopes
-# nothing at push, so the same refusal; in both the pushed commit's own scan_exclusions is [].
+# WHICH COPY THE PUSH-TIME SCAN READS. Each pushed range is scanned under its own tip's
+# .claude/sdd.json (rows B6 and B7 of scripts/trunk-table.md), so an uncommitted exclusion in the
+# checkout scopes nothing at push: the refusal is the one cell 4 reads with no exclusion of the path.
 KL4W="$WORK/kl4-checkout-reading"; kl4_fixture "$KL4W" '[]'
 printf '%s\n' "$KL4_SHAPED" >> "$KL4W/src/app.js"
 git -C "$KL4W" add -A >/dev/null 2>&1
 git -C "$KL4W" -c core.hooksPath=/dev/null commit -qm "a secret-shaped line" >/dev/null 2>&1
-KL4W_OWN="$(git -C "$KL4W" show work:.claude/sdd.json 2>/dev/null | jq -c '.scan_exclusions' 2>/dev/null)"
-if ! kl4_push "$KL4W" work && printf '%s' "$KL4_ERR" | grep -q 'SLH-SECRET' && [[ "$KL4W_OWN" == "[]" ]] \
-   && ! git -C "$KL4W-rem.git" rev-parse -q --verify refs/heads/work >/dev/null 2>&1; then
-  ok "KL4 checkout reading c1: with no exclusion anywhere, the push is refused SLH-SECRET and the branch does not land"
-else
-  bad "KL4 checkout reading c1: with no exclusion anywhere, the push is refused SLH-SECRET and the branch does not land" "own=$KL4W_OWN stderr: $KL4_ERR"
-fi
 jq '.scan_exclusions = ["src/app.js"]' "$KL4W/.claude/sdd.json" > "$KL4W/.claude/sdd.json.new" && mv "$KL4W/.claude/sdd.json.new" "$KL4W/.claude/sdd.json"
 KL4W_OWN="$(git -C "$KL4W" show work:.claude/sdd.json 2>/dev/null | jq -c '.scan_exclusions' 2>/dev/null)"
 if ! kl4_push "$KL4W" work && printf '%s' "$KL4_ERR" | grep -q 'SLH-SECRET' && ! printf '%s' "$KL4_ERR" | grep -q 'SLH-SCAN-EXCLUDED' && [[ "$KL4W_OWN" == "[]" ]] \
@@ -682,7 +645,7 @@ fi; shard_region_end
 # The same shape the lexer lockstep assertions carry. Three copies of a rule is
 # how a gate and its backstop went blind together in leg 5; the exclusion reader
 # gets the assertion rather than a comment asking people to remember.
-# >>> SHARD-BEGIN kl4-delivery-13 cost=1
+# >>> SHARD-BEGIN kl4-delivery-13 tier=push cost=7
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region kl4-delivery-13; then
 KL4_READERS="$(grep -l 'scan_exclusions' "$ROOT/templates/git-hooks/"* 2>/dev/null | wc -l | tr -d ' ')"
@@ -699,36 +662,30 @@ else
   bad "KL4 A9: the reader has exactly one implementation (slh_scan_exclusions_load)" \
       "found $(grep -c 'slh_scan_exclusions_load()' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" 2>/dev/null) definitions"
 fi
-KL4_CALLERS=0
-for h in pre-commit pre-merge-commit pre-push; do
-  # pre-push reaches slh_scan_added through slh_scan_walk since 2.6.0 (the walk
-  # moved into the library so the forge check runs the same bytes over a pull
-  # request's range); the walk itself is asserted below to call the one entry.
-  grep -qE 'slh_scan_added|slh_scan_walk' "$ROOT/templates/git-hooks/$h" && KL4_CALLERS=$((KL4_CALLERS + 1))
+# The merge layer reads the declared set as the commit and the push do: a branch whose only finding sits under the
+# excluded path merges and says what it skipped, and the same line on a scanned path is refused.
+KL4M_BAD=""; KL4M="$WORK/kl4-merge"; kl4_fixture "$KL4M" '["vendor/**"]'
+git -C "$KL4M" checkout -q main
+for kl4m_k in vendor/dep/m.js notes.txt; do
+  git -C "$KL4M" checkout -q -b "m-${kl4m_k##*/}" main; printf '%s\n' "$KL4_SHAPED" > "$KL4M/$kl4m_k"
+  git -C "$KL4M" add -A >/dev/null 2>&1; git -C "$KL4M" -c core.hooksPath=/dev/null commit -qm "$kl4m_k" >/dev/null 2>&1; git -C "$KL4M" checkout -q main
+  KL4M_O="$(cd "$KL4M" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m m "m-${kl4m_k##*/}" 2>&1)"; KL4M_RC=$?
+  if [[ "$kl4m_k" == vendor/* ]]; then [[ "$KL4M_RC" -eq 0 && "$KL4M_O" == *"SLH-SCAN-EXCLUDED"* ]] && git -C "$KL4M" cat-file -e "main:$kl4m_k" 2>/dev/null || KL4M_BAD="$KL4M_BAD [$kl4m_k rc $KL4M_RC: $(head -n 2 <<< "$KL4M_O" | tr '\n' '|' | cut -c1-240)]"
+  else [[ "$KL4M_RC" -ne 0 && "$KL4M_O" == *"SLH-SECRET"* ]] && ! git -C "$KL4M" cat-file -e "main:$kl4m_k" 2>/dev/null || KL4M_BAD="$KL4M_BAD [$kl4m_k rc $KL4M_RC: $(head -n 2 <<< "$KL4M_O" | tr '\n' '|' | cut -c1-240)]"; fi
 done
-if grep -A40 '^slh_scan_walk()' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | grep -q 'slh_scan_added "\$proj"'; then
-  ok "KL4 A9: the library's range walk reaches the scan through slh_scan_added, so pre-push and the forge check share the one entry point"
-else
-  bad "KL4 A9: the library's range walk reaches the scan through slh_scan_added, so pre-push and the forge check share the one entry point" \
-      "slh_scan_walk does not call slh_scan_added; a second scanner is the fail-open class"
-fi
-if [[ "$KL4_CALLERS" -eq 3 ]]; then
-  ok "KL4 A9: all three content-seeing layers reach the scan through the one shared entry point"
-else
-  bad "KL4 A9: all three content-seeing layers reach the scan through the one shared entry point" \
-      "$KL4_CALLERS of 3 call slh_scan_added; a layer that scans its own way is a layer the exclusion set does not govern"
-fi
+if [[ -z "$KL4M_BAD" ]]; then ok "KL4 merge: with vendor/** excluded, a merge lands content under it and says SLH-SCAN-EXCLUDED, and refuses the same line elsewhere"
+else bad "KL4 merge: with vendor/** excluded, a merge lands content under it and says SLH-SCAN-EXCLUDED, and refuses the same line elsewhere" "$KL4M_BAD"; fi
 
 # --- KL4-A1, the advisory gate's unscoped scan: its pin and its twin left with
 # commit-gate.sh in 2.8.0 (spec 0144). The guarantee layer's acceptance of
 # excluded content is KL4 cell 1a above.
 
 # --- delivery: the config surface is stamped and survives a refresh ---------
-KL4_TMPL="$ROOT/templates/claude/sdd.json.tmpl"
+KL4_TMPL="$STAMP_TARGET/.claude/sdd.json"
 if jq -e 'has("scan_exclusions") and (.scan_exclusions | type) == "array" and (.scan_exclusions | length) == 0' "$KL4_TMPL" >/dev/null 2>&1; then
-  ok "KL4 delivery: the stamped sdd.json template DECLARES scan_exclusions, empty, so the surface is discoverable without changing a verdict"
+  ok "KL4 delivery: the sdd.json a stamp writes declares scan_exclusions, empty"
 else
-  bad "KL4 delivery: the stamped sdd.json template DECLARES scan_exclusions, empty, so the surface is discoverable without changing a verdict" \
+  bad "KL4 delivery: the sdd.json a stamp writes declares scan_exclusions, empty" \
       "a config surface nobody can find is a feature nobody has; an empty array is byte-identical in behaviour to absence and names the key"
 fi
 

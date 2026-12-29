@@ -84,26 +84,126 @@ SHARD_OWNED=" "
 SMOKE=0              # 1: only the regions whose marker carries a smoke= token (the platform smoke)
 SMOKE_SET=" "
 LIST_REGIONS=0
+# THE TIERS. Every marker names one tier: fast, push or slow. The tiers nest: fast is in push, and push is in
+# all, which is every region and the default. --tier and --region narrow the run as --smoke does: a region
+# outside the selection is not REACHED, neither counted nor reported.
+TIER="all"
+REGION_SEL=" "       # space-delimited ids named by --region
+SELECT=0             # 1: a --tier other than all, or a --region, narrows the run
+SELECT_SET=" "
+LIST_TIERS=0
+PROVE_TIERS=0
 
 shard_usage() {
-  printf 'usage: %s [--shard K/N] [--skip-region ID] [--smoke] [--list-regions]\n' "$0" >&2
-  printf '  no flag      run everything, in file order (the default, unchanged)\n' >&2
+  printf 'usage: %s [--tier fast|push|all] [--region ID]... [--shard K/N] [--skip-region ID] [--smoke] [--list-regions] [--list-tiers] [--prove-tiers]\n' "$0" >&2
+  printf '  no flag      run everything, every tier, in file order (the default, unchanged)\n' >&2
+  printf '  --tier T     run the prelude and the regions of tier T: fast (the quick check before a commit),\n' >&2
+  printf '               push (fast and push, what CI runs on every push) or all (every tier)\n' >&2
+  printf '  --region ID  run the prelude and this region alone; repeat it for more than one\n' >&2
   printf '  --shard K/N  run only the regions this shard owns, 1 <= K <= N\n' >&2
   printf '  --skip-region ID  run everything EXCEPT this region (the independence measurement)\n' >&2
   printf '  --smoke      run the prelude and only the regions tagged smoke= (the platform smoke)\n' >&2
-  printf '  --list-regions  print the region manifest and exit (with --smoke, the smoke manifest)\n' >&2
+  printf '  --list-regions  print the region manifest and exit (with --smoke or --tier, that selection)\n' >&2
+  printf '  --list-tiers    print every region with its tier and cost, and the count of each tier\n' >&2
+  printf '  --prove-tiers   plant each defect the listing check refuses in a copy of the suite, and read it refused\n' >&2
+  printf '  Every run prints the same tally line: passed P, failed F, skipped S, total T.\n' >&2
   exit 2
 }
 
 # The manifest is read from the SHARD-BEGIN markers in the suite's files rather than
 # from a list maintained beside them. A list is a second place to be wrong, and
 # the markers are what the guards below actually key on.
-# A marker is `# >>> SHARD-BEGIN <id> [smoke=<trait>[,<trait>]] cost=<n>`: the id is
-# the fourth word and the cost the last, so the optional smoke token between them
-# changes neither reading (spec 0168).
-shard_manifest() {
+# A marker is `# >>> SHARD-BEGIN <id> [smoke=<trait>[,<trait>]] tier=<fast|push|slow> cost=<n>`:
+# the id is the fourth word, the tier the word before the last and the cost the last, so the
+# optional smoke token between them changes none of the three readings (spec 0168).
+# The marker lines of the selection: the smoke, the tier and the named regions, each when asked for.
+marker_lines() {
   grep -ho '^# >>> SHARD-BEGIN .*' "${SUITE_FILES[@]}" \
-    | awk -v smoke="$SMOKE" 'smoke == 1 && $0 !~ / smoke=[^ ]/ { next } { print $4 }'
+    | awk -v smoke="$SMOKE" -v tier="$TIER" -v regs="$REGION_SEL" '
+      smoke == 1 && $0 !~ / smoke=[^ ]/ { next }
+      { t = ""; for (i = 5; i <= NF; i++) if ($i ~ /^tier=/) t = substr($i, 6) }
+      tier == "fast" && t != "fast" { next }
+      tier == "push" && t != "fast" && t != "push" { next }
+      regs != " " && index(regs, " " $4 " ") == 0 { next }
+      { print }'
+}
+shard_manifest() {
+  marker_lines | awk '{ print $4 }'
+}
+
+# THE LISTING CHECK. The whole list of regions is read twice, from two places that do not depend on each
+# other: the ids the markers declare, and the ids the code opens with `if shard_region <id>; then`. The check
+# refuses, exit 2 with every fault named, when a marker has no tier, two tiers or an unknown one, when its cost
+# is not its last word, when an id is declared or opened twice, or when the two lists differ. So the union of
+# the tiers is the whole list, and a region added without a tier stops every run, a listing included.
+tier_faults() { # prints one line per fault, nothing when the suite is clean
+  awk '
+    FNR == 1 { f = FILENAME; sub(/.*\//, "", f) }
+    /^# >>> SHARD-BEGIN / {
+      id = $4; n = 0; t = ""
+      for (i = 5; i <= NF; i++) if ($i ~ /^tier=/) { n++; t = substr($i, 6) }
+      if (n == 0) print f ": " id ": no tier"
+      else if (n > 1) print f ": " id ": " n " tiers"
+      else if (t != "fast" && t != "push" && t != "slow") print f ": " id ": the unknown tier " t
+      if ($NF !~ /^cost=[0-9]+$/) print f ": " id ": the cost is not the last word of the marker"
+      if (decl[id]++) print f ": " id ": declared twice"
+      next
+    }
+    /^[ \t]*if shard_region [^ ;]+; then/ {
+      id = $0; sub(/^[ \t]*if shard_region /, "", id); sub(/;.*/, "", id)
+      if (open[id]++) print f ": " id ": opened twice"
+    }
+    END {
+      for (id in decl) if (!(id in open)) print "the suite: " id ": declared by a marker and opened by no region"
+      for (id in open) if (!(id in decl)) print "the suite: " id ": opened by a region and declared by no marker"
+    }' "${SUITE_FILES[@]}"
+}
+tier_check() {
+  local faults
+  faults="$(tier_faults)"
+  [[ -z "$faults" ]] && return 0
+  printf '%s\n' "$faults" | sed 's/^/TIERS REFUSED: /' >&2
+  printf 'TIERS REFUSED: every region names exactly one tier (fast, push or slow) on its marker, before cost=\n' >&2
+  exit 2
+}
+list_tiers() {
+  grep -ho '^# >>> SHARD-BEGIN .*' "${SUITE_FILES[@]}" | awk '
+    { t = ""; for (i = 5; i <= NF; i++) if ($i ~ /^tier=/) t = substr($i, 6)
+      c = $NF; sub(/^cost=/, "", c); printf "%s\t%s\t%s\n", $4, t, c; n[t]++; r++ }
+    END { printf "tiers: fast %d, push %d, slow %d, total %d of %d regions\n", n["fast"], n["push"], n["slow"], n["fast"] + n["push"] + n["slow"], r }'
+}
+
+# THE PROVE MODE OF THE LISTING CHECK. A copy of the runner and the suite files under a scratch directory is
+# read clean, then with one defect planted at a time, each read refused with its id named. Any other reading
+# is a failure and the mode exits 1.
+prove_tiers() {
+  local w f id first fails=0 out rc n self
+  self="$(basename "${BASH_SOURCE[0]}")"
+  w="$(mktemp -d "${TMPDIR:-/tmp}/setlist-prove-tiers.XXXXXX")" || { printf 'prove-tiers: no scratch directory\n' >&2; exit 2; }
+  mkdir -p "$w/test/suite" && cp "${BASH_SOURCE[0]}" "$w/test/$self" && cp "$SUITE_DIR"/*.sh "$w/test/suite/" \
+    || { printf 'prove-tiers: the copy failed\n' >&2; rm -rf "$w"; exit 2; }
+  f="$(grep -l '^# >>> SHARD-BEGIN ' "$w"/test/suite/*.sh | head -n 1)"
+  first="$(grep -m 1 '^# >>> SHARD-BEGIN ' "$f")"; id="$(printf '%s\n' "$first" | awk '{ print $4 }')"
+  cp "$f" "$w/keep"
+  out="$(bash "$w/test/$self" --list-tiers 2>&1 < /dev/null)"; rc=$?
+  n="$(list_tiers | tail -n 1)"
+  if [[ "$rc" -eq 0 && "$(printf '%s\n' "$out" | tail -n 1)" == "$n" ]]; then printf 'prove-tiers: the copy reads clean (%s)\n' "$n"
+  else printf 'prove-tiers FAIL: the copy did not read clean: rc=%s %s\n' "$rc" "$(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')" >&2; fails=$((fails + 1)); fi
+  prove_one() { # prove_one <label> <the marker line planted in place of the first one> <the words the refusal names>
+    awk -v want="$first" -v put="$2" '!done && $0 == want { print put; done = 1; next } { print }' "$w/keep" > "$f"
+    out="$(bash "$w/test/$self" --list-tiers 2>&1 < /dev/null)"; rc=$?
+    if [[ "$rc" -eq 2 && "$out" == *"TIERS REFUSED: "*"$id: $3"* ]]; then printf 'prove-tiers: %s is refused, %s named\n' "$1" "$id"
+    else printf 'prove-tiers FAIL: %s was not refused by name: rc=%s %s\n' "$1" "$rc" "$(printf '%s' "$out" | head -n 2 | tr '\n' ' ')" >&2; fails=$((fails + 1)); fi
+    cp "$w/keep" "$f"
+  }
+  prove_one "a marker with no tier" "$(printf '%s\n' "$first" | sed 's/ tier=[a-z]*//')" "no tier"
+  prove_one "a marker with an unknown tier" "$(printf '%s\n' "$first" | sed 's/ tier=[a-z]*/ tier=nightly/')" "the unknown tier nightly"
+  prove_one "a marker with two tiers" "$(printf '%s\n' "$first" | sed 's/ tier=\([a-z]*\)/ tier=\1 tier=slow/')" "2 tiers"
+  prove_one "a marker whose region opens under another id" "$(printf '%s\n' "$first" | sed "s/ $id / $id-renamed /")" "opened by a region and declared by no marker"
+  rm -rf "$w"
+  if [[ "$fails" -ne 0 ]]; then printf 'prove-tiers: %d failure(s)\n' "$fails" >&2; exit 1; fi
+  printf 'prove-tiers: clean, every planted defect refused by name\n'
+  exit 0
 }
 
 # THE PLATFORM SMOKE (spec 0168, item 8; the owner's ruling of 2026-09-23: the
@@ -154,8 +254,7 @@ smoke_check() { # prints the smoke manifest's trait coverage; exits 2 when a tra
 # Both the suite and the wrapper derive the assignment from these same marker
 # lines, so they agree by construction rather than by being kept in step.
 shard_assignment() { # shard_assignment <k> <n> -> the ids shard k owns
-  grep -ho '^# >>> SHARD-BEGIN .*' "${SUITE_FILES[@]}" \
-    | awk -v smoke="$SMOKE" 'smoke == 1 && $0 !~ / smoke=[^ ]/ { next } { print }' \
+  marker_lines \
     | sed 's/^# >>> SHARD-BEGIN //' \
     | awk -v k="$1" -v n="$2" '
       { m++; id[m]=$1; c=$NF; sub(/^cost=/,"",c); cost[m]=(c==""?1:c+0) }
@@ -187,6 +286,16 @@ while [[ $# -gt 0 ]]; do
       [[ "$SHARD_K" -ge 1 && "$SHARD_K" -le "$SHARD_N" ]] || shard_usage
       shift 2 ;;
     --list-regions) LIST_REGIONS=1; shift ;;
+    --list-tiers) LIST_TIERS=1; shift ;;
+    --prove-tiers) PROVE_TIERS=1; shift ;;
+    --tier)
+      [[ $# -ge 2 ]] || shard_usage
+      case "$2" in fast|push|all) TIER="$2" ;; *) shard_usage ;; esac
+      shift 2 ;;
+    --region)
+      [[ $# -ge 2 && -n "$2" ]] || shard_usage
+      case "$2" in *[!A-Za-z0-9._-]*) printf 'run-tests: --region %s is not a region id (letters, digits, dot, dash, underscore)\n' "$2" >&2; exit 2 ;; esac
+      REGION_SEL="$REGION_SEL$2 "; shift 2 ;;
     --smoke) SMOKE=1; shift ;;
     # --skip-region is the INDEPENDENCE MEASUREMENT's instrument, not a way to
     # run less of the suite. A region is only allowed a SHARD-BEGIN marker once
@@ -202,6 +311,23 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ "$PROVE_TIERS" -eq 0 ]] || prove_tiers
+tier_check
+if [[ "$LIST_TIERS" -eq 1 ]]; then
+  list_tiers; exit 0
+fi
+ALL_IDS=" $(grep -ho '^# >>> SHARD-BEGIN [^ ]*' "${SUITE_FILES[@]}" | awk '{ print $4 }' | tr '\n' ' ')"
+for SEL_ID in $REGION_SEL; do
+  case "$ALL_IDS" in *" $SEL_ID "*) ;; *) printf 'run-tests: --region %s names no region of the suite\n' "$SEL_ID" >&2; exit 2 ;; esac
+done
+if [[ "$TIER" != "all" || "$REGION_SEL" != " " ]]; then
+  SELECT=1
+  SELECT_SET=" $(shard_manifest | tr '\n' ' ')"
+  if [[ "$SELECT_SET" == " " ]]; then
+    printf 'run-tests: the selection (--tier %s, --region%s) holds no region, so it would run the prelude alone\n' "$TIER" "${REGION_SEL% }" >&2
+    exit 2
+  fi
+fi
 if [[ "$SMOKE" -eq 1 ]]; then
   smoke_check
   SMOKE_SET=" $(shard_manifest | tr '\n' ' ')"
@@ -244,10 +370,8 @@ SKIPPED=0
 # Canonicalized deliberately: macOS sets TMPDIR with a trailing slash, which
 # produces fixture paths containing `//`. Those belong in explicit test cases
 # (see the path-spelling block), not silently in every other fixture's path.
-WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/setlist-tests.XXXXXX")" && pwd)"
-# The 0213 differential's direct-call arm keeps its tally here (spec 0228, E2): made before any region
-# opens, so no region's cleanup removes it.
-AUDIT_DC_FILE="$WORK/audit-dc.tally"; : > "$AUDIT_DC_FILE"
+# A mktemp that fails ends the run here: cd of an empty name stays where it is, and the exit trap would remove that.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/setlist-tests.XXXXXX")" && WORK="$(cd "$WORK" && pwd)" && [[ -n "$WORK" ]] || { echo "no scratch directory could be made under ${TMPDIR:-/tmp}" >&2; exit 2; }
 
 # NO AUTOMATIC MAINTENANCE IN THE FIXTURES (spec 0168, item 6). Every commit,
 # merge, am and rebase starts `git maintenance run --auto` as a child process
@@ -263,6 +387,13 @@ case "$__gcc" in ''|*[!0-9]*) __gcc=0 ;; esac
 export "GIT_CONFIG_KEY_$__gcc=maintenance.auto" "GIT_CONFIG_VALUE_$__gcc=false"
 export GIT_CONFIG_COUNT=$((__gcc + 1))
 unset __gcc
+# NO CASE READS THIS MACHINE'S OWN CLAUDE SETTINGS (spec 0273). The refresh asks which settings file turns the
+# session hooks off, the user's file included, so its configuration directory is an empty one of this run. A case
+# that brings a home of its own with files in it unsets this for its command.
+mkdir -p "$WORK/claude-config"; export CLAUDE_CONFIG_DIR="$WORK/claude-config"
+# The home directory of whoever runs the suite is no part of a verdict: every case runs under a scratch one, which
+# holds a git identity and nothing else.
+mkdir -p "$WORK/home"; printf '[user]\n\tname = Setlist Suite\n\temail = suite@example.invalid\n' > "$WORK/home/.gitconfig"; export HOME="$WORK/home"
 
 # The verdict is enforced on EXIT, not only by the summary block at the end.
 # A case added AFTER that block records its failure into FAIL and then the
@@ -447,8 +578,24 @@ norm_escape_coaching() { # norm_escape_coaching <file>  (rewritten in place)
 # which no older generation prints: the declared delta removes exactly those eight codes where they follow the
 # audit's own prefix, and two older codes only before the four sentences that gained them, and cuts each such
 # line at its first sentence and before its first semicolon, as a coded line is cut below.
+# Since spec 0274 a report of the audit is a short head and a Next line. A report refuses nothing; the older words of its
+# five sentences are read as the newer ones, each by its own words, and the code, the count and every name are compared.
 norm_next_line() { # norm_next_line <file>  (rewritten in place)
   awk '/^Next: / { next }
+       /^  \([0-9]+ replayed from this clone.s record\)$/ { next } # a line of its own since spec 0274, the end of the since line before
+       /^  since: [0-9a-f]+ \(.*\)( \((default|declared) .*)?$/ { # the subject was cut at 60 characters, and is cut at 40 since spec 0274
+         sub(/ \([0-9]+ replayed from this clone.s record\)$/, ""); i = index($0, "("); u = substr($0, i + 1); v = ""
+         if (match(u, /\) \((default|declared)[ )].*$/)) { v = substr(u, RSTART + 1); u = substr(u, 1, RSTART - 1) } else sub(/\)$/, "", u)
+         $0 = substr($0, 1, i) substr(u, 1, 40) ")" v }
+       /^(report|REPORT) .*\[SLH-/ {
+         if (match($0, /this merge differs from the clean merge of its parents in [0-9]+ file\(s\) outside the files that conflicted: /)) {
+           n = substr($0, RSTART, RLENGTH); sub(/^[^0-9]*/, "", n); sub(/[^0-9].*$/, "", n)
+           $0 = substr($0, 1, RSTART - 1) "this merge changes " n " file(s) that had no conflict, against the clean merge of its parents: " substr($0, RSTART + RLENGTH)
+         }
+         sub(/ was compared with the clean merge of its parents\./, " was compared."); sub(/for the clean merges \(check TMPDIR\), so/, "for the clean merges, so")
+         sub(/ whose path does not exist at this commit; /, ", a path not at this commit; "); sub(/, so their existence was NOT verified\./, ": none verified.")
+         if (sub(/, which this audit cannot resolve against /, ", not resolved here against ")) sub(/ \(an email\);/, ";")
+       }
        /^trunk audit: [^ ]*\/[^ \/]*$/ { sub(/^trunk audit: [^ ]*\//, "trunk audit: ") }
        /^trunk-audit\.sh: / {
          sub(/^trunk-audit\.sh: \[SLH-(AUDIT-LIBRARY|AUDIT-USAGE|NO-JQ|NO-WORKSPACE|NOT-AN-INSTANCE|PUSHED-CONFIG-UNREAD|TRUNK-NOT-A-BRANCH|UNREADABLE-CONFIG)\] /, "trunk-audit.sh: ")
@@ -549,6 +696,7 @@ shard_region() { # shard_region <id>
   # Under --smoke a region outside the smoke manifest is not REACHED at all: it is
   # neither counted nor reported, exactly as if the manifest did not name it.
   if [[ "$SMOKE" -eq 1 ]]; then case "$SMOKE_SET" in *" $1 "*) ;; *) return 1 ;; esac; fi
+  if [[ "$SELECT" -eq 1 ]]; then case "$SELECT_SET" in *" $1 "*) ;; *) return 1 ;; esac; fi
   SHARD_IDX=$((SHARD_IDX + 1))
   case "$SHARD_SKIP" in *" $1 "*) return 1 ;; esac
   if [[ "$SHARD_N" -eq 0 ]] || [[ "$SHARD_OWNED" == *" $1 "* ]]; then
@@ -1017,11 +1165,11 @@ build_brokenjq_bin
 # hole: `git merge --ff-only`, `--ff` and `--squash`: a fast-forward fires no merge hook, and squash needs one flag under the stamped setting. | asserted | merged 2.10.0 (spec 0162) with the squash row: git hooks p and q (shard 10), p2 and p3 (shard 11) pin the fast-forward half; git hooks c3 (shard 08) pins the plain --squash refusal under merge.ff=false, and F4 squash (shard 10) the compliant squash close accepted at push
 # hole: A declaration is a claim, not a verified fact: the single-parent close arm is as strong as your `Owns:` lines, and the integrity chain as strong as where your signing key lives. | asserted | merged 2.11.0 (spec 0178) from two asserted rows: "The close audit's single-parent arm is as strong as your declarations, and a declaration is a claim, not a verified fact." and "The headless integrity chain is only as strong as where your signing key lives, and a key your build can reach is not custody."
 # hole: The close review is a second model on your own account: it shares the builder's blind spots on taste, not on bytes, so its block is a verdict per criterion and never a grade. | unassertable | a property of the MODEL and the ACCOUNT, not of these bytes: whether a reviewer on the builder's account reads well is its judgement. The mechanical half is asserted: the block's shape, the skip by the role paths, the human's token at the cap and the dating by 0175 cr corpus, cr reason, cr dated and cr squash (shard 08, region close-review-0175), the lockstep by cr lockstep (shard 11) and the forge reading by cr forge a and b (shard 16); new 2.11.0 (spec 0175), rule 9's one new bullet, the boundary of the close review
-# hole: The set of tested platforms is a list, not a proof. | unassertable | a statement ABOUT the CI matrix rather than about hook behaviour; the matrix in .github/workflows/test.yml is the evidence, and the honest check is reading which platforms it actually runs. Extended 2026-09-02 (spec 0127, backlog KL8, ratified decision 5): the Linux leg now runs this suite a second time under GNU awk, so the list is Linux/mawk, Linux/gawk and macOS/BWK awk, and the public bullet moved with it. Still unassertable here for the same reason, and Windows is still unrun
-# hole: Secret and style scanning is best-effort early warning, not a guarantee. | unassertable | the attribute hole narrowed 2.11.0 (spec 0173, item 5): 0173 text a and b (shard 10, region text-attr-0173) assert a -diff or binary text path is read at commit and push, text c the real-binary control, text d pins the merge-at-push residue; the two cases that named it, scan cherry a (shard 08) and plus prefix (shard 10), report ok on both branches, so neither fails the day a hole closes (spec 0144, E-f); the bullet is a statement about a rendering the repository controls and a first-cut pattern set, and each fixed member is asserted by its own case; merged 2.10.0 (spec 0162) with the own-index row, whose cases stay: own index a and b (shard 08, region scan-ref-refusal, spec 0146): a commit through GIT_INDEX_FILE is scanned and refused, and a git -C commit into a nested repository runs that repository's hooks; merged 2.21.0 with the asserted row "The staged-content scans read every staged line unless you scope them.", whose cases stay: kl4-scope-13, kl4-malformed-config and kl4-boundary-traps (shard 13) pin the declared exclusions at both layers, and emdash-switch-0228 (shard 28) pins the em-dash switch
+# hole: The set of tested platforms is a list, not a proof. | unassertable | a statement ABOUT the CI matrix rather than about hook behaviour; the matrix in .github/workflows/test.yml is the evidence, and the honest check is reading which platforms it actually runs. Extended 2026-09-02 (spec 0127, backlog KL8, ratified decision 5): the Linux leg now runs this suite a second time under GNU awk, so the list is Linux/mawk, Linux/gawk and macOS/BWK awk, and the public bullet moved with it. Still unassertable here for the same reason. Windows under Git Bash runs the platform smoke at every push, and the full suite on an x64 PC from time to time, not before every release
+# hole: Secret and style scanning is best-effort early warning, not a guarantee. | unassertable | the attribute hole narrowed 2.11.0 (spec 0173, item 5): 0173 text a and b (shard 10, region text-attr-0173) assert a -diff or binary text path is read at commit and push, text c the real-binary control, text d pins the merge-at-push residue; scan cherry a (shard 08) fails the day a cherry-pick is read at commit time, and plus prefix (shard 10) holds that a source line beginning ++ is scanned; the bullet is a statement about a rendering the repository controls and a first-cut pattern set, and each fixed member is asserted by its own case; merged 2.10.0 (spec 0162) with the own-index row, whose cases stay: own index a and b (shard 08, region scan-ref-refusal, spec 0146): a commit through GIT_INDEX_FILE is scanned and refused, and a git -C commit into a nested repository runs that repository's hooks; merged 2.21.0 with the asserted row "The staged-content scans read every staged line unless you scope them.", whose cases stay: kl4-scope-13, kl4-malformed-config and kl4-boundary-traps (shard 13) pin the declared exclusions at both layers, and emdash-switch-0228 (shard 28) pins the em-dash switch
 # hole: git allows one `core.hooksPath`, so Setlist runs another hook manager's hooks through its own rather than beside them. | asserted | narrowed 2.11.0 (spec 0173, item 2) from "git allows one `core.hooksPath`, so Setlist cannot coexist with husky, lefthook or pre-commit, and `refresh-instance.sh --apply` now REFUSES rather than displace one silently.": 0173 chain a to h (shard 10, region chain-0173) pin the chain on husky and lefthook layouts; refresh F5, 0157 SD2 control and 0158 stamp g2 pin the refusal kept for a layer the refresh cannot see; armed check 3 (shard 18) pins the session-start report a re-pointed hooksPath gets
 # hole: A checkout decides which hooks exist: a branch that does not carry `.githooks/` runs no git hook, and commit and merge time read the checked-out `.claude/sdd.json`. | asserted | narrowed 2.11.0 (spec 0173, item 1) from "A checkout is an enforcement switch: every git hook is inert on a branch without `.claude/sdd.json`.": 0173 switch a (shard 10, region hooks-round11) pins pre-push reading a pushed tip's sdd.json from a checkout without one; 0173 switch d pins the narrowed hole, a checkout of a branch without .githooks/ running no hook; switch c the ungoverned control
-# hole: Deliberate evasion: a committer who crafts history to pass the trunk audit can, and the list of known routes is maintained rather than complete. | asserted | merged 2.11.0 (spec 0178) with its routes as sub-items: "Merges crafted to evade the trunk audit can succeed, and the list of known routes is maintained rather than complete." (unassertable: chain a (shard 08) and chain d (shard 10) report ok on both branches, so neither fails if a route closes (spec 0144, E-f); the ordinary-work controls beside them (chain b, c and e) are real and assert that the removed checks stay removed, not that the routes stay open; since 2.11.0 (spec 0173, item 4) the octopus ONTO the trunk, a shape the bullet never named as a route, is refused by name and asserted by 0173 octopus a to f (shard 10, region octopus-0173), and chain d, the octopus INTO a spec branch, still reads its KNOWN HOLE arm); "Sideways routes to the trunk." (asserted: merged 2.10.0 (spec 0162) with three route rows: the pathspec checkout's asserted case, F1-2026 control (shard 09: the injected file without a close is refused); the rebase and reset routes, unassertable since 2.8.0 because their cases drove the close gate deleted in 2.8.0 (spec 0144) and no case drives either route end to end (spec 0146, E-g); the trunk audit refuses all five routes at push); "The trunk audit reports a merge that edits a file outside its conflicts, and cannot tell an edit inside them from conflict resolution." (asserted: narrowed 2.11.0 (spec 0174): the report arm is asserted by 0174 mt a to g (shard 06, region merge-tree-0174), the conflicted-set control by mt b; the residue (an edit inside a conflicted file) is the boundary, and nothing asserts an edit there reads as resolution beyond mt b); the chained route stays unassertable, the other routes asserted
+# hole: Deliberate evasion: a committer who crafts history to pass the trunk audit can, and the list of known routes is maintained rather than complete. | asserted | merged 2.11.0 (spec 0178) with its routes as sub-items: "Merges crafted to evade the trunk audit can succeed, and the list of known routes is maintained rather than complete." (asserted: chain a (shard 08) and chain d (shard 10) fail the day their route closes; the ordinary-work controls beside them (chain b, c and e) are real and assert that the removed checks stay removed, not that the routes stay open; since 2.11.0 (spec 0173, item 4) the octopus ONTO the trunk, a shape the bullet never named as a route, is refused by name and asserted by 0173 octopus a to f (shard 10, region octopus-0173), and chain d, the octopus INTO a spec branch, still reads its KNOWN HOLE arm); "Sideways routes to the trunk." (asserted: merged 2.10.0 (spec 0162) with three route rows: the pathspec checkout's asserted case, F1-2026 control (shard 09: the injected file without a close is refused); the rebase and reset routes, unassertable since 2.8.0 because their cases drove the close gate deleted in 2.8.0 (spec 0144) and no case drives either route end to end (spec 0146, E-g); the trunk audit refuses all five routes at push); "The trunk audit reports a merge that edits a file outside its conflicts, and cannot tell an edit inside them from conflict resolution." (asserted: narrowed 2.11.0 (spec 0174): the report arm is asserted by 0174 mt a to g (shard 06, region merge-tree-0174), the conflicted-set control by mt b; the residue (an edit inside a conflicted file) is the boundary, and nothing asserts an edit there reads as resolution beyond mt b); the chained route is asserted open by chain a and chain d, the other routes asserted
 # hole: The trunk audit's frame is declared in `.claude/sdd.json`, the trunk by name and the baseline by commit, and a declaration is a claim under the same custody as the rest of `.claude/`. | asserted | the name half as before (every hook compares against the recorded trunk); the baseline half, audit.baseline, is pinned by spec 0157's cases in shard 06 (the declared frame read by both readers, the three SLH-BASELINE refusals, a baseline equal to the tip reading clean)
 # hole: A diagram check compares a claim to a diff and a lockfile to a command's output; it does not judge whether a drawing is true of the code. | asserted | merged 2.11.0 (spec 0178) with "A drawn name is verified only when it is path-shaped, and everything else is reported rather than checked." (asserted) and "The render check runs where a renderer runs, and the stamped workflow fails its job rather than passing without one." (unassertable: the REFUSAL half is asserted (the forge check refuses a block that does not parse, under a stub parser on PATH); what is unassertable here is the WORKFLOW half, that the stamped renderer step fails its job rather than letting the check pass, because that is a property of a GitHub Actions step and not of these bytes. The stamped workflow's own step verifies its parser in both directions before the check runs, and the release's forge-check run is the evidence); every case of the three rows kept
 # hole: One repository is one instance: no gate reads across repositories, and a change that spans them is governed by each repository's own hooks and by a citation no hook verifies. | unassertable | a statement about what no gate reads: every hook, the trunk audit and the forge check read one repository's history, so a one-repository suite cannot drive a cross-repository case; the manual check is a reviewer reading a paired change in both repositories (added 2.14.0, spec 0198, the boundary of the repository split)
@@ -1073,6 +1221,13 @@ source "$SUITE_DIR/38-upgrade-0261.sh"
 source "$SUITE_DIR/39-forge-tier-0262.sh"
 source "$SUITE_DIR/40-failed-reads-0263.sh"
 source "$SUITE_DIR/41-printed-lines-0264.sh"
+source "$SUITE_DIR/42-stopped-run-0269.sh"
+source "$SUITE_DIR/43-strict-reads-0272.sh"
+source "$SUITE_DIR/44-session-layer-0273.sh"
+source "$SUITE_DIR/45-scan-and-lines-0274.sh"
+source "$SUITE_DIR/46-test-map-0276.sh"
+source "$SUITE_DIR/47-test-audit-0277.sh"
+source "$SUITE_DIR/48-edition-sections-0282.sh"
 
 # EVERY SHARD FILE ON DISK IS SOURCED ABOVE, asserted rather than remembered
 # (spec 0136, 2026-09-10, from the defect that produced it). SUITE_FILES globs
@@ -1093,54 +1248,6 @@ else
   bad "suite wiring: every shard file in test/suite/ is sourced by the driver" \
       "on disk but not sourced: [$(comm -23 <(printf '%s\n' "$SUITE_ON_DISK") <(printf '%s\n' "$SUITE_SOURCED") | tr '\n' ' ')]; sourced but not on disk: [$(comm -13 <(printf '%s\n' "$SUITE_ON_DISK") <(printf '%s\n' "$SUITE_SOURCED") | tr '\n' ' ')]"
 fi
-
-# THE 0213 DIFFERENTIAL'S TALLY (half A, run_script in shard 02). One case per process, so a
-# sharded run counts it once per shard as it counts the wiring case above. Zero runs is a red
-# in a whole run, where the suite is known to run the audit; a shard or the smoke subset whose
-# regions run no audit names its zero instead. THE WIRING IS READ PER PROCESS (spec 0220, fix
-# round 5, the second leg's F8): run_script counts its own audit runs, and a count the
-# differential did not match is red, sharded or not, where a sharded run used to read an unwired
-# differential as a region that ran no audit. Each process prints its tally for run-shards.sh,
-# which refuses a whole sharded suite whose tallies sum to zero.
-printf '__AUDITDIFF__ %d %d\n' "$AUDIT_DIFF_N" "$AUDIT_RS_N"
-if [[ -n "$AUDIT_DIFF_BAD" ]]; then
-  bad "0213 differential: the vendored and the current trunk audit are byte-identical on every audit run made through run_script" "$AUDIT_DIFF_BAD"
-elif [[ "$AUDIT_DIFF_N" -ne "$AUDIT_RS_N" ]]; then
-  bad "0213 differential: every audit run made through run_script is compared" "$AUDIT_RS_N audit runs were made through run_script and $AUDIT_DIFF_N were compared, which means the differential is not wired"
-elif [[ "$AUDIT_DIFF_N" -gt 0 ]]; then
-  ok "0213 differential: $AUDIT_DIFF_N audit runs made through run_script, the vendored and the current trunk audit byte-identical (merged output and exit status)"
-elif [[ "$SHARD_N" -ne 0 || "$SMOKE" -eq 1 ]]; then
-  ok "0213 differential: no audit run through run_script in the regions this process reached, so none to compare"
-elif [[ "$SHARD_SKIP" != " " ]]; then
-  # A run that skipped regions is a selection, not a whole run (spec 0235, row 8): with every region that
-  # makes an audit run skipped, zero compared is the selection, so it is a named skip and never a red.
-  skip "0213 differential: none compared, because this run skipped $(wc -w <<< "$SHARD_SKIP" | tr -d ' ') region(s), so it is not a whole run"
-else
-  bad "0213 differential: the vendored and the current trunk audit are byte-identical on every audit run made through run_script" "zero runs were compared in a whole run, which means the differential is not wired"
-fi
-
-# THE DIRECT-CALL ARM'S TALLY (spec 0228, E2): the direct audit calls this process made, compared with the
-# vendored audit by audit_direct (shard 02), and those on the declared-moved list, each named there with
-# the spec that moved its verdict.
-AUDIT_DC_N="$(grep -c '^OK ' "$AUDIT_DC_FILE" 2>/dev/null || true)"; AUDIT_DC_SKIP="$(grep -c '^SKIP ' "$AUDIT_DC_FILE" 2>/dev/null || true)"
-AUDIT_DC_BAD="$(grep '^BAD ' "$AUDIT_DC_FILE" 2>/dev/null | sed 's/^BAD /[/; s/$/]/' | tr '\n' ' ' || true)"
-if [[ -n "$AUDIT_DC_BAD" ]]; then
-  bad "0213 differential, direct-call arm: the vendored and the current audit agree on every direct call not declared moved" "$AUDIT_DC_BAD"
-elif [[ $((${AUDIT_DC_N:-0} + ${AUDIT_DC_SKIP:-0})) -gt 0 ]]; then
-  ok "0213 differential, direct-call arm: ${AUDIT_DC_N:-0} direct audit calls byte-identical with the vendored audit, ${AUDIT_DC_SKIP:-0} declared moved by name"
-elif [[ "$SHARD_N" -ne 0 || "$SMOKE" -eq 1 ]]; then
-  ok "0213 differential, direct-call arm: no direct audit call in the regions this process reached"
-elif [[ "$SHARD_SKIP" != " " ]]; then
-  # A selection is not a whole run (half A's rule, spec 0235 row 8): its zero is a named skip, never a pass or a red.
-  skip "0213 differential, direct-call arm: none compared, because this run skipped $(wc -w <<< "$SHARD_SKIP" | tr -d ' ') region(s), so it is not a whole run"
-else
-  # A whole unsharded run makes direct calls, so zero compared and none skipped by name is the arm unwired (spec 0239,
-  # intake row 25), as half A reads the same zero above.
-  bad "0213 differential, direct-call arm: the vendored and the current audit agree on every direct call not declared moved" "zero direct calls were compared and none skipped by name in a whole run, which means the arm is not wired"
-fi
-# Each process prints its direct-call tally for run-shards.sh (spec 0239, intake row 25), which refuses a whole sharded
-# suite whose processes compared and skipped none, as __AUDITDIFF__ above does for half A.
-printf '__AUDITDC__ %d %d\n' "${AUDIT_DC_N:-0}" "${AUDIT_DC_SKIP:-0}"
 
 # --- summary -----------------------------------------------------------------
 

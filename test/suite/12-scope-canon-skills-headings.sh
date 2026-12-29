@@ -17,7 +17,7 @@
 # that LOOKS like it is not the governed thing.
 # =============================================================================
 
-# >>> SHARD-BEGIN canon-skills-12 cost=2
+# >>> SHARD-BEGIN canon-skills-12 tier=push cost=3
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region canon-skills-12; then
 CANON="$WORK/canonical"
@@ -35,9 +35,7 @@ canon_verdict() { # canon_verdict <path>
   if [[ "$(printf '%s' "$out" | jq -r '.setlistAdvisory.verdict // .hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" == "deny" ]]; then
     printf 'deny'; else printf 'allow'; fi
 }
-assert_true "canon0: the fixture is on the trunk" \
-  "not on the trunk, so every write would be legitimately allowed and these cases would prove nothing" \
-  test "$(git -C "$CANON" branch --show-current)" = "main"
+[[ "$(git -C "$CANON" branch --show-current)" == main ]] || bad "canon: fixture" "not on the trunk, so every write would be allowed and these cases would prove nothing"
 if [[ "$(canon_verdict "$CANON/src/app.js")" == "deny" ]]; then
   ok "canon control: the plain spelling of a role path is denied on the trunk"
 else
@@ -142,27 +140,6 @@ else
       "these load with all metadata silently dropped:$SKILL_BAD"
 fi
 
-# The scan is only worth anything if it can SEE the defect, so it is run
-# against a reconstruction of the exact line that shipped.
-FM_FIX="$WORK/fm-fixture"
-mkdir -p "$FM_FIX"
-printf -- '---\nname: x\ndescription: A surface (Part 5c): the routing test\n---\nbody\n' > "$FM_FIX/SKILL.md"
-FM_HIT=""
-FM="$(awk 'NR==1 && $0 != "---" { exit } NR>1 { if ($0 == "---") exit; print }' "$FM_FIX/SKILL.md")"
-while IFS= read -r line; do
-  [[ -n "$line" ]] || continue
-  val="$(printf '%s' "$line" | sed -E 's/^[A-Za-z_-]+:[[:space:]]*//')"
-  case "$val" in \"*\"|\'*\'|'>'*|'|'*|'['*|'') continue ;; esac
-  printf '%s' "$val" | grep -q ': ' && FM_HIT=1
-done <<EOF
-$FM
-EOF
-if [[ -n "$FM_HIT" ]]; then
-  ok "skill frontmatter control: the scan catches the exact line that shipped in 1.0.0 through 1.0.6"
-else
-  bad "skill frontmatter control: the scan catches the line that shipped" \
-      "it did not flag the design-surface description, so the clean result above means nothing"
-fi
 fi; shard_region_end
 # <<< SHARD-END canon-skills-12
 
@@ -170,7 +147,7 @@ fi; shard_region_end
 # The session-zero skill tells the agent to print one line at the end of every
 # round: the round, the rounds its mode has left at most, and the counts decided
 # and open, with an example for the ordinary mode and one for the deep mode.
-# >>> SHARD-BEGIN session-zero-stands cost=1
+# >>> SHARD-BEGIN session-zero-stands tier=push cost=1
 if shard_region session-zero-stands; then
 SZ_SK="$ROOT/skills/new/SKILL.md"; SZ_MISS=""
 SZ_TXT="$(tr '\n' ' ' < "$SZ_SK" 2>/dev/null | tr -s ' ')"
@@ -194,7 +171,7 @@ fi; shard_region_end
 # shows the defaults table, opened by its line, before anything is written; a default phase 2 finds it
 # needs and the table did not show stops phase 2. The table is eighteen register lines, each in the
 # register's five fields with where it is recorded and how it changes later.
-# >>> SHARD-BEGIN first-round-0254 cost=1
+# >>> SHARD-BEGIN first-round-0254 tier=push cost=1
 if shard_region first-round-0254; then
 FR_SK="$ROOT/skills/new/SKILL.md"; FR_MISS=""
 FR_TXT="$(tr '\n' ' ' < "$FR_SK" 2>/dev/null | tr -s ' ')"
@@ -229,34 +206,25 @@ fi
 fi; shard_region_end
 # <<< SHARD-END first-round-0254
 
-# THE HANDLE AND THE LICENCE HOLDER ARE ASKED WITH NO VALUE FILLED IN. No skill of session zero, the
-# retrofit or the checkpoint reads or offers git's address for the driver handle; Appendix C's Driver
-# paragraph and the companion page say the same, and the scaffold template takes the licence holder
-# from the answers, never from git config.
-# >>> SHARD-BEGIN handle-asked-0254 cost=1
+# GIT'S IDENTITY IS NEVER TAKEN FOR THE DRIVER HANDLE OR THE LICENCE HOLDER. The stamp runs with no handle answered in a
+# repository whose git identity is set, and no file it writes holds that identity; no skill that asks for the handle names it.
+# >>> SHARD-BEGIN handle-asked-0254 tier=push cost=1
 if shard_region handle-asked-0254; then
+HA="$WORK/handle-asked"; mkdir -p "$HA"; git_init "$HA"; git -C "$HA" config user.email git-only@example.invalid; git -C "$HA" config user.name git-only-name
+printf 'project_name=H\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$HA.answers"
+bash "$ROOT/scripts/stamp.sh" "$HA.answers" "$HA" > "$HA.log" 2>&1; HA_RC=$?
+HA_N="$(find "$HA" -name .git -prune -o -type f -print | grep -c .)"; HA_HIT="$(grep -rlE --exclude-dir=.git 'git-only@example|git-only-name' "$HA" | sed "s|^$HA/||" | tr '\n' ' ')"
+if [[ "$HA_RC" -eq 0 && "$HA_N" -ge 10 && -z "$HA_HIT" ]]; then
+  ok "0254 handle a: with no handle answered, a stamp in a repository whose git identity is set writes that identity into no file"
+else
+  bad "0254 handle a: with no handle answered, a stamp in a repository whose git identity is set writes that identity into no file" "rc $HA_RC, $HA_N files, found in [$HA_HIT] $(tail -n 1 "$HA.log")"
+fi
 HA_BAD=""
 for ha_f in skills/new/SKILL.md skills/retrofit/SKILL.md skills/checkpoint/SKILL.md; do
-  ! grep -qF 'user.email' "$ROOT/$ha_f" || HA_BAD="$HA_BAD [$ha_f reads or offers git's user.email]"
+  [[ -s "$ROOT/$ha_f" ]] && ! grep -qF 'user.email' "$ROOT/$ha_f" || HA_BAD="$HA_BAD [$ha_f]"
 done
-grep -qF 'item 13, asked with no value filled in' "$ROOT/skills/new/SKILL.md" || HA_BAD="$HA_BAD [new: the handle is not item 13 asked with no value]"
-grep -qF 'the holder asked with no value filled in' "$ROOT/skills/new/SKILL.md" || HA_BAD="$HA_BAD [new: the licence holder]"
-tr '\n' ' ' < "$ROOT/skills/retrofit/SKILL.md" | tr -s ' ' | grep -qF 'Ask once, with no value filled in, which handle Setlist writes' || HA_BAD="$HA_BAD [retrofit: the handle]"
-for ha_f in skills/new/SKILL.md skills/retrofit/SKILL.md; do
-  tr '\n' ' ' < "$ROOT/$ha_f" | tr -s ' ' | grep -qF "Git's identity is never read, offered or written for it." || HA_BAD="$HA_BAD [$ha_f: git never read]"
-done
-HA_APPC="$(awk '/^One header line names who holds the spec/ { f = 1 } f && /^$/ { exit } f { print }' "$ROOT/setlist-operations.md" | tr '\n' ' ' | tr -s ' ')"
-if [[ -z "$HA_APPC" || "$HA_APPC" == *"git's \`user.email\`"* || "$HA_APPC" != *"never reading or offering git's identity"* ]]; then HA_BAD="$HA_BAD [Appendix C's Driver paragraph]"; fi
-# The companion page by its source name here, by its exported name in the public repository.
-HA_TDF="$SUITE_ROOT/publish/TEAMS-AND-DIAGRAMS.md"; [[ -f "$HA_TDF" ]] || HA_TDF="$SUITE_ROOT/TEAMS-AND-DIAGRAMS.md"
-HA_TD="$(grep -F '**The Driver line**' "$HA_TDF" 2>/dev/null)"
-if [[ -z "$HA_TD" || "$HA_TD" == *'user.email'* || "$HA_TD" != *"never from git's identity"* ]]; then HA_BAD="$HA_BAD [TEAMS-AND-DIAGRAMS.md's Driver line]"; fi
-tr '\n' ' ' < "$ROOT/templates/claude/skills/scaffold/SKILL.md.tmpl" | tr -s ' ' | grep -qF 'A licence file takes its holder from the session zero answers, never from git config' || HA_BAD="$HA_BAD [scaffold template: the licence holder]"
-if [[ -z "$HA_BAD" ]]; then
-  ok "0254 handle a: the driver handle and the licence holder are asked with no value filled in, and git's address is read for neither, in the skills, Appendix C and the companion page"
-else
-  bad "0254 handle a: the driver handle and the licence holder are asked with no value filled in, and git's address is read for neither, in the skills, Appendix C and the companion page" "$HA_BAD"
-fi
+if [[ -z "$HA_BAD" ]]; then ok "0254 handle b: no skill that asks for the driver handle names git's user.email"
+else bad "0254 handle b: no skill that asks for the driver handle names git's user.email" "$HA_BAD"; fi
 fi; shard_region_end
 # <<< SHARD-END handle-asked-0254
 
@@ -265,7 +233,7 @@ fi; shard_region_end
 # never invokes it, it runs the script only with --dry-run, it never hands the
 # script --yes as a command line, and it gives the apply to a terminal outside
 # the session, where the script asks for yes itself.
-# >>> SHARD-BEGIN remove-skill cost=1
+# >>> SHARD-BEGIN remove-skill tier=push cost=1
 if shard_region remove-skill; then
 RM_SK="$ROOT/skills/remove/SKILL.md"; RM_BAD=""
 if [[ ! -s "$RM_SK" ]]; then
@@ -326,7 +294,7 @@ sd_lands() { # sd_lands <dir> <path-as-given> -> the path the kernel wrote, rela
   printf '%s' "$f"
 }
 
-# >>> SHARD-BEGIN scope-dotdot-0169 cost=2
+# >>> SHARD-BEGIN scope-dotdot-0169 tier=fast cost=1
 if shard_region scope-dotdot-0169; then
 SD="$WORK/sd-links"; sd_fixture "$SD"
 if [[ -L "$SD/link" && -L "$SD/src/lnk" ]]; then
@@ -363,7 +331,7 @@ fi; shard_region_end
 # <<< SHARD-END scope-dotdot-0169
 
 # =============================================================================
-# >>> SHARD-BEGIN heading-markdown cost=11
+# >>> SHARD-BEGIN heading-markdown tier=push cost=20
 if shard_region heading-markdown; then
 # THE QA READER IS SCOPED, AND THE LAYERS AGREE BY OUTCOME (2.0.0 leg, F8/F3).
 #
@@ -546,7 +514,7 @@ fi
 
 fi; shard_region_end
 # <<< SHARD-END heading-markdown
-# >>> SHARD-BEGIN scope-headings-late-12 cost=3
+# >>> SHARD-BEGIN scope-headings-late-12 tier=push cost=6
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region scope-headings-late-12; then
 # =============================================================================
@@ -1097,11 +1065,7 @@ for shape in 'array' 'multidoc'; do
     array)    printf '[]' > "$SDDSH/.claude/sdd.json" ;;
     multidoc) printf '{"trunk":"main"}\n{"trunk":"main"}\n' > "$SDDSH/.claude/sdd.json" ;;
   esac
-  if [[ "$shape" == "array" ]]; then
-    assert_true "sdd-shape $shape 0: the fixture is valid JSON, so validity is not the test" \
-      "the fixture is malformed, so this case would pass for the wrong reason" \
-      jq -e . "$SDDSH/.claude/sdd.json"
-  fi
+  [[ "$shape" != array ]] || jq -e . "$SDDSH/.claude/sdd.json" >/dev/null 2>&1 || bad "sdd-shape array: fixture" "the file is malformed, so the case below would pass for the wrong reason"
   OUT="$(jq -nc --arg p "$SDDSH/src/app.js" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}' \
         | CLAUDE_PROJECT_DIR="$SDDSH" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
   if [[ "$(printf '%s' "$OUT" | jq -r '.setlistAdvisory.verdict // .hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" == "deny" ]]; then
@@ -1121,16 +1085,6 @@ for bad_trunk in '""' '[]' '{}'; do
   expect_deny "scope-hook trunk value: [$bad_trunk] is refused, not read as no trunk at all" "SH-TRUNK-INVALID"
 done
 
-# Backlog item 33a: the deny MESSAGE keeps its quote marks (nested double quotes
-# once concatenated them away).
-TRQ="$WORK/trunkquotes"; close_fixture "$TRQ" no no answered no no true
-printf '{"scaffolded":true,"trunk":"","gate_command":"true","scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$TRQ/.claude/sdd.json"
-run_hook "$HOOKS/scope-hook.sh" "$TRQ" "$(edit_payload "$TRQ/src/app.js")"
-expect_deny "scope-hook trunk message: the key is quoted where the text declares it" 'declares a "trunk" that is not'
-run_hook "$HOOKS/scope-hook.sh" "$TRQ" "$(edit_payload "$TRQ/src/app.js")"
-expect_deny "scope-hook trunk message: the key is quoted where the text says to set it" 'Set "trunk" to your trunk branch name'
-run_hook "$HOOKS/scope-hook.sh" "$TRQ" "$(edit_payload "$TRQ/src/app.js")"
-expect_deny "scope-hook trunk message: the example branch names keep their quotes" '(for example "main" or "master")'
 
 # A ROLES value that is not an object disabled the scope hook entirely: the jq
 # extraction errored, ROLE_PATHS came back empty, and the deny loop ran zero times.

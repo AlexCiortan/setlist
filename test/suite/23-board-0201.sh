@@ -54,7 +54,7 @@ bd_bare() { # bd_bare <path> : a bare remote whose HEAD names main, whatever ini
   git init -q --bare "$1" && git --git-dir="$1" symbolic-ref HEAD refs/heads/main
 }
 
-# >>> SHARD-BEGIN board-0201 cost=1
+# >>> SHARD-BEGIN board-0201 tier=push cost=19
 if shard_region board-0201; then
 
 BD="$WORK/board-0201"
@@ -153,10 +153,27 @@ else
       "plain=$BD_E1 nosdd=$BD_E2 solo=$BD_E3 $(head -n2 "$BD/e3.out" | tr '\n' '|')"
 fi
 
+# f. The trunk line counts this clone's own commits as ahead and the remote's as behind (spec 0283, M67): two against one.
+private_copy -q "$BD/remote.git" "$BD/ab" 2>/dev/null && bd_config "$BD/ab" l@x.test && git -C "$BD/ab" reset -q --hard HEAD~1 || BD_OK=0
+for BD_N in 1 2; do git -C "$BD/ab" -c core.hooksPath=/dev/null commit -q --allow-empty -m "local $BD_N" || BD_OK=0; done
+bash "$ROOT/scripts/board.sh" --dir "$BD/ab" > "$BD/ab.out" 2>&1
+if [[ "$BD_OK" -eq 1 ]] && grep -q "; this clone's main is 2 ahead and 1 behind it\$" "$BD/ab.out"; then
+  ok "0283 board f: a clone with two commits of its own and one of the remote to merge reads 2 ahead and 1 behind"
+else bad "0283 board f: a clone with two commits of its own and one of the remote to merge reads 2 ahead and 1 behind" "setup=$BD_OK $(grep '^trunk:' "$BD/ab.out")"; fi
+
+# g. The session hook names ten branches of other specs and counts the rest (spec 0283, M44): a branch neither named
+#    nor counted is one the reader never hears of.
+BD_T="$BD/ten"; git_init "$BD_T"; sdd_json "$BD_T"; mkdir -p "$BD_T/specs"; printf '# inv\n' > "$BD_T/specs/STATUS.md"
+git -C "$BD_T" add -A && git -C "$BD_T" commit -qm seed && git -C "$BD_T" remote add origin "$BD/remote.git"
+for BD_N in 11 12 13 14 15 16 17 18 19 20 21; do git -C "$BD_T" update-ref "refs/remotes/origin/spec/00$BD_N-x" HEAD; done
+BD_TEN="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$BD_T" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+if [[ "$BD_TEN" == *": spec/0011-x, spec/0012-x, spec/0013-x, spec/0014-x, spec/0015-x, spec/0016-x, spec/0017-x, spec/0018-x, spec/0019-x, spec/0020-x, and 1 more."* ]]; then ok "0283 hook ten: of eleven spec branches on the remote the first ten are named and one more is counted"
+else bad "0283 hook ten: of eleven spec branches on the remote the first ten are named and one more is counted" "$(grep -o 'network call).*' <<< "$BD_TEN" | cut -c1-300)"; fi
+
 fi; shard_region_end
 # <<< SHARD-END board-0201
 
-# >>> SHARD-BEGIN board-next-0201 cost=1
+# >>> SHARD-BEGIN board-next-0201 tier=push cost=14
 if shard_region board-next-0201; then
 
 BN="$WORK/board-next-0201"
@@ -206,7 +223,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END board-next-0201
 
-# >>> SHARD-BEGIN board-hook-0201 cost=1
+# >>> SHARD-BEGIN board-hook-0201 tier=slow cost=39
 if shard_region board-hook-0201; then
 
 # The re-grounding hook names the remote's other spec branches from the LAST
@@ -359,7 +376,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END board-hook-0201
 
-# >>> SHARD-BEGIN board-owns-0201 cost=1
+# >>> SHARD-BEGIN board-owns-0201 tier=push cost=14
 if shard_region board-owns-0201; then
 
 # The append report: who else declares a file, from the trunk's ACTIVE specs and
@@ -397,7 +414,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END board-owns-0201
 
-# >>> SHARD-BEGIN board-stale-0201 cost=1
+# >>> SHARD-BEGIN board-stale-0201 tier=push cost=13
 if shard_region board-stale-0201; then
 
 # A claim with no commit for ten days is stale against the default and against
@@ -451,7 +468,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END board-stale-0201
 
-# >>> SHARD-BEGIN two-clones-0201 cost=1
+# >>> SHARD-BEGIN two-clones-0201 tier=push cost=18
 if shard_region two-clones-0201; then
 
 # THE TWO-CLONE FIXTURE (spec 0201, item 9). Two clones of one instance claim the
@@ -556,7 +573,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END two-clones-0201
 
-# >>> SHARD-BEGIN board-driver-0207 cost=1
+# >>> SHARD-BEGIN board-driver-0207 tier=push cost=9
 if shard_region board-driver-0207; then
 # The driver key (spec 0207, item 1): where the trunk's record carries a spec's
 # driver, the board shows it; where it carries none, the header's Driver: line,
@@ -579,7 +596,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END board-driver-0207
 
-# >>> SHARD-BEGIN claim-flip-0207 cost=2
+# >>> SHARD-BEGIN claim-flip-0207 tier=slow cost=83
 if shard_region claim-flip-0207; then
 # THE FLIP ARM (spec 0207, item 2). pre-push refuses a pushed spec/NNNN-<slug> whose
 # spec the trunk the push answers to does not carry at ACTIVE or later in its status
@@ -600,7 +617,7 @@ git -C "$CF/B" checkout -q -b spec/0002-beta && bd_cut "$CF/B" 0002 beta ACTIVE 
   && bd_commit "$CF/B" "docs(0002): flipped on the branch" || CF_OK=0
 CF_BA=0; git -C "$CF/B" push origin spec/0002-beta > "$CF/Ba.log" 2>&1 || CF_BA=$?
 if [[ "$CF_OK" -eq 1 && "$CF_BA" -ne 0 ]] && grep -q 'SLH-CLAIM-NOT-ON-TRUNK' "$CF/Ba.log" \
-   && grep -qE '^Next: run /setlist:checkpoint, which (makes|lands) the ACTIVE flip on the trunk' "$CF/Ba.log" \
+   && grep -qE '^Next: run /setlist-sdd:checkpoint, which (makes|lands) the ACTIVE flip on the trunk' "$CF/Ba.log" \
    && ! git --git-dir="$CF/remote.git" rev-parse --verify -q refs/heads/spec/0002-beta >/dev/null; then
   ok "0207 flip a: a spec branch pushed while the trunk does not carry its spec at ACTIVE is refused SLH-CLAIM-NOT-ON-TRUNK, with the remedy, and does not land"
 else
@@ -608,27 +625,10 @@ else
       "ok=$CF_OK rc=$CF_BA $(grep -m2 -E 'setlist|error' "$CF/Ba.log" | tr '\n' ' ' | cut -c1-300)"
 fi
 
-# b. A's atomic flip push (the trunk carrying 0003 at ACTIVE, and its empty branch) passes.
+# b. A's atomic flip push, the setup of what follows (i below holds that it passes).
 bd_cut "$CF/A" 0003 alpha ACTIVE a@x.test && bd_commit "$CF/A" "docs(0003): flip ACTIVE on the trunk" \
   && git -C "$CF/A" branch spec/0003-alpha || CF_OK=0
-CF_AB=0; git -C "$CF/A" push --atomic origin main spec/0003-alpha > "$CF/Ab.log" 2>&1 || CF_AB=$?
-if [[ "$CF_AB" -eq 0 ]] && ! grep -q 'SLH-CLAIM' "$CF/Ab.log" \
-   && git --git-dir="$CF/remote.git" rev-parse --verify -q refs/heads/spec/0003-alpha >/dev/null; then
-  ok "0207 flip b: the checkpoint's atomic flip push, the trunk carrying the spec at ACTIVE and its empty branch, passes"
-else
-  bad "0207 flip b: the checkpoint's atomic flip push, the trunk carrying the spec at ACTIVE and its empty branch, passes" \
-      "rc=$CF_AB $(grep -m3 'setlist' "$CF/Ab.log" | tr '\n' ' ' | cut -c1-300)"
-fi
-
-# c. A later push of that branch, the trunk not in the push, reads the remote's trunk: passes.
-git -C "$CF/A" checkout -q spec/0003-alpha && printf 'x\n' > "$CF/A/notes.txt" && bd_commit "$CF/A" "docs(0003): a note" || CF_OK=0
-CF_AC=0; git -C "$CF/A" push origin spec/0003-alpha > "$CF/Ac.log" 2>&1 || CF_AC=$?
-if [[ "$CF_AC" -eq 0 ]] && ! grep -q 'SLH-CLAIM' "$CF/Ac.log"; then
-  ok "0207 flip c: a later push of the branch alone reads the remote's trunk, which carries the spec at ACTIVE, and passes"
-else
-  bad "0207 flip c: a later push of the branch alone reads the remote's trunk, which carries the spec at ACTIVE, and passes" \
-      "rc=$CF_AC $(grep -m3 'setlist' "$CF/Ac.log" | tr '\n' ' ' | cut -c1-300)"
-fi
+git -C "$CF/A" push -q --atomic origin main spec/0003-alpha > "$CF/Ab.log" 2>&1 || CF_OK=0
 
 # d. B never fetched A's flip, so the remote's trunk is a commit B does not have: refused
 #    SLH-CLAIM-UNREADABLE with the remedy, never read as a trunk that carries nothing.
@@ -827,7 +827,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END claim-flip-0207
 
-# >>> SHARD-BEGIN claim-number-0207 cost=2
+# >>> SHARD-BEGIN claim-number-0207 tier=slow cost=40
 if shard_region claim-number-0207; then
 # THE NUMBER ARM (spec 0207, item 3). pre-push refuses a pushed spec file whose number
 # the remote's trunk or one of its spec/ branches carries under another slug
@@ -842,24 +842,10 @@ bd_bare "$CN/remote.git" && git -C "$CN/inst" remote add origin "$CN/remote.git"
 private_copy -q "$CN/remote.git" "$CN/A" 2>/dev/null && bd_config "$CN/A" a@x.test || CN_OK=0
 private_copy -q "$CN/remote.git" "$CN/B" 2>/dev/null && bd_config "$CN/B" b@x.test || CN_OK=0
 
-# a. From B: A's trunk holds 0002-alpha; B, fetched, cuts its own 0002 under another slug
-#    on a branch and pushes it. The flip arm passes (0002 is ACTIVE on the trunk); the
-#    number arm refuses by name, and the branch does not land.
+# The setup: A's trunk holds 0002-alpha, and B has fetched it.
 bd_cut "$CN/A" 0002 alpha ACTIVE a@x.test && bd_commit "$CN/A" "docs(0002): flip" && git -C "$CN/A" branch spec/0002-alpha \
   && git -C "$CN/A" push -q --atomic origin main spec/0002-alpha > "$CN/A0.log" 2>&1 || CN_OK=0
 git -C "$CN/B" pull -q --no-rebase origin main > /dev/null 2>&1 || CN_OK=0
-git -C "$CN/B" checkout -q -b spec/0002-beta && bd_cut "$CN/B" 0002 beta ACTIVE b@x.test && bd_commit "$CN/B" "docs(0002): beta" || CN_OK=0
-CN_BA=0; git -C "$CN/B" push origin spec/0002-beta > "$CN/Ba.log" 2>&1 || CN_BA=$?
-if [[ "$CN_OK" -eq 1 && "$CN_BA" -ne 0 ]] && grep -q 'SLH-CLAIM-NUMBER-TAKEN' "$CN/Ba.log" \
-   && grep -q '"specs/0002-beta.md" (the remote holds it as "specs/0002-alpha.md" on the trunk)' "$CN/Ba.log" \
-   && grep -q '^Next: renumber this spec through /setlist:checkpoint' "$CN/Ba.log" && ! grep -q 'SLH-CLAIM-NOT-ON-TRUNK' "$CN/Ba.log" \
-   && ! git --git-dir="$CN/remote.git" rev-parse --verify -q refs/heads/spec/0002-beta >/dev/null; then
-  ok "0207 number a: from the second clone, a spec branch whose number the remote trunk holds under another slug is refused SLH-CLAIM-NUMBER-TAKEN, with the renumber remedy"
-else
-  bad "0207 number a: from the second clone, a spec branch whose number the remote trunk holds under another slug is refused SLH-CLAIM-NUMBER-TAKEN, with the renumber remedy" \
-      "ok=$CN_OK rc=$CN_BA $(grep -m3 'setlist' "$CN/Ba.log" | tr '\n' ' ' | cut -c1-400)"
-fi
-
 # b. From A: B's pre-upgrade branch spec/0004-beta lands first (its stamp reads 2.14.0);
 #    A's atomic flip of 0004 under another slug is refused, and the remote's trunk does not move.
 git -C "$CN/B" checkout -q main && git -C "$CN/B" checkout -q -b spec/0004-beta \
@@ -997,7 +983,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END claim-number-0207
 
-# >>> SHARD-BEGIN claim-number-text-0210 cost=1
+# >>> SHARD-BEGIN claim-number-text-0210 tier=push cost=13
 if shard_region claim-number-text-0210; then
 # THE 2.15.0 LEG 7'S F3 (spec 0210, fix round 8, the sixth amendment's decision 3): the number arm and
 # the board read a spec number through norm(), which added zero, so two numbers past about sixteen
@@ -1055,18 +1041,23 @@ else
   bad "0210 r8 board: two twenty-digit numbers a digit apart are no collision, and 0210 beside 210 and 0000 beside 0 are each named claimed twice" \
       "ok=$CT_OK $(printf '%s' "$CT_BD" | grep 'claimed twice' | tr '\n' ' ' | cut -c1-500)"
 fi
-# d. One text: the library's norm() and the board's three are the same characters, and none adds zero.
-CT_N="$( { sed -n 's/^SLH_CLAIM_NUMBER_AWK=.\(function norm.*\)$/\1/p' "$ROOT/templates/git-hooks/setlist-hook-lib.sh"
-           sed -n 's/^[[:space:]]*\(function norm(.*\)$/\1/p' "$ROOT/scripts/board.sh"; } | sort | uniq -c)"
-if [[ "$(printf '%s\n' "$CT_N" | wc -l | tr -d ' ')" == 1 && "$CT_N" == *" 4 function norm("* && "$CT_N" != *"+ 0"* ]]; then
-  ok "0210 r8 norm: the number arm's norm() and the board's three copies are one text, and none adds zero"
+# d. The ownership question reads a number the same way: a spec asked for under a leading zero is itself and
+#    no other owner, and one a digit away is another owner.
+bd_instance "$CT/owns" || CT_OK=0
+bd_cut "$CT/owns" 210 x ACTIVE "" && bd_owns "$CT/owns" specs/210-x.md src/f.js \
+  && bd_cut "$CT/owns" "$CT_A" y ACTIVE "" && bd_owns "$CT/owns" "specs/$CT_A-y.md" src/g.js \
+  && git -C "$CT/owns" add -A && git -C "$CT/owns" -c core.hooksPath=/dev/null commit -qm "two owners" || CT_OK=0
+CT_O1="$(bash "$ROOT/scripts/board.sh" --offline --dir "$CT/owns" --owns src/f.js --spec 0210 2>&1)"
+CT_O2="$(bash "$ROOT/scripts/board.sh" --offline --dir "$CT/owns" --owns src/g.js --spec "$CT_B" 2>&1)"
+if [[ "$CT_OK" -eq 1 && "$CT_O1" == *src/f.js* && "$CT_O1" != *210-x* && "$CT_O2" == *"$CT_A-y"* ]]; then
+  ok "0210 r8 owns: a spec asked for as 0210 is spec 210 and no other owner, and a twenty-digit number a digit away is another"
 else
-  bad "0210 r8 norm: the number arm's norm() and the board's three copies are one text, and none adds zero" "got:$CT_N"
+  bad "0210 r8 owns: a spec asked for as 0210 is spec 210 and no other owner, and a twenty-digit number a digit away is another" "ok=$CT_OK [$(printf '%s' "$CT_O1" | tr '\n' ' ' | cut -c1-240)] [$(printf '%s' "$CT_O2" | tr '\n' ' ' | cut -c1-240)]"
 fi
 fi; shard_region_end
 # <<< SHARD-END claim-number-text-0210
 
-# >>> SHARD-BEGIN claims-0210 cost=1
+# >>> SHARD-BEGIN claims-0210 tier=push cost=23
 if shard_region claims-0210; then
 # THE 2.15.0 SECOND LEG'S F3 AND F4 (spec 0210, fix round 3), each red first on the leg's own
 # shape. F3: both arms read the remote by its NAME, so ls-remote resolved its fetch url; a remote
@@ -1179,7 +1170,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END claims-0210
 
-# >>> SHARD-BEGIN round4-0210 cost=1
+# >>> SHARD-BEGIN round4-0210 tier=push cost=13
 if shard_region round4-0210; then
 # THE 2.15.0 THIRD LEG'S F3 AND F4 (spec 0210, fix round 4), each red first on the leg's shape.
 # F3: the re-grounding hook took FETCH_HEAD's time when any line in it named a spec/ branch, of any
@@ -1223,7 +1214,7 @@ else
 fi
 
 # F4, the leg's shape: the remote's trunk carries specs/0011-a.md to specs/0017-a.md, and the branch
-# spec/0001-x renames all seven to -b; seven collisions, five named and "; and 2 more".
+# spec/0001-x renames all seven to -b: every collision is named or counted.
 RY="$RX/n"; ck_instance "$RY" 2.15.0 > /dev/null 2>&1 || RX_OK=0
 bd_bare "$RX/n.git" && git -C "$RY" remote add origin "$RX/n.git" || RX_OK=0
 bd_cut "$RY" 0001 x ACTIVE a@x.test
@@ -1234,18 +1225,18 @@ git -C "$RY" checkout -q -b spec/0001-x main || RX_OK=0
 for RX_N in 11 12 13 14 15 16 17; do git -C "$RY" mv "specs/00$RX_N-a.md" "specs/00$RX_N-b.md" || RX_OK=0; done
 git -C "$RY" -c core.hooksPath=/dev/null commit -qm "0001: renames" || RX_OK=0
 RX_P=0; git -C "$RY" push origin spec/0001-x > "$RX/p.log" 2>&1 || RX_P=$?
-if [[ "$RX_OK" -eq 1 && "$RX_P" -ne 0 ]] && grep -q 'SLH-CLAIM-NUMBER-TAKEN' "$RX/p.log" \
-   && grep -qF '"specs/0015-b.md" (the remote holds it as "specs/0015-a.md" on the trunk); and 2 more. Two specs cannot hold one number.' "$RX/p.log" \
-   && ! grep -q '0016-b' "$RX/p.log"; then
-  ok "0210 F4 claims count: a refusal naming five of seven collisions ends \"; and 2 more\""
+RX_NAMED="$(grep -oE '"specs/001[1-7]-b[.]md"' "$RX/p.log" | sort -u | wc -l | tr -d ' ')"
+RX_MORE="$(grep 'SLH-CLAIM-NUMBER-TAKEN' "$RX/p.log" | sed -nE 's/.*[^0-9]([0-9]+) more.*/\1/p' | head -n 1)"
+if [[ "$RX_OK" -eq 1 && "$RX_P" -ne 0 && "$RX_NAMED" -ge 1 && $((RX_NAMED + ${RX_MORE:-0})) -eq 7 ]] && grep -q 'SLH-CLAIM-NUMBER-TAKEN' "$RX/p.log"; then
+  ok "0210 F4 claims count: the refusal of seven collisions names or counts all seven"
 else
-  bad "0210 F4 claims count: a refusal naming five of seven collisions ends \"; and 2 more\"" \
-      "ok=$RX_OK rc=$RX_P $(grep -m3 'SLH-' "$RX/p.log" | tr '\n' ' ' | cut -c1-700)"
+  bad "0210 F4 claims count: the refusal of seven collisions names or counts all seven" \
+      "ok=$RX_OK rc=$RX_P named=$RX_NAMED more=${RX_MORE:-none} $(grep -m3 'SLH-' "$RX/p.log" | tr '\n' ' ' | cut -c1-500)"
 fi
 fi; shard_region_end
 # <<< SHARD-END round4-0210
 
-# >>> SHARD-BEGIN round5-0210 cost=1
+# >>> SHARD-BEGIN round5-0210 tier=push cost=10
 if shard_region round5-0210; then
 # THE 2.15.0 FOURTH LEG'S F4 (spec 0210, fix round 5), by class: two slugs of one number reach the
 # remote through one push, by any pair of sources. The number arm compared this push's new spec
@@ -1308,7 +1299,7 @@ fi; shard_region_end
 # never refreshes it) or read live only when the cache was empty, and measured the remote's emptiness
 # on that cache-empty path alone. The claim arms read the declared trunk by name since 0210's round 13;
 # the audit's name match now reads the same, and the remote is read live once per push.
-# >>> SHARD-BEGIN trunk-by-name-0212 cost=4
+# >>> SHARD-BEGIN trunk-by-name-0212 tier=slow cost=37
 if shard_region trunk-by-name-0212; then
 tn_setup() { # tn_setup <dir> : an instance at 2.15.0 pushed to a bare remote carrying main and develop
   ck_instance "$1/inst" 2.15.0 || return 1

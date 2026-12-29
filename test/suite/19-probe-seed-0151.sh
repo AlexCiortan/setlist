@@ -21,7 +21,7 @@
 # THE LIBRARY IS PRIVATE TOOLING. The export does not carry it, so this region
 # reports one SKIPPED line there, the precedent shards 09 and 14 set.
 # =============================================================================
-# >>> SHARD-BEGIN probe-seed-0151 cost=1
+# >>> SHARD-BEGIN probe-seed-0151 tier=push cost=3
 if shard_region probe-seed-0151; then
 
 # The probe set is private: dogfood/ does not ship, so in the public tree these paths are absent and
@@ -48,11 +48,7 @@ source "$PSL_W/family.sh"
 # auxiliary result the FIRST modelUsage key is the auxiliary Haiku entry, so any
 # reader that takes a key by position names the wrong model.
 psl_first_model="$(jq -r '.modelUsage | keys[0]' "$PSL_FIX/result-served-sonnet-aux-haiku.json" 2>/dev/null)"
-if [[ "$psl_first_model" == claude-haiku-* ]]; then
-  ok "probe seed E13 control: the recorded result lists the auxiliary Haiku entry first, so position is not the served model"
-else
-  bad "probe seed E13 control: the recorded result lists the auxiliary Haiku entry first" "first key read '$psl_first_model'; the matcher cases below would not be discriminating"
-fi
+[[ "$psl_first_model" == claude-haiku-* ]] || bad "probe seed E13" "the recorded result does not list the auxiliary entry first (read '$psl_first_model'), so the matcher cases below tell nothing apart"
 psl_served="$( (source "$PSL_LIB" && probe_served_model "$PSL_FIX/result-served-sonnet-aux-haiku.json") 2>&1)"
 [[ "$(family_of "$psl_served")" == sonnet ]] \
   && ok "probe seed E13: the served model is the modelUsage entry whose tokens equal usage, not the auxiliary Haiku" \

@@ -45,7 +45,7 @@ s35_solo() { s35_stamp "$1" 'profile=solo\n' && s35_commit "$1" stamp; } # a com
 s35_full() { s35_stamp "$1" '' && s35_commit "$1" stamp; }              # a committed full instance
 s35_why() { printf 'rc=%s: %s' "$S35_RC" "$(printf '%s\n' "$S35_OUT" | grep -v '^Next' | tail -n 2 | tr '\n' ' ' | cut -c1-260)"; }
 
-# >>> SHARD-BEGIN solo-stamp-0255 cost=2
+# >>> SHARD-BEGIN solo-stamp-0255 tier=push cost=25
 if shard_region solo-stamp-0255; then
 S35="$WORK/s35s"; mkdir -p "$S35"
 # 1. THE DEFAULT IS THE BYTES IT WAS: profile=full and no line stamp the same tree and the same output.
@@ -74,7 +74,8 @@ for s35a in 'profile=Solo\n' 'profile=team\n' 'profile=\n' 'profile=solo\nprofil
   rm -rf "$S35/bad"; s35_stamp "$S35/bad" "$s35a"
   if [[ "$S35_RC" -ne 1 || "$S35_OUT" != *"[ST-ANSWER-INVALID]"* || "$(ls -A "$S35/bad")" != ".git" \
         || "$(grep -c '^Next: ' <<< "$S35_OUT")" -ne 1 ]]; then S35_BAD="$S35_BAD [$s35a] $(s35_why);"; fi
-  case "$s35a" in *'\001'*|*'\r'*) [[ "$S35_OUT" == *"control character"* ]] || S35_BAD="$S35_BAD [$s35a] does not say a control character;" ;; esac
+  case "$s35a" in *'\001'*) [[ "$S35_OUT" == *"control character"* ]] || S35_BAD="$S35_BAD [$s35a] does not say a control character;" ;;
+    *'\r'*) [[ "$S35_OUT" == *"carriage return"* ]] || S35_BAD="$S35_BAD [$s35a] does not say a carriage return;" ;; esac # named as its own cause since 0272
 done
 if [[ -z "$S35_BAD" ]]; then
   ok "0255 3: a wrong case, an unknown value, an empty value, two profile lines, a near-miss spelling and a control byte are each ST-ANSWER-INVALID with nothing written and one Next line"
@@ -116,24 +117,35 @@ if [[ -z "$S35_BAD" ]]; then
 else
   bad "0255 15b: an instance an older stamp wrote with U+061C in its role path is removed as a plain one is (exit 0, the same tree, the hooks path unset), and this stamp still refuses that answer" "$S35_BAD"
 fi
-# 12. ONE RUN-TIME FILE READS THE KEY: the forge check (since 0256, where "forge" asks no spec question); the hooks,
-# the library and the audit never name it. The globs must match the stamped files, so the case cannot pass on none.
-S35_RT=("$S35/solo/.githooks/"* "$S35/solo/.claude/hooks/"*); S35_RTN=0; S35_NAMES=""
-for f in "${S35_RT[@]}"; do
-  [[ -f "$f" ]] || continue; S35_RTN=$((S35_RTN + 1))
-  [[ "${f##*/}" == forge-check.sh ]] && continue
-  ! grep -q -w profile "$f" || S35_NAMES="$S35_NAMES ${f##*/}"
-done
-if [[ "$S35_RTN" -ge 9 && -f "$S35/solo/.githooks/setlist-hook-lib.sh" && -f "$S35/solo/.claude/hooks/trunk-audit.sh" && -z "$S35_NAMES" ]] \
-   && grep -q -w profile "$S35/solo/.claude/hooks/forge-check.sh"; then
-  ok "0255 12: of the $S35_RTN stamped hooks, the library, the audit and the forge check, only the forge check names the key \"profile\""
+# 12. THE PROFILE WEAKENS NO VERDICT: a role that names no directory at the commit, and role code with no spec at the
+# merge, the push and the audit, meet the same codes and the same exit in a solo instance and in a full one.
+s35_verdicts() { # s35_verdicts <instance>: one line a step, its exit and its codes
+  local i="$1" o rc st
+  git init -q --bare "$i.remote"; git -C "$i" remote add origin "$i.remote"; git -C "$i" -c core.hooksPath=/dev/null push -q origin HEAD:main 2>/dev/null
+  for st in commit merge push audit; do
+    rc=0; case "$st" in
+      commit) jq '.roles.src = "."' "$i/.claude/sdd.json" > "$i.sdd" && cp "$i.sdd" "$i/.claude/sdd.json"; git -C "$i" add -A
+              o="$(cd "$i" && s35_env git commit -qm roles 2>&1)" || rc=$?
+              git -C "$i" reset -q --hard main; git -C "$i" checkout -q -b work; mkdir -p "$i/src"; printf 'x\n' > "$i/src/a.js"; s35_commit "$i" code; git -C "$i" checkout -q main ;;
+      merge) o="$(cd "$i" && s35_env git merge --no-ff -m work work 2>&1)" || rc=$?
+             git -C "$i" merge --abort >/dev/null 2>&1; git -C "$i" -c core.hooksPath=/dev/null merge -q --no-ff -m work work >/dev/null 2>&1 ;;
+      push) o="$(cd "$i" && s35_env git push origin main 2>&1)" || rc=$? ;;
+      audit) o="$(cd "$i" && s35_env bash .claude/hooks/trunk-audit.sh "$i" 2>&1)" || rc=$? ;;
+    esac
+    printf '%s %s %s\n' "$st" "$rc" "$(grep -oE 'SLH-[A-Z-]+' <<< "$o" | sort -u | tr '\n' ' ')"
+  done
+}
+s35_stamp "$S35/vs" 'profile=solo\n'; s35_commit "$S35/vs" stamp; s35_stamp "$S35/vf" ''; s35_commit "$S35/vf" stamp
+S35_VS="$(s35_verdicts "$S35/vs")"; S35_VF="$(s35_verdicts "$S35/vf")"
+if [[ "$S35_VS" == "$S35_VF" && "$(grep -cE '^(commit|merge|push|audit) [1-9][0-9]* SLH-' <<< "$S35_VS")" -eq 4 ]]; then
+  ok "0255 12: a role that names no directory at the commit, and role code with no spec at the merge, the push and the audit, are refused in a solo instance by the codes a full one gives"
 else
-  bad "0255 12: of the stamped hooks, the library, the audit and the forge check, only the forge check names the key \"profile\"" "files $S35_RTN; naming it:$S35_NAMES"
+  bad "0255 12: a role that names no directory at the commit, and role code with no spec at the merge, the push and the audit, are refused in a solo instance by the codes a full one gives" "solo [$(tr '\n' ';' <<< "$S35_VS")] full [$(tr '\n' ';' <<< "$S35_VF")]"
 fi
 fi; shard_region_end
 # <<< SHARD-END solo-stamp-0255
 
-# >>> SHARD-BEGIN solo-refresh-0255 cost=4
+# >>> SHARD-BEGIN solo-refresh-0255 tier=slow cost=85
 if shard_region solo-refresh-0255; then
 S35="$WORK/s35r"; mkdir -p "$S35"
 # 4. THE REFRESH DOES NOT GROW A SOLO INSTANCE BACK, in report mode or under --apply.
@@ -221,13 +233,13 @@ if [[ "$S35_RC" -eq 1 && "$S35_OUT" == *"[ST-REFRESH-BACKWARDS]"* && "$S35_OUT" 
 else
   bad "0255 7: an unknown profile under a recorded plugin newer than this one is refused ST-REFRESH-BACKWARDS, not by the profile" "$(s35_why)"
 fi
-# 8. H2: THE KEY ADDED AFTER A FULL STAMP is said as such: the stamp record names the ownership file.
+# 8. H2: THE KEY ADDED AFTER A FULL STAMP: the ownership file a person took out is not brought back.
 s35_full "$S35/h"; git -C "$S35/h" rm -q .github/CODEOWNERS; s35_set "$S35/h" '.profile = "solo"'
-s35_refresh "$S35/h"
-if [[ "$S35_RC" -eq 0 && "$S35_OUT" == *"stamp recorded the full set here"* && "$S35_OUT" != *"CODEOWNERS: missing"* ]]; then
-  ok "0255 8: a solo key over a full stamp's record is said: the stamp recorded the full set here and solo was recorded after it; nothing refused"
+s35_refresh "$S35/h" --apply
+if [[ "$S35_RC" -eq 0 && ! -e "$S35/h/.github/CODEOWNERS" && "$(s35_jq .profile "$S35/h")" == solo ]]; then
+  ok "0255 8: a refresh of a full stamp made solo afterwards leaves the removed ownership file out and the key as it is"
 else
-  bad "0255 8: a solo key over a full stamp's record is said: the stamp recorded the full set here and solo was recorded after it; nothing refused" "$(s35_why)"
+  bad "0255 8: a refresh of a full stamp made solo afterwards leaves the removed ownership file out and the key as it is" "$(s35_why)"
 fi
 # 9. E4 AND H5: a solo key beside a present file, unfilled or filled: left byte for byte, said present.
 s35_solo "$S35/p"; mkdir -p "$S35/p/.github"; cp "$ROOT/templates/root/github/CODEOWNERS.tmpl" "$S35/p/.github/CODEOWNERS"; s35_commit "$S35/p" unfilled
@@ -240,20 +252,18 @@ if [[ "$P1_RC" -eq 0 && "$P1_OUT" == *"present and left in place"* && "$S35_RC" 
 else
   bad "0255 9: under solo an ownership file present, unfilled or filled, is left byte for byte and said present and left in place" "unfilled rc=$P1_RC $(printf '%s' "$P1_OUT" | grep 'the profile' | cut -c1-160); $(s35_why)"
 fi
-# 9b. HB1: THE LINE IS ABSENT WHERE IT SHOULD BE: a full instance with its ownership file present is not told
-# the file is present and left in place, in the report or the apply.
-s35_full "$S35/pf"; S35_BAD=""
-s35_refresh "$S35/pf"; [[ "$S35_RC" -eq 0 && -n "$S35_OUT" && "$S35_OUT" != *"present and left in place"* ]] || S35_BAD="report $(s35_why);"
-s35_refresh "$S35/pf" --apply; [[ "$S35_RC" -eq 0 && -n "$S35_OUT" && "$S35_OUT" != *"present and left in place"* ]] || S35_BAD="$S35_BAD apply $(s35_why)"
-if [[ -z "$S35_BAD" && -f "$S35/pf/.github/CODEOWNERS" ]]; then
-  ok "0255 9b: a full instance with its ownership file present is not said present and left in place, in the report or the apply"
+# 9b. A FULL INSTANCE STAYS FULL: its filled ownership file keeps its bytes, and no key is written.
+s35_full "$S35/pf"; printf '* @someone\n' > "$S35/pf/.github/CODEOWNERS"; s35_commit "$S35/pf" filled
+s35_refresh "$S35/pf" --apply
+if [[ "$S35_RC" -eq 0 && "$(cat "$S35/pf/.github/CODEOWNERS" 2>/dev/null)" == '* @someone' && "$(jq -r 'has("profile")' "$S35/pf/.claude/sdd.json" 2>/dev/null)" == false ]]; then
+  ok "0255 9b: a refresh leaves a full instance's filled ownership file byte for byte and records no profile"
 else
-  bad "0255 9b: a full instance with its ownership file present is not said present and left in place, in the report or the apply" "$S35_BAD"
+  bad "0255 9b: a refresh leaves a full instance's filled ownership file byte for byte and records no profile" "$(s35_why)"
 fi
 fi; shard_region_end
 # <<< SHARD-END solo-refresh-0255
 
-# >>> SHARD-BEGIN solo-retrofit-0255 cost=2
+# >>> SHARD-BEGIN solo-retrofit-0255 tier=slow cost=28
 if shard_region solo-retrofit-0255; then
 S35="$WORK/s35t"; mkdir -p "$S35"
 s35_kept() { # s35_kept <dir> <jq object> : a repository with src/, tests/ and a kept config, committed
@@ -339,7 +349,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END solo-retrofit-0255
 
-# >>> SHARD-BEGIN solo-forge-0255 cost=3
+# >>> SHARD-BEGIN solo-forge-0255 tier=push cost=4
 if shard_region solo-forge-0255; then
 S35="$WORK/s35f"; mkdir -p "$S35"
 S35_STUB="$WORK/s35-stub.sh"
@@ -349,72 +359,29 @@ chk='{"type":"required_status_checks","parameters":{"strict_required_status_chec
 case "$1" in repos/*/rules/*) printf '200\n[{"type":"pull_request","parameters":{"required_approving_review_count":1,"require_code_owner_review":false}},%s]\n' "$chk" ;; repos/*/protection) printf '404\n{"message":"Branch not protected"}\n' ;; *) printf '200\n{"allow_rebase_merge":false}\n' ;; esac
 STUB
 chmod +x "$S35_STUB"
-s35_fc() { # s35_fc <instance> <head> [forge args...] -> S35_RC, S35_ERR
-  local i="$1" h="$2"; shift 2
-  S35_RC=0; S35_ERR="$(bash "$i/.claude/hooks/forge-check.sh" --instance "$i" --base main --head "$h" "$@" 2>&1 >/dev/null)" || S35_RC=$?
-}
-s35_line() { printf '%s\n' "$S35_ERR" | grep -F "[$1]" | head -n 1; }
-# 13. H4: THE THREE OWNERSHIP SENTENCES READ THE BASE. Where the base carries an ownership file they read as
-# before, byte for byte; where it carries none they say so and claim nothing about owners; the pull request
-# that deletes the file is read by its base.
+# 13. H4: WHETHER THERE IS AN OWNERSHIP FILE IS READ FROM THE BASE. Under forge custody, on a trunk whose ruleset
+# asks for a review and not for one by a code owner, the check refuses by code in every case; only where the base
+# carries no ownership file does the Next line give the command that brings one. A pull request that deletes the
+# file is read by its base.
 S35_BAD=""
-for k in full solo; do
-  if [[ "$k" == full ]]; then s35_full "$S35/$k"; else s35_solo "$S35/$k"; fi
-  git -C "$S35/$k" checkout -q -b edit; s35_set "$S35/$k" '.diagram_command = "make d"'
-  s35_fc "$S35/$k" edit --forge none; eval "S35_E_$k=\"\$(s35_line FC-ENFORCEMENT-PATH-TOUCHED)\""
-  s35_fc "$S35/$k" edit --forge github --repo owner/repo --forge-query "$S35_STUB"; eval "S35_N_$k=\"\$(s35_line FC-NO-CODE-OWNER-REVIEW)\""
-  [[ "$S35_RC" -eq 0 ]] || S35_BAD="$S35_BAD [$k rc=$S35_RC]"
-done
-[[ "$S35_E_full" == *"over the stamped CODEOWNERS, not this check."* && "$S35_N_full" == *"so the stamped CODEOWNERS names reviewers without requiring them"* ]] \
-  || S35_BAD="$S35_BAD [full moved: $S35_E_full | $S35_N_full]"
-[[ -n "$S35_E_solo" && "$S35_E_solo" != *"stamped CODEOWNERS"* && "$S35_E_solo" == *"no ownership file"* \
-   && -n "$S35_N_solo" && "$S35_N_solo" != *"stamped CODEOWNERS"* && "$S35_N_solo" == *"no ownership file"* && "$S35_N_solo" == *"Require review from Code Owners"* ]] \
-  || S35_BAD="$S35_BAD [solo: $S35_E_solo | $S35_N_solo]"
-# The deletion is read by its base: a full instance's pull request that deletes the file reads the full sentence.
-git -C "$S35/full" checkout -q main; git -C "$S35/full" checkout -q -b drop; git -C "$S35/full" rm -q .github/CODEOWNERS; s35_set "$S35/full" '.diagram_command = "make e"'
-s35_fc "$S35/full" drop --forge none
-[[ "$(s35_line FC-ENFORCEMENT-PATH-TOUCHED)" == *"over the stamped CODEOWNERS, not this check."* ]] || S35_BAD="$S35_BAD [deletion read by the head: $(s35_line FC-ENFORCEMENT-PATH-TOUCHED)]"
-if [[ -z "$S35_BAD" ]]; then
-  ok "0255 13: the forge check's ownership sentences read the base: present, as before byte for byte; absent, said absent with both fixes named; a pull request deleting the file is read by its base"
-else
-  bad "0255 13: the forge check's ownership sentences read the base: present, as before byte for byte; absent, said absent with both fixes named; a pull request deleting the file is read by its base" "$S35_BAD"
-fi
-# 13b. THE ABSENT FORM CLAIMS NO MORE THAN THE READ KNOWS (C3, the hostile reading's H-1): the check reads the
-# base and no forge setting, so neither absent sentence says that no setting makes the edit reviewed.
-# The refusal arm (forge custody) is read in the source: no sentence of the check says it.
-if [[ -n "$S35_E_solo" && -n "$S35_N_solo" && "$S35_E_solo" != *"no setting"* && "$S35_N_solo" != *"no setting"* \
-      && "$S35_E_solo" == *"no review by a named code owner can be required"* \
-      && "$(grep -c 'no setting' "$ROOT/scripts/forge-check.sh")" -eq 0 && "$(grep -c 'no review by a named code owner can be required' "$ROOT/scripts/forge-check.sh")" -eq 2 ]]; then
-  ok "0255 13b: the absent-base sentences say no review by a named code owner can be required, and never that no setting makes the edit reviewed"
-else
-  bad "0255 13b: the absent-base sentences say no review by a named code owner can be required, and never that no setting makes the edit reviewed" "[$S35_E_solo | $S35_N_solo]"
-fi
-# 13c. HB1: THE REFUSAL ARM UNDER FORGE CUSTODY, RUN. A forge-custody fixture (shard 16 prelude) on a trunk whose
-# ruleset requires the check and a review but not review from Code Owners: refused FORGE-UNPROTECTED, and the
-# sentence and its Next line read whole, once with an ownership file on the base and once without one.
-S35_CO_TAIL=' requires this check but not review from Code Owners (the setting is "Require review from Code Owners", beside the required approving review; on a ruleset it is the pull_request rule'"'"'s require_code_owner_review). The check this forge runs is the pull request'"'"'s own copy, and '
-S35_CO_PRESENT='the stamped CODEOWNERS makes an edit to it, to the hooks or to the workflow a reviewed change only under that setting, so under forge custody the notary could be rewritten by the pull request it judges.'
-S35_CO_ABSENT='the base of this pull request carries no ownership file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS), so no review by a named code owner can be required for an edit to it, to the hooks or to the workflow, and under forge custody the notary could be rewritten by the pull request it judges.'
-S35_CO_NEXT_P='Next: turn on "Require review from Code Owners" for '
-S35_CO_NEXT_A='Next: add an ownership file that puts /.githooks/, /.claude/, /specs/attest/ and /.github/ under a reviewer (/setlist:upgrade delivers the stamped one with its owner slot, run as /setlist:upgrade grow where .claude/sdd.json records solo), then turn on "Require review from Code Owners" for '
-S35_BAD=""
-for k in absent present; do
-  fc_forge_fixture "$S35/cust-$k" trunk
-  if [[ "$k" == present ]]; then mkdir -p "$S35/cust-$k/.github"; printf '/.githooks/ @team\n/.claude/ @team\n' > "$S35/cust-$k/.github/CODEOWNERS"; s35_commit "$S35/cust-$k" owners; fi
-  s35_fc "$S35/cust-$k" spec/0002-other --forge github --repo owner/repo --forge-query "$S35_STUB"
-  S35_L="$(printf '%s\n' "$S35_ERR" | grep -F -A1 'setlist forge check [FC-NO-CODE-OWNER-REVIEW]' | tr '\n' '|')"
-  if [[ "$k" == present ]]; then S35_W="$S35_CO_TAIL$S35_CO_PRESENT|$S35_CO_NEXT_P"; else S35_W="$S35_CO_TAIL$S35_CO_ABSENT|$S35_CO_NEXT_A"; fi
-  [[ "$S35_RC" -eq 1 && "$S35_L" == "setlist forge check [FC-NO-CODE-OWNER-REVIEW]: "*"$S35_W"* ]] || S35_BAD="$S35_BAD [$k rc=$S35_RC: $(printf "%s" "$S35_L" | cut -c400-1400)]"
+for k in absent present deletes; do
+  fc_forge_fixture "$S35/cust-$k" trunk; S35_HD=spec/0002-other
+  if [[ "$k" != absent ]]; then mkdir -p "$S35/cust-$k/.github"; printf '/.githooks/ @team\n/.claude/ @team\n' > "$S35/cust-$k/.github/CODEOWNERS"; s35_commit "$S35/cust-$k" owners; fi
+  if [[ "$k" == deletes ]]; then S35_HD=drop; git -C "$S35/cust-$k" checkout -q -b drop spec/0002-other; git -C "$S35/cust-$k" rm -q .github/CODEOWNERS; s35_commit "$S35/cust-$k" drop; fi
+  S35_RC=0; S35_SO="$(bash "$S35/cust-$k/.claude/hooks/forge-check.sh" --instance "$S35/cust-$k" --base main --head "$S35_HD" --forge github --repo owner/repo --forge-query "$S35_STUB" 2>"$S35/cust-$k.err")" || S35_RC=$?
+  S35_L="$(grep -F -A1 '[FC-NO-CODE-OWNER-REVIEW]' "$S35/cust-$k.err" | tr '\n' '|')"
+  [[ "$S35_RC" -eq 1 && "$S35_SO" == *FORGE-UNPROTECTED* && -n "$S35_L" ]] || S35_BAD="$S35_BAD [$k rc=$S35_RC $S35_SO: $(printf '%s' "$S35_L" | cut -c1-200)]"
+  if [[ "$k" == absent ]]; then [[ "$S35_L" == *"/setlist-sdd:upgrade grow"* ]]; else [[ "$S35_L" != *"/setlist-sdd:upgrade grow"* ]]; fi || S35_BAD="$S35_BAD [$k: the grow command $(grep -c 'upgrade grow' <<< "$S35_L")]"
 done
 if [[ -z "$S35_BAD" ]]; then
-  ok "0255 13c: under forge custody the code-owner refusal runs, its sentence and Next line read whole with an ownership file on the base and without one"
+  ok "0255 13: under forge custody a trunk with no code-owner review is refused by code, and only a base with no ownership file is told how to get one, whatever the pull request deletes"
 else
-  bad "0255 13c: under forge custody the code-owner refusal runs, its sentence and Next line read whole with an ownership file on the base and without one" "$S35_BAD"
+  bad "0255 13: under forge custody a trunk with no code-owner review is refused by code, and only a base with no ownership file is told how to get one, whatever the pull request deletes" "$S35_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END solo-forge-0255
 
-# >>> SHARD-BEGIN solo-roles-0255 cost=1
+# >>> SHARD-BEGIN solo-roles-0255 tier=slow cost=95
 if shard_region solo-roles-0255; then
 S35="$WORK/s35o"; mkdir -p "$S35"
 # 14. R15 (0250-I3): A RECORDED ROLE THAT NAMES NO DIRECTORY is named by the refresh, with the Next line of
@@ -458,19 +425,36 @@ if [[ -z "$S35_BAD" ]]; then
 else
   bad "0255 14c: a recorded role that names a directory (src, src/, lib/core) is not named by the refresh report" "$S35_BAD"
 fi
-# 14b. THE REFRESH READS A ROLE AS THE HOOKS READ IT: its copy, rf_role_norm, against slh_role_norm_v of the hook
-# library, on every shape below, so the two readings cannot part.
-sed -n '/^rf_role_norm() {/,/^}/p' "$ROOT/scripts/refresh-instance.sh" > "$WORK/s35-rf-role-norm.sh"
-S35_LS="$(bash -c '. "$1/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1 || exit 3
-  . "$2"; declare -F rf_role_norm >/dev/null || exit 4
-  for r in "./" "" "/" "." "src" "src/" "./src/" ".//" "//" "a//b/" "././x" "/src" "src//" "./." "x/./"; do
-    slh_role_norm_v "$r"; rf_role_norm "$r"
-    [ "$SLH_ROLE_NORMED" = "$RF_ROLE_NORMED" ] || printf "[%s] hooks [%s] refresh [%s]; " "$r" "$SLH_ROLE_NORMED" "$RF_ROLE_NORMED"
-  done' _ "$ROOT" "$WORK/s35-rf-role-norm.sh" 2>&1)"; S35_LRC=$?
-if [[ "$S35_LRC" -eq 0 && -z "$S35_LS" ]]; then
-  ok "0255 14b: the refresh reads a role path as the commit hooks read it (rf_role_norm equals slh_role_norm_v on fifteen shapes)"
+# 14b. THE REFRESH READS A ROLE AS THE HOOKS READ IT: on fourteen shapes the report names the role exactly where
+# the next commit is refused for it, so an instance the report calls clean commits.
+S35_BAD=""; S35_N=0
+while IFS= read -r s35v; do
+  S35_N=$((S35_N + 1)); s35_set "$S35/r" ".roles = {\"src\": \"$s35v\", \"tests\": \"tests\"}"; s35_refresh "$S35/r"; S35_SAYS=clean; S35_DOES=clean
+  [[ "$S35_OUT" != *"SLH-ROLES-SHAPE"* ]] || S35_SAYS=refused
+  echo "$S35_N" >> "$S35/r/notes.md"; git -C "$S35/r" add notes.md
+  if s35v="$(cd "$S35/r" && s35_env git commit -qm notes 2>&1)"; then :; elif [[ "$s35v" == *"SLH-ROLES-SHAPE"* ]]; then S35_DOES=refused; else S35_DOES="another refusal"; fi
+  case "$S35_N" in [1-7]) S35_W=refused ;; *) S35_W=clean ;; esac
+  [[ "$S35_RC" -eq 0 && "$S35_SAYS" == "$S35_W" && "$S35_DOES" == "$S35_W" ]] || S35_BAD="$S35_BAD [$S35_N, $S35_W: report $S35_SAYS, commit $S35_DOES]"
+done <<'SHAPES'
+
+.
+./
+/
+.//
+//
+./.
+src
+src/
+./src/
+a//b/
+././x
+/src
+src//
+SHAPES
+if [[ "$S35_N" -eq 14 && -z "$S35_BAD" ]]; then
+  ok "0255 14b: the refresh names a role exactly where the next commit is refused for it, on fourteen shapes"
 else
-  bad "0255 14b: the refresh reads a role path as the commit hooks read it (rf_role_norm equals slh_role_norm_v on fifteen shapes)" "rc=$S35_LRC $S35_LS"
+  bad "0255 14b: the refresh names a role exactly where the next commit is refused for it, on fourteen shapes" "$S35_N shapes;$S35_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END solo-roles-0255

@@ -1,43 +1,11 @@
 #!/usr/bin/env bash
-# setlist-delivery-lib.sh - the ONE definition of hook-layer ownership, sourced
-# by every delivery script that can touch core.hooksPath.
-#
-# WHY THIS FILE EXISTS AS A FILE. Without the displacement guard, a retrofit
-# onto a husky project would move core.hooksPath with no warning and no
-# refusal, switching the existing hook layer off, secret scanning included.
-# A rule with more than one reader that is written more than once drifts,
-# so the rule lives HERE and both readers (stamp.sh and refresh-instance.sh)
-# source it. One definition, and the behavioural corpus that proves both
-# readers agree is the delivery matrix (cells 1.6/2.6) beside the suite
-# refresh block: the same fixture shapes driven through both delivery paths.
-#
-# CONTRACT. The caller defines GITHOOKS_SRC (the directory holding the shipped
-# git-hook files) before calling hooks_layer_is_ours. Sourcing this file from a
-# tree where it is missing must be a HARD failure in the caller: a guard that
-# silently fails to load is a guard that silently stops guarding.
-#
-# THE READER FAMILY. stamp, unstamp and refresh read repository output through
-# the reader block of the hook library, loaded here alone (SLH_READERS_ONLY set to the $$ of this shell), so
-# the library locale and git settings stay out of them. Missing is the same hard
-# failure: a reader that did not load is a reader that splits names again.
 __slh_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
 # shellcheck disable=SC2034  # read by the library guard
 SLH_READERS_ONLY=$$
 # shellcheck disable=SC1090  # the library at a computed path
 [ -f "$__slh_lib" ] && . "$__slh_lib"; unset SLH_READERS_ONLY
-# WITH NO LIBRARY THERE IS NO PRINTER, so this line is fixed text and names no value.
 [ "$(type -t slh_git_z)" = function ] || { printf '%s\n' "setlist-delivery-lib.sh: [ST-PLUGIN-TREE-INCOMPLETE] the reader family did not load from the hook library of the plugin tree (templates/git-hooks/setlist-hook-lib.sh)." "Next: reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run the command again." >&2; return 1; }
 
-# A VALUE AN INSTANCE CARRIES, PRINTED BY ITS KIND. The stamp and the
-# refresh print instance paths, recorded values, file names and settings strings in their reports and
-# refusals; each goes through the printer of the hook library (slh_line) under the byte locale, in a
-# subshell so the locale of the caller stays as it was. A plain value prints its own bytes:
-#   path    a path in a sentence: printable ASCII as it stands, anything else as %p (quoted whole, every
-#           byte outside the path set replaced with ?; a newline among them is replaced too)
-#   name    a name in a list joined by blanks: %p, the same newline rule, so a plain name stands as it is
-#   quoted  a name the sentence quotes: %n
-#   short   a name in a list cut at 80: printable ASCII cut at 80, anything else as %n
-#   text    free text: %t, every control, C1, direction and line control gone, a newline read as a blank
 setlist_shown() { # setlist_shown <path|name|quoted|short|text> <value> -> the value bounded by its kind
   ( LC_ALL=C
     case "$1" in
@@ -49,14 +17,9 @@ setlist_shown() { # setlist_shown <path|name|quoted|short|text> <value> -> the v
     esac
     printf '%s' "$SLH_LINE" )
 }
-# setlist_named_command <name> <command> <words> -> the command with the name at each {}, where a shell reads the name
-# as one plain word (letters, digits and . _ / + = @ -, no leading -); for any other name the words, which carry no
-# command. A name git accepts for a branch may hold ; and $( ), and a Next line is copied into a shell.
 setlist_named_command() {
   if ( LC_ALL=C; [[ -n "$1" && "$1" != -* && "$1" != *[!A-Za-z0-9._/+=@-]* ]] ); then printf '%s' "${2//\{\}/$1}"; else printf '%s' "$3"; fi
 }
-# setlist_json_shown <kind> <prefix> <json array of strings> -> each string on its own line after the prefix,
-# bounded by the kind; the array is read by index, so a newline inside a string never splits it.
 setlist_json_shown() {
   local n i=0 v
   n="$(jq -r 'length' <<< "$3" 2>/dev/null)" || n=0
@@ -68,21 +31,6 @@ setlist_json_shown() {
   done
 }
 
-# A CONTROL CHARACTER IS READ AS BYTES, WHATEVER THE LOCALE. What the POSIX cntrl class
-# matches depends on the locale of the caller and on its C library. Under C, which is what Git Bash
-# runs with no LANG set, it holds the ASCII controls only, so the two bytes of a C1 control (U+0080 to
-# U+009F, c2 80 to c2 9f) pass. Under en_US.UTF-8 on macOS (bash 3.2) it holds C1 and also the
-# format characters: U+202E and U+00AD and U+200B match, U+2028, U+00A0, U+FEFF and U+0100 do not.
-# This matches, as bytes under LC_ALL=C saved and restored as refresh-instance.sh does at its version
-# refusal: C0 (0x01 to 0x1F), DEL (0x7F), the two-byte C1 sequences, and the direction and line
-# controls U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069. A lone byte 0x80 to 0x9F that does not follow c2 is NOT matched: in
-# UTF-8 it is the second or third byte of an ordinary character (c4 80 is A with a macron, e2 82 ac
-# the euro sign), so matching it would refuse plain text.
-# WHICH LIST IS WHOSE. ctl_bytes is the list of every caller that reads a path or a record already
-# written (the remove reads it for the paths and record keys an older stamp wrote), unchanged so that
-# nothing a release stamped is refused at its removal. answer_ctl_bytes, below, is for the answers of
-# the stamp only: ctl_bytes plus U+061C, which makes it the list the text bound of
-# templates/git-hooks/setlist-hook-lib.sh (slh_line, kind text) removes; those two lists move together.
 ctl_bytes() { # ctl_bytes <value> -> 0 when it carries a C0 byte, DEL, a C1 control or a direction or line control
   local __cs="${LC_ALL+1}" __cv="${LC_ALL-}" __r=1 __c
   __c="$(printf '\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')"
@@ -102,65 +50,20 @@ answer_ctl_bytes() { # answer_ctl_bytes <value> -> 0 when ctl_bytes matches or t
   return "$__r"
 }
 
-# DECIDED BY WHAT IS THERE, NOT BY WHAT IT IS CALLED, AND
-# "THERE" MEANS WHAT EXECUTES.
-#
-# Reading `case ... in ""|".githooks")` would treat the NAME .githooks
-# as proof the layer belongs to Setlist. `grep -q setlist-hook-lib.sh`
-# repeats the same defect one level down: it treats the MENTION of the
-# name of our library anywhere in a file as proof the file is ours, and an
-# ordinary shellcheck-exclusion line (`grep -v setlist-hook-lib.sh`) in a
-# repo that vendors its hooks defeats it: the project gitleaks-style
-# pre-commit would be claimed as ours and overwritten.
-#
-# So the question is now POSITIONAL: a file is ours when it is byte-identical
-# to a shipped hook, or when a SETLIST ARTIFACT (setlist-hook-lib.sh or
-# trunk-audit.sh, the two things a stamped hook exists to run) appears where
-# the shell would LOAD or EXECUTE it. A rule that knew only a source target
-# and a standalone path word would read our OWN pre-push as foreign, because
-# pre-push resolves the library with BOTH candidates on one
-# `for cand in "A" "B"; do` line, and every upgrade of an armed instance
-# would dead-end. The loading shapes, drawn from every shipped version of
-# the hooks rather than from the current one:
-#   - a source target:      . path/setlist-hook-lib.sh   source ...
-#   - a standalone word:    "$X/trunk-audit.sh" \        (multi-line resolvers)
-#   - a one-line resolver:  for cand in "..A" "..B"; do  (quoted candidates)
-#   - an exec position:     bash "$AUDIT" / exec ...     (matched via resolver)
-# A name appearing as DATA in the argument list of another command (grep -v, echo,
-# an ls-files pipeline) still belongs to nobody, and comment lines are stripped
-# before the question is asked at all.
-# OWNERSHIP IS A SET OF BYTES, NOT A GRAMMAR. Every text-based reading of
-# "does this file load our artifact" breaks: each widening admits argument
-# data (bash lint.sh --skip trunk-audit.sh; a usage string; diff arguments;
-# a project script that happens to be NAMED trunk-audit.sh), and each
-# tightening refuses our own hooks (a one-line resolver; a variable load; a
-# trailing comment). That is the trap of the session-gate parsers, which
-# this repository froze for exactly this reason. So the question is
-# no longer textual. A hook file is OURS when its content hash is in the
-# set of bytes this project has ever shipped for templates/git-hooks/ (every
 # historical blob, listed below), or when it is byte-identical to the current
-# shipped file. Nothing else is ours: an operator-ADJUSTED copy refuses with
-# the file named, a backup discipline, and SETLIST_ADOPT_HOOKSPATH=1 as the
-# one-step deliberate escape, because a refusal with an escape is a decision
-# point while a text guess in either direction is a displaced secret scanner
-# or a dead-ended upgrade. The suite asserts this list SUPERSET-MATCHES the
-# repository history whenever it runs where history is visible, so a hook
-# edit that forgets the list goes red in the same commit.
-#
-# Regenerate with:
-#   git rev-list --all -- templates/git-hooks/ | while read c; do
-#     git ls-tree "$c" -- templates/git-hooks/ | awk "{print \$3}"; done | sort -u
-#
-# AND UNION THE RESULT WITH WHAT IS ALREADY HERE; never replace it. The
-# recipe reads the reachable history of THIS repository, and three
-# entries in this list are no longer reachable objects here: git cat-file -t
-# says missing for each of them. Whatever pruned them from this clone did not
-# prune them from an operator instance, which may still carry those exact
-# bytes in .githooks/. The suite requires this list to SUPERSET the history it
-# can see, so an extra entry costs nothing, while a dropped one refuses a hook
-# that really is ours, which is the failure the content-hash design exists to
-# avoid.
 KNOWN_SETLIST_HOOK_BLOBS="
+  9cda68a8db8e03772e4fd8d171bbcf47c5072832
+  dcb9e1c6e78fc79bf31cd11b3a4905dced2c0028
+  111318d4270d03228b802a4cc8fd4d0c49894cac
+  04357957e10669e1c18478e6c39e28ad4ef49d30
+  27a2fbd49edf1b2e7febe56d89057d8f4d49f87e
+  9f601be621ffc69d8dc570ddf1631baf336beafa
+  3a1ffc8b6410ef2c9d71ba8eae9fa1f1aff51412
+  aea4a1243472b5f5ce827960e9dbfc58fb4767a5
+  11e567185add0f470ef558b0ad6c467acc583c95
+  3029126714f18f3ef9d8d1e38a9e7e1d3c175fc1
+  91fdc814dc5f5c4cb400769f6076fd80921984d3
+  d29871bc1b5bd79488ee694838621fe03b29db54
   94bf5d67c6df88da47e12e1457d9a1db85ac0cfe
   aad703d4b3f5fdb491aa85483a61ae749da95804
   dedb100d09985dfacae09f61f066127b5225cfc5
@@ -560,10 +463,52 @@ KNOWN_SETLIST_HOOK_BLOBS="
   760b45eda310c7e2e16d5ece472874d16eff9dca
   b0506358110478881109c2325c4d14cec3a398ac
   35331d64a54ea3e1e96729f698d6be63a13d2ae6
+  7e9ced8be6839f1f6269bf19885ca1a3e1546314
+  3921bf9a981b8a5f254925232a455fe6b3747988
+  dfea252b37f8bd5efd5247a5ef06878bebdd84ae
+  74acb5fa8da5b8b0278d3f812ced615baa8f9043
+  4e50e1b2fbf7e93df567f220565b44b5df8f1672
+  61334072b787bb39eeb45aa3f61521fc3b84d8b5
+  25fd0a7be0bd31e922ca31f47db2c3baf177cbfc
+  20735c419394e6570a3c8d5131095b643c853a62
+  882968dd7cf956ae0b67c559e54e3d77933a3bb0
+  6c8f81c53f17e26032cf5040ce364a9a91383d46
+  46a404921e7dd85d34e39e0a21c3669b0fb2f299
+  9b66524a7728bdc7ac781bb316b775a95005ca23
+  2186efd4a19cfe1e2731eae2291c7829eb112071
+  7814d4f8433ab303df75827ef02c44baea49ee8d
+  f3c041a7db9dd29d929b07cfaa82957fbeef6fab
+  0b327ec6a28d0b70458cfa38481c324ded26207e
+  09181bd1caeca149eeb76eb8d6afc533586f8fdf
+  08788c70d4d1ea2e7b1073df0b14bbf0018c9d2d
+  03b38d86d160350fa2d7c312a0841f815b43752f
+  9e747e540a71c90f0c69f1bffa90745012f54767
+  aa8a6fa777b4ecc2783de0c70125543dbf8603d5
+  87e8fb3c0845940b30ea94382924bf55a74398a8
+  818793b29d291b2608d8fa70566379679394f250
+  12ef588f50d62ac712840cdce39ecf27ee2d95de
+  78c5a50f4afb165d57cdbbd768ed30829af24e96
+  108937ee5417df7c6ddf41fb5ebe10787b62e404
+  c1e1e0f95a0aa6b75cc7adbad09b639d786fe6b1
+  b74ffac19a4cebd176c7bb57c0cd0dbd3e7d920b
+  13c529db912f6e9eb56cf14ef740471d81228998
+  2c1630da8538abcf511774ac49181c68e2f0b14a
+  2a872444a3e6cc662dbd12af596d14f7e8b2ae81
+  37afd82525e3eb2fa02984e962fef9fb09ee27fd
+  58831c5f5e51274becfaa9465ac74c2c24b233c8
+  e574e020f9a2cd5078eb4b3c11caf44ba1172b31
+  71d730fe4d12117042689d3ac7d38e0cbddf0e7c
+  f55d2249d68adbabc062ef6d390ee5920e3f3feb
+  a78a931264033bad99a7c7d3fa76c03ca84f6c5c
+  dd9487dfd662770bd21e8870fecde51755e0f948
+  6ff871f078dfb96475297fa4f915fbe6d19f6ddd
+  f7dc2bffb04598f9bf4228b1b61202d3fc52371a
+  5edac1c4b396d22fc28a2c4e65c322bc1ecf17ca
+  e19e99c234d40d9b388ca2fa64af4a42b80c807e
+  e2aa871cd530c8c2f7389f5b8166f86d52910ae9
+  e3faaca5005215550ea2ab605bae6b479b959a8d
 "
 
-# THE STOP NO LINE ANSWERED FOR, told apart by what stopped: a signal, a step that writes, or a tool. The caller prints
-# its own name first. The shell prints it, with no tool, and each value is cut by the bound of the hook library.
 setlist_stop_say() { # setlist_stop_say <status> <last command> <signal or empty>
   if [[ -n "$3" ]]; then printf 'stopped by the signal %s: what it had done by then stands, and nothing was committed.\nNext: run the same command again to finish.\n' "$(slh_bound name "$3")" >&2; return 0; fi
   case "$2" in
@@ -571,19 +516,9 @@ setlist_stop_say() { # setlist_stop_say <status> <last command> <signal or empty
     *) printf '[ST-TOOL-MISSING] a command this script runs failed (%s, status %s), so it stopped there: what it had done by then stands, and nothing was committed.\nNext: run git --version, jq --version, echo x | awk 1 and echo x | grep x to see which tool fails, and df -h . for the free space, then run the same command again.\n' "$(slh_bound name "$2")" "$(slh_bound name "$1")" >&2 ;;
   esac
 }
-# GIT, PROBED BY OUTPUT: it names the empty blob in any directory, a repository or not. A git that fails, or that
-# prints nothing at status 0, is told here once, so no later answer of it is read as a fact about the project.
 setlist_git_works() { # 0 when git runs and answers
   local i; i="$(git hash-object -t blob --stdin </dev/null 2>/dev/null)" && [[ "$i" =~ ^[0-9a-f]{40,64}$ ]]
 }
-# THE HASH IS COMPUTED, NEVER ASKED OF GIT.
-# `git hash-object` inherits the repository context of the CALLER: inside a
-# --object-format=sha256 repo it returns 64-hex values that can never match a
-# SHA-1 list, and a repo with clean filters (git-crypt, lfs) hashes the
-# FILTERED bytes, so the same file would get opposite verdicts depending on the
-# operator cwd. A git blob id is just sha1("blob <len>\0" + bytes), so it
-# is computed here from the real bytes of the file with no git, no repo discovery,
-# no filters and no locale: same file, same answer, from any directory.
 setlist_hook_blob_is_known() { # setlist_hook_blob_is_known <file> -> 0 when the content hash is a shipped Setlist hook
   local f="$1" size b
   [[ -f "$f" && -r "$f" ]] || return 1
@@ -599,16 +534,6 @@ setlist_hook_blob_is_known() { # setlist_hook_blob_is_known <file> -> 0 when the
   fi
   [[ "$b" =~ ^[0-9a-f]{40}$ ]] || return 1
   case "$KNOWN_SETLIST_HOOK_BLOBS" in *"$b"*) return 0 ;; esac
-  # A CRLF working copy of our own bytes is still our own bytes: the git
-  # eol=crlf / core.autocrlf rewrites the checkout, so the raw hash misses.
-  # Retry against the content with CRLF folded to LF. The fold strips a CR
-  # only at END OF LINE, never a lone mid-line CR, because a lone CR is an
-  # ordinary shell word character (`--cached\r` is a different, broken
-  # argument) and `tr -d` would squash it, letting a behaviourally-different
-  # hook whose secret scan is dead hash as ours. Line-ending-only
-  # normalization cannot change what a hook does. -U: without it the grep Git
-  # for Windows ships drops the CR before matching, so on Windows, where this
-  # retry exists for, it would never run.
   if LC_ALL=C grep -qU $'\r' "$f" 2>/dev/null; then
     local nsize nb
     nsize="$(awk '{ sub(/\r$/, ""); print }' "$f" | wc -c)"; nsize="${nsize//[[:space:]]/}"
@@ -625,29 +550,12 @@ setlist_hook_blob_is_known() { # setlist_hook_blob_is_known <file> -> 0 when the
 hooks_layer_is_ours() { # hooks_layer_is_ours <dir> -> 0 when nothing foreign runs there
   local d="$1" f base
   [[ -d "$d" ]] || return 0
-  # A directory the guard CANNOT LIST is not a directory it may vouch for:
-  # with chmod 000 on a site-owned hooks dir the glob fails, the loop never
-  # runs, and a LIVE foreign layer would read as ours.
-  # The unresolvable-spelling rule, one level down: cannot see means refuse.
   [[ -r "$d" && -x "$d" ]] || return 1
   for f in "$d"/*; do
-    # Only what git would actually RUN can be a control that gets displaced.
-    # Git looks hooks up by EXACT, dot-free names (githooks(5): pre-commit,
-    # pre-push, commit-msg, ...), so a basename containing a dot is never a
-    # hook: that one fact of the git contract itself excludes the .sample files a
-    # fresh `git init` leaves behind (executable on most platforms), our own
-    # .setlist-backup leavings from a previous refresh, and the library file
-    # itself (setlist-hook-lib.sh), which is sourced by hooks and run by
-    # nothing. Without the exclusion an upgraded instance carrying an older
-    # library would read as foreign and every upgrade would dead-end. A
-    # non-executable file is likewise not a layer: git skips it in silence.
     [[ -f "$f" && -x "$f" ]] || continue
     base="${f##*/}"
     case "$base" in *.*) continue ;; esac
     # Ours if byte-identical to the current shipped file, or if its content
-    # hash is a blob this project ever shipped (any version, unmodified, of the
-    # stamp). An adjusted copy is deliberately NOT ours: it refuses with the
-    # file named and the SETLIST_ADOPT_HOOKSPATH=1 escape.
     [[ -f "$GITHOOKS_SRC/$base" ]] && cmp -s "$GITHOOKS_SRC/$base" "$f" && continue
     setlist_hook_blob_is_known "$f" && continue
     return 1
@@ -655,41 +563,6 @@ hooks_layer_is_ours() { # hooks_layer_is_ours <dir> -> 0 when nothing foreign ru
   return 0
 }
 
-# foreign_hookspath <repo-dir> -> prints the location a foreign hook layer runs
-# from, or nothing when there is nothing to displace. Two cases, because git
-# runs hooks from two places and arming Setlist silences both:
-#
-#   - core.hooksPath SET: git runs that directory; setting it to .githooks
-#     replaces it. Resolution is the rule git itself uses (relative against the top of
-#     the working tree, absolute as given) and the configured VALUE is printed.
-#   - core.hooksPath UNSET: git runs $GIT_DIR/hooks, which is where
-#     `pre-commit install` and `lefthook install` wire themselves (both leave
-#     hooksPath unset; pre-commit refuses to install when it is configured). Setting
-#     hooksPath makes git ignore that directory ENTIRELY, so unset-but-occupied
-#     is a displacement case: returning early on unset would skip exactly
-#     the wiring of the two most common tools. The
-#     default directory path is printed.
-# THE VALUE IS RESOLVED THE WAY GIT RESOLVES IT. git
-# expands a tilde in core.hooksPath and runs the layer there; treating the
-# value as repo-relative would build <repo>/~/.githooks, find nothing, and
-# silently displace the layer README promises to refuse, with report mode
-# calling the setting unset. So the guard
-# asks GIT for the resolved value (`--type=path` performs the native git tilde
-# expansion), falls back to expanding `~` itself where an older git lacks the
-# flag, and strips trailing slashes before comparing. What is PRINTED stays
-# the configured spelling, because messages should name what the operator can
-# see in `git config`.
-# A RELATIVE value is resolved by git against the TOP OF THE WORKING TREE,
-# not against whatever directory the instance argument names: reading
-# <instance>/<value> for an instance in a subdirectory would find nothing and
-# silently displace the real repository layer. The manual fallback expands
-# `~/` but not `~user/`, which git also honours; a value this function cannot
-# resolve is printed as EMPTY, and the caller treats unresolvable as FOREIGN,
-# because a guard that cannot see a layer must refuse rather than assume it
-# is not there.
-# setlist_path_abs <path>: rc 0 for an absolute path. Under MSYS or Cygwin git answers a path in
-# its own drive spelling (C:/...), a tilde expanded or an absolute value stored, and that is
-# absolute too there; elsewhere C:/x is a relative path, as it always was.
 setlist_path_abs() { case "$1" in /*) return 0 ;; [A-Za-z]:/*) case "${OSTYPE:-}" in msys*|cygwin*) return 0 ;; esac ;; esac; return 1; }
 setlist_resolve_hookspath() { # setlist_resolve_hookspath <repo> <raw-value> -> the directory git would use, or empty for UNRESOLVABLE
   local repo="$1" hp="$2" dir top
@@ -713,11 +586,6 @@ setlist_resolve_hookspath() { # setlist_resolve_hookspath <repo> <raw-value> -> 
   printf '%s' "$dir"
 }
 
-# hooks_layer_foreign_entries <dir> -> the basenames the ownership test would
-# refuse on, one per line, so a refusal can NAME what it is protecting instead
-# of gesturing at a directory.
-# With z as the second argument each name ends in NUL rather than a newline, for a printer: a name
-# carrying a newline is then one name.
 hooks_layer_foreign_entries() { # hooks_layer_foreign_entries <dir> [z]
   local d="$1" f base e='\n'
   [[ "${2-}" != z ]] || e='\0'
@@ -734,8 +602,6 @@ hooks_layer_foreign_entries() { # hooks_layer_foreign_entries <dir> [z]
   return 0
 }
 
-# setlist_foreign_names_shown <dir> -> the names hooks_layer_foreign_entries gives, read NUL-delimited and
-# each bounded as a name, joined by a blank: the printed form of a list whose decisions read the raw one.
 setlist_foreign_names_shown() {
   local n out=""
   while IFS= read -r -d '' n; do
@@ -745,11 +611,6 @@ setlist_foreign_names_shown() {
   printf '%s' "$out"
 }
 
-# setlist_active_hooks_dir <repo> -> the directory git actually runs hooks
-# from, resolved (set value via the native git resolution; unset means the default
-# $GIT_DIR/hooks). Callers that need to NAME what a refusal protects resolve
-# through this instead of re-deriving: re-anchoring an instance-relative
-# default at the worktree top would name it "unresolvable".
 setlist_active_hooks_dir() { # setlist_active_hooks_dir <repo-dir>
   local repo="$1" hp dir
   hp="$(git -C "$repo" config --get core.hooksPath 2>/dev/null || true)" # fail-open-ok: empty falls to the default branch below
@@ -763,13 +624,6 @@ setlist_active_hooks_dir() { # setlist_active_hooks_dir <repo-dir>
   printf '%s' "$dir"
 }
 
-# setlist_refusal_dir <repo> <printed-value> -> the directory a refusal about
-# <printed-value> is protecting. The printed value serves two masters: the
-# operator (who sees what git config shows) and the entries listing of the caller
-# (which needs a real directory). Resolving the printed value through the
-# ACTIVE layer would make a refusal about the arming TARGET list the entries
-# of a directory that is ours and print "unresolvable" over files that are
-# present and readable.
 setlist_refusal_dir() { # setlist_refusal_dir <repo> <printed-value>
   local repo="$1" printed="$2" top
   top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: empty falls through to the generic resolution
@@ -780,7 +634,6 @@ setlist_refusal_dir() { # setlist_refusal_dir <repo> <printed-value>
   if setlist_path_abs "$printed"; then printf '%s' "$printed"; else setlist_resolve_hookspath "$repo" "$printed"; fi
 }
 
-# setlist_same_dir <a> <b> -> 0 when both name one directory, through a link or another spelling too
 setlist_same_dir() { [[ "$1" == "$2" ]] || [[ -d "$1" && -d "$2" && "$1" -ef "$2" ]]; }
 
 foreign_hookspath() { # foreign_hookspath <repo-dir>
@@ -788,53 +641,19 @@ foreign_hookspath() { # foreign_hookspath <repo-dir>
   hp="$(git -C "$repo" config --get core.hooksPath 2>/dev/null || true)" # fail-open-ok: unreadable yields empty and the DEFAULT directory is then asked instead, so nothing is skipped
   if [[ -n "$hp" ]]; then
     dir="$(setlist_resolve_hookspath "$repo" "$hp")"
-    # THE ALREADY-ARMED EXEMPTION. When the
-    # resolved directory IS the arming target (<worktree-top>/.githooks),
-    # setting core.hooksPath to .githooks changes nothing about what git
-    # runs: a foreign commit-msg sitting beside our hooks there KEEPS
-    # running, our-named files are replaced WITH BACKUPS and named in the
-    # report, and nothing is switched off. Refusing here would tell the operator
-    # to move their checks into the directory they are already in, and
-    # dead-end every refresh of an armed instance that gains one extra
-    # hook (git-lfs install does exactly this). Displacement requires the
-    # arm to CHANGE where git looks.
     if [[ -n "$dir" ]]; then
       top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: no work tree means no arming either
       if [[ -n "$top" ]] && setlist_same_dir "$dir" "$top/.githooks"; then
-        # ...but only for hooks under names the delivery does NOT touch. A
-        # foreign file at pre-commit / pre-merge-commit / pre-push WOULD be
-        # replaced by the copy loop, and a control that stops running because
-        # we overwrote it is displaced however the config reads (a suite
-        # fixture is exactly this). Extra names (commit-msg, the lfs
-        # post-checkout family) keep running untouched, so they are exempt.
-        # ...and only over a directory the guard can actually LIST: a
-        # mode-300 .githooks makes the entries helper print its unreadable
-        # placeholder, which matches no delivered name, so the exemption would
-        # wave through a layer the ownership test refuses. Blindness voids the
-        # exemption the same way it voids ownership.
         [[ -r "$dir" && -x "$dir" ]] || __hooks_exempt_ok=no
-        # Each name read whole: a name carrying a newline is one name, never a delivered one.
         local __foreign_delivered
         __foreign_delivered="$(setlist_foreign_delivered "$dir" | grep -v '^(directory unreadable)$' || true)" # fail-open-ok: grep finds no delivered name, the exempt case; an unlistable directory is voided by the line above
         [[ -n "$__foreign_delivered" || "${__hooks_exempt_ok:-yes}" == "no" ]] || return 0
       fi
     fi
     if [[ -z "$dir" ]]; then
-      # Unresolvable spelling: the guard cannot look at what git would run, so
-      # it cannot claim the layer is ours. Fail CLOSED and name the spelling.
       printf '%s' "$hp"
       return 0
     fi
-    # A CONFIGURED directory that is ABSENT is the same blindness one step
-    # over: an unmounted volume or a bootstrap-created
-    # dir means the guard cannot see what will run when it returns, and
-    # vouching for it would repoint the config and destroy the
-    # operator value silently. Absent-when-configured fails CLOSED, with
-    # ONE exception: when the absent directory IS the
-    # arming target (<top>/.githooks), it is ours to create, nothing can run
-    # from a directory that does not exist, and refusing would block the exact
-    # mkdir that repairs an armed instance whose .githooks was cleaned away.
-    # Only the DEFAULT directory may be absent without meaning anything.
     if [[ ! -d "$dir" ]]; then
       top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: no top means the exception cannot apply and the refusal below stands
       if [[ -n "$top" ]] && setlist_same_dir "$dir" "$top/.githooks"; then
@@ -847,8 +666,6 @@ foreign_hookspath() { # foreign_hookspath <repo-dir>
       printf '%s' "$hp"
       return 0
     fi
-    # The active layer is ours but lives elsewhere: arming still repoints to
-    # the target, so the target must be inspected too.
     top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: no top, no arming
     if [[ -n "$top" ]] && ! setlist_same_dir "$dir" "$top/.githooks"; then
       setlist_arming_target_foreign "$repo"
@@ -866,27 +683,6 @@ foreign_hookspath() { # foreign_hookspath <repo-dir>
   return 0
 }
 
-# THE ARMING TARGET IS INSPECTED BEFORE IT IS ARMED. The
-# guard asked only what RUNS TODAY (the configured layer, or the default
-# directory), never what arming would SWITCH ON: a fresh clone of a project
-# that ships a tracked .githooks/ has core.hooksPath unset (config never
-# clones), the retrofit kept the pre-commit the project had by collision rule,
-# and the run printed ARMED with a foreign hook live as the boundary and any
-# dormant extra-name hook (commit-msg) silently activated. Whenever the
-# active layer is NOT the target, a populated target containing ANY file that
-# is not ours refuses: for delivered names because we would be presenting a
-# foreign gate as our boundary, and for extra names because arming would
-# switch on hooks that do not run today. This is deliberately stricter than
-# the already-armed exemption one function up, where extra-name hooks are
-# ALREADY running and arming changes nothing.
-# setlist_boundary_dir_unsafe <repo> -> prints a reason when <top>/.githooks
-# cannot safely RECEIVE the delivered boundary, or nothing when it can (round
-# 11, findings 1 and 5). git resolves core.hooksPath through a symlink, so a
-# .githooks that is a symlink to a shared directory would have Setlist write
-# its four hook files, a backup and a chmod THROUGH the link, outside the
-# repository, replacing same-named files there, while reporting ARMED. A
-# dangling symlink is the same class one step over. The boundary must be a
-# real directory tracked IN the repository; a symlink of any kind refuses.
 setlist_boundary_dir_unsafe() { # setlist_boundary_dir_unsafe <repo>
   local repo="$1" top target
   top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: no work tree means no delivery either
@@ -898,11 +694,6 @@ setlist_boundary_dir_unsafe() { # setlist_boundary_dir_unsafe <repo>
   return 0
 }
 
-# setlist_hook_dest_unsafe <path> -> prints a reason when a per-hook
-# destination cannot receive our file, or nothing. A
-# hook name that is a DIRECTORY makes cp write INTO it (.githooks/pre-commit/
-# pre-commit), the -x executability guard passes the directory, and git then
-# fatals on every commit while the run reports the hook delivered.
 setlist_hook_dest_unsafe() { # setlist_hook_dest_unsafe <dest-path>
   if [[ -d "$1" && ! -L "$1" ]]; then
     printf '%s exists and is a DIRECTORY, so the hook body cannot be written there; git would fail every commit. Remove it, then re-run.' "$(setlist_shown path "$1")"
@@ -910,26 +701,6 @@ setlist_hook_dest_unsafe() { # setlist_hook_dest_unsafe <dest-path>
   return 0
 }
 
-# THE ONE WRITE RULE.
-# Every file Setlist writes into an instance outside .githooks/ goes through
-# these two functions. The .githooks/ loops keep their own inline
-# discipline (dangling links removed with a note, live
-# links converted to regular files with a backup), because the boundary job
-# is to DELIVER and a refusal there would leave the guarantee layer stale.
-# The advisory copies and the stamped tree have no such duty, so for them a
-# symlink of ANY kind at, or on the way to, a destination REFUSES: cp and >
-# both resolve links, so writing through one lands our bytes at whatever path
-# the link chooses, possibly outside the instance entirely, destroying a
-# foreign file under a success message: through a symlink at
-# .claude/hooks/close-gate.sh, a file outside the instance would become the
-# close gate.
-#
-# setlist_deliver_dest_unsafe <root> <rel-dest> -> prints a reason when the
-# destination cannot safely receive a write, or nothing when it can. Checks
-# every path component below <root>, not only the final name: a symlinked
-# .claude/ or .claude/hooks/ directory redirects the write exactly like a
-# symlinked file one level down (the setlist_boundary_dir_unsafe class,
-# generalised).
 setlist_deliver_dest_unsafe() { # setlist_deliver_dest_unsafe <root> <rel-dest>
   local root="$1" rel="$2" p="$1" rest="$2" comp
   while [[ -n "$rest" ]]; do
@@ -949,39 +720,64 @@ setlist_deliver_dest_unsafe() { # setlist_deliver_dest_unsafe <root> <rel-dest>
   return 0
 }
 
-# setlist_write_probe <base> <rel-dir> <name> -> "<rel-dir>/<name>|<the error>" when a file of that name
-# cannot be created in <base>/<rel-dir>, or nothing when it can. The directories it had to make on the way
-# and the file it made are removed again by their exact names, a directory only when empty, so a probe
-# that passes or fails leaves the tree as it found it. <base> must exist; a <name> already present is
-# not touched and reads as writable, since the caller does not write over it.
-setlist_write_probe() { # setlist_write_probe <base> <rel-dir> <name>
-  local base="$1" rest="$2" name="$3" d="$1" comp err="" i
+setlist_write_probe() { # setlist_write_probe <base> <rel-dir> <name> <root> <note>
+  local base="$1" rest="$2" name="$3" d="$1" comp err="" i made_n=0
   local -a made=()
   while [[ -n "$rest" ]]; do
     comp="${rest%%/*}"
     if [[ "$comp" == "$rest" ]]; then rest=""; else rest="${rest#*/}"; fi
     [[ -n "$comp" ]] || continue
     d="$d/$comp"
-    if [[ ! -e "$d" && ! -L "$d" ]]; then
-      if ! err="$(mkdir "$d" 2>&1)"; then
-        err="${err##*: }"; printf '%s|%s' "${d#"$base"/}" "${err:-it cannot be created}"; d=""; break
-      fi
-      made+=("$d")
+    [[ -e "$d" || -L "$d" ]] || made+=("$d")
+  done
+  comp="$d/$name"
+  if ! err="$( { { printf 'setlist-write-probe\nf %s\n' "${comp#"$4"/}"; for (( i = ${#made[@]} - 1; i >= 0; i-- )); do printf 'd %s\n' "${made[$i]#"$4"/}"; done; printf 'end\n'; } > "$5"; } 2>&1 )"; then
+    err="${err##*: }"; printf '%s|%s' "$name" "${err:-the note of the check was not written}"; return 0
+  fi
+  for d in ${made[@]+"${made[@]}"} "$d"; do
+    [[ ! -d "$d" ]] || continue
+    if ! err="$(mkdir "$d" 2>&1)"; then
+      err="${err##*: }"; printf '%s|%s' "${d#"$base"/}" "${err:-it cannot be created}"; d=""; break
     fi
+    made_n=$((made_n + 1))
   done
   if [[ -n "$d" && ! -e "$d/$name" && ! -L "$d/$name" ]]; then
-    if err="$( { : > "$d/$name"; } 2>&1 )" && [[ -f "$d/$name" ]]; then
-      rm -f -- "$d/$name"
+    if err="$( { set -C; : > "$d/$name"; } 2>&1 )" && [[ -f "$d/$name" ]]; then
+      rm -f -- "$d/$name" 2>/dev/null || true # fail-open-ok: the next line reads whether it is gone
+      [[ ! -e "$d/$name" ]] || { printf '%s|%s' "${d#"$base"/}/$name" "the empty file this check made there could not be removed"; return 1; }
     else
       err="${err##*: }"; printf '%s|%s' "${d#"$base"/}/$name" "${err:-the file was not created}"
     fi
   fi
-  for (( i = ${#made[@]} - 1; i >= 0; i-- )); do rmdir -- "${made[$i]}" 2>/dev/null || true; done # fail-open-ok: a directory something else filled since is left, which is what it holds
+  for (( i = made_n - 1; i >= 0; i-- )); do rmdir -- "${made[$i]}" 2>/dev/null || true; done # fail-open-ok: a directory something else filled since is left, which is what it holds
   return 0
 }
 
-# setlist_config_probe <repo> -> "<the error>" when git cannot write the config of this clone, or nothing
-# when it can. One entry of a section of its own is written, read back and removed with its section.
+setlist_probe_left() {
+  local who="$1" t="$2" how="${3:-}" n r p k x
+  for n in "$t"/.setlist-write-probe.*.note "$t/.claude"/.setlist-write-probe.*.note; do
+    [[ -f "$n" && ! -L "$n" && ! -L "${n%/*}" && "${n##*/}" =~ ^\.setlist-write-probe\.[0-9]+\.note$ ]] || continue
+    r="$(cat -- "$n" 2>/dev/null)" || continue
+    if [[ "$r" == setlist-write-probe$'\nf '*$'\nend' ]]; then
+      while IFS= read -r x; do
+        k="${x%% *}"; p="${x#* }"
+        [[ "$k" == [fd] && "$p" != /* && "/$p/" != */../* && "/$p/" != */./* && -n "$p" ]] || continue
+        x="$p"; while [[ "$x" == */* ]]; do x="${x%/*}"; [[ ! -L "$t/$x" ]] || continue 2; done
+        if [[ "$k" == d ]]; then
+          [[ -n "$how" || ! -d "$t/$p" || -L "$t/$p" ]] || rmdir -- "$t/$p" 2>/dev/null || true # fail-open-ok: a directory that holds something is left, which is what it holds
+        elif [[ ! -f "$t/$p" || -L "$t/$p" ]]; then :
+        elif [[ -s "$t/$p" ]]; then slh_say 1 "$who" "left %p as it is: a write check that was stopped made it empty and something has written it since, so it is yours to read" "$p"
+        elif [[ -n "$how" ]]; then slh_say 1 "$who" "%p is an empty file a write check that was stopped left, and would be removed" "$p"
+        else
+          rm -f -- "$t/$p" 2>/dev/null && slh_say 1 "$who" "removed %p, an empty file a write check that was stopped left" "$p"
+          [[ ! -e "$t/$p" ]] || continue 2
+        fi
+      done <<< "$r"
+    fi
+    [[ -n "$how" ]] || rm -f -- "$n" 2>/dev/null || true # fail-open-ok: a note that stays is read again by the next run
+  done
+}
+
 setlist_config_probe() { # setlist_config_probe <repo>
   local err
   if ! err="$(git -C "$1" config --local setlist-write-probe.check 1 2>&1)"; then
@@ -994,18 +790,10 @@ setlist_config_probe() { # setlist_config_probe <repo>
   return 0
 }
 
-# setlist_write_preflight <root> <dest>... -> one line per thing that would stop a write, "<kind>|<text>",
-# each path once, and 1 when there is any; nothing printed and 0 when every destination can be written.
-# <root> may not exist yet; each <dest> is a path below it. Asked of every destination before the first
-# write: a component that is a link (under .githooks/ the last one is replaced by the delivery, never
-# written through, so it is not asked there); a component short of the last that exists and is not a
-# directory; the last component a directory. Then, only when no link stands on any path, each directory
-# written into is asked once whether a file can be created in it (the directories on the way made and
-# removed again), under the name of the destination itself when it does not exist yet, so a protected name is
-# asked as itself. Kinds: link, file, dir, write.
 setlist_write_preflight() { # setlist_write_preflight <root> <dest>...
   local root="$1" base dest rest comp p rel deep last links=0 hits="" seen=$'\n' d n err i j
-  local -a pd=() pdeep=() prel=() pn=() asked=()
+  local note="" blind="" kept=0
+  local -a pd=() pdeep=() prel=() pn=() asked=() above=()
   shift
   base="$root"
   while [[ ! -d "$base" ]]; do
@@ -1040,38 +828,53 @@ setlist_write_preflight() { # setlist_write_preflight <root> <dest>...
       [[ -n "$last" ]] || deep="$p"
     done
     [[ -n "$deep" ]] || continue
-    # One probe per directory written into, created on the way where it does not exist yet (and removed
-    # again), under the name of the destination itself when that file is not there yet.
     d="$root"; [[ "$dest" != */* ]] || d="$root/${dest%/*}"
     for (( j = 0; j < ${#pd[@]}; j++ )); do [[ "${pd[$j]}" != "$d" ]] || continue 2; done
     n=".setlist-write-probe.$$"; [[ -e "$root/$dest" || -L "$root/$dest" ]] || n="${dest##*/}"
     rel="${d#"$deep"}"; rel="${rel#/}"
     pd+=("$d"); pdeep+=("$deep"); prel+=("$rel"); pn+=("$n")
   done
-  if [[ "$links" -eq 0 ]]; then
-    # A refusal names the directory that refused, the deepest one that exists, once. The paths are held in
-    # arrays, never joined into lines, so a target path carrying a newline stays one path.
+  if [[ "$links" -eq 0 && "${#pd[@]}" -gt 0 ]]; then
+    if [[ ! -d "$root" ]]; then
+      rel="${root#"$base"}"; rel="${rel#/}"; d="$base"
+      while [[ -n "$rel" ]]; do
+        comp="${rel%%/*}"; if [[ "$comp" == "$rel" ]]; then rel=""; else rel="${rel#*/}"; fi
+        [[ -n "$comp" ]] || continue
+        d="$d/$comp"; [[ ! -d "$d" ]] || continue
+        mkdir "$d" 2>/dev/null || break
+        above+=("$d")
+      done
+      if [[ -d "$root" ]]; then for (( i = 0; i < ${#pd[@]}; i++ )); do pdeep[$i]="$root"; rel="${pd[$i]#"$root"}"; prel[$i]="${rel#/}"; done; fi
+    fi
+    note="$root"; [[ ! -d "$root/.claude" ]] || note="$root/.claude"
+    p="$note"; note="$note/.setlist-write-probe.$$.note"
+    if [[ -d "$root" ]] && ! err="$( { : > "$note"; } 2>&1 )"; then
+      pd=("$p" "${pd[@]}"); pdeep=("$p" "${pdeep[@]}"); prel=("" "${prel[@]}"); pn=("" "${pn[@]}"); blind="${err##*: }"
+    fi
     for (( i = 0; i < ${#pd[@]}; i++ )); do
+      kill -0 "$$" 2>/dev/null || break # the run that asked was stopped, so nobody reads the answer
       deep="${pdeep[$i]}"
       for (( j = 0; j < ${#asked[@]}; j++ )); do [[ "${asked[$j]}" != "$deep" ]] || continue 2; done
-      err="$(setlist_write_probe "$deep" "${prel[$i]}" "${pn[$i]}")"
+      if [[ -n "$blind" ]]; then
+        err=""; [[ "$i" -gt 0 && -w "$deep" ]] || err="|$blind"
+      elif [[ ! -d "$root" ]]; then err="$(setlist_write_probe "$deep" "${prel[$i]}" "${pn[$i]}" "$deep" /dev/null)" || true # fail-open-ok: its words are the answer
+      else err="$(setlist_write_probe "$deep" "${prel[$i]}" "${pn[$i]}" "$root" "$note")" || kept=1; fi
       [[ -n "$err" ]] || continue
       asked+=("$deep")
       if [[ "$deep" == "$root" ]]; then rel="the target directory $(setlist_shown path "$root")"
       elif [[ "$deep" == "$root/"* ]]; then rel="$(setlist_shown path "${deep#"$root"/}")"
       else rel="$(setlist_shown path "$deep"), where the target directory is created"; fi
       hits="${hits}write|cannot write in $rel ($(setlist_shown text "${err#*|}"))"$'\n'
+      [[ "$kept" -eq 0 ]] || break
     done
+    [[ "$kept" -eq 1 || -n "$blind" || ! -d "$root" ]] || rm -f -- "$note" 2>/dev/null || true # fail-open-ok: a note that stays names nothing that stands, and the next run removes it
+    for (( i = ${#above[@]} - 1; i >= 0; i-- )); do rmdir -- "${above[$i]}" 2>/dev/null || true; done # fail-open-ok: a directory something else filled since is left
   fi
   [[ -n "$hits" ]] || return 0
   printf '%s' "$hits"
   return 1
 }
 
-# setlist_git_bool <value> [novalue] -> true, false, or other: the value read as git reads a boolean. A
-# setting written with no value at all (the second argument novalue) is true; an empty value, false, no and
-# off are false; true, yes and on are true, in any case; a whole number (a sign and a k, m or g after it
-# allowed) is false only when it is zero; anything else is no boolean to git, and reads as other.
 setlist_git_bool() { # setlist_git_bool <value> [novalue]
   local v
   [[ "${2-}" != novalue ]] || { printf true; return 0; }
@@ -1088,11 +891,6 @@ setlist_git_bool() { # setlist_git_bool <value> [novalue]
   return 0
 }
 
-# setlist_config_effective_bool <repo> <setting> -> true, false, other, or unset: the ONE value of <setting>
-# git uses in <repo> in this environment (the last one it reads over every scope, includes, the worktree
-# file, the command line and the environment), read as a boolean. A value read earlier that does not win is
-# never parsed, so its spelling cannot fail the reading. 2 when git could not list the config. <setting> is
-# given in lower case, as git lists it.
 setlist_config_effective_bool() { # setlist_config_effective_bool <repo> <setting>
   local repo="$1" setting="$2" i e found="" val="" nov=""
   slh_git_z "$repo" config -z --list || return 2
@@ -1105,10 +903,6 @@ setlist_config_effective_bool() { # setlist_config_effective_bool <repo> <settin
   setlist_git_bool "$val" "$nov"
 }
 
-# setlist_names_githooks <repo> <value> -> 0 when <value>, as core.hooksPath, is the .githooks/ of that tree. Read as
-# the directory git runs hooks from, not as a spelling: relative to the top, with a leading tilde as git expands it,
-# and compared as a directory, or by its normal form where .githooks does not exist. The value is brought to one
-# spelling first, whether or not the directory exists: repeated slashes are one, a ./ segment and a trailing slash go.
 setlist_names_githooks() {
   local r="$2" g="$1/.githooks" d=// o=/ t=/./
   [[ -n "$r" ]] || return 1
@@ -1124,20 +918,8 @@ setlist_names_githooks() {
   if [[ -d "$g" && -d "$r" ]]; then [[ "$r" -ef "$g" ]]; return; fi
   [[ "$r" == "$g" ]]
 }
-# setlist_runs_githooks <repo> [--local] -> 0 when the value git reads there (or the one this clone holds) is that.
 setlist_runs_githooks() { slh_git_z "$1" config ${2:+"$2"} -z --get core.hooksPath && setlist_names_githooks "$1" "${SLH_Z[0]-}"; }
 
-# setlist_config_preread <repo> <setting> <want> -> "<kind>|<text>" when writing <want> to <setting> in
-# the own config of the clone would not leave git reading <want>, or nothing. Read without writing, in the
-# order git reads what can come after the value of the clone itself: its own config with its includes where
-# they stand, the worktree file where extensions.worktreeConfig is on, then the command line and the
-# environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT). A global or system value is read before that of the
-# clone and never wins. The own file of the clone holding more than one value refuses, since git will not
-# set one of several. A value read after the one this run writes that is not <want> refuses, named by where
-# it comes from. With no value in the own file of the clone, any such value that is not <want> refuses,
-# since where git inserts the new line among the includes is not read here. Where <want> is false the
-# values are read through the boolean reading of git itself (a setting with no value is true); a value git
-# cannot read as a boolean counts as not false. Kinds: cfgmulti, cfgfile, cfgenv, cfgread.
 setlist_config_preread() { # setlist_config_preread <repo> <setting> <want>
   local repo="$1" setting="$2" want="$3" own="" i n=0 own_i=-1 sc org val from=0 wt=""
   local -a E=()
@@ -1190,10 +972,6 @@ setlist_config_preread() { # setlist_config_preread <repo> <setting> <want>
   return 0
 }
 
-# setlist_replace_probe <root> <dest>... -> one "lock|<text>" line per file there that refuses to be changed or replaced
-# (a file flag, an immutable attribute). A file can refuse where its directory does not, and the rename over it then
-# stopped the run after others were replaced. Asked by giving the file the times it has already, so nothing of it
-# moves; only of a regular file this user owns, since nobody else may set its times.
 setlist_replace_probe() {
   local root="$1" d err; shift
   for d in "$@"; do
@@ -1203,13 +981,9 @@ setlist_replace_probe() {
   done
 }
 
-# setlist_preflight_refusal <who> <nothing-sentence> <again> <hits> -> the refusal on stderr: every hit,
-# the sentence that nothing was written or changed, the sandbox sentence when a directory or the git
-# config refused a write, and one Next line naming each kind of fix the hits need.
 setlist_preflight_refusal() { # setlist_preflight_refusal <who> <nothing> <again> <hits>
   local who="$1" nothing="$2" again="$3" rest="$4" h next="" sb=""
   printf '%s: [ST-PREFLIGHT-REFUSED] refusing to %s:\n' "$who" "$([[ "$who" == stamp.sh ]] && printf stamp || printf refresh)" >&2
-  # Each hit is one line printed by this library, every value in it shown on one line.
   while [[ -n "$rest" ]]; do
     h="${rest%%$'\n'*}"
     if [[ "$rest" == *$'\n'* ]]; then rest="${rest#*$'\n'}"; else rest=""; fi
@@ -1232,9 +1006,6 @@ setlist_preflight_refusal() { # setlist_preflight_refusal <who> <nothing> <again
   printf '\nNext: for the lines above, %s, then %s.\n' "${next#; }" "$again" >&2
 }
 
-# setlist_foreign_delivered <dir> -> the foreign names in <dir> that ARE a delivered hook name, each whole,
-# one per line (the unreadable placeholder counts): read NUL-delimited, so a name carrying a newline is one
-# name and never invents a delivered one. Prints nothing when there is none.
 setlist_foreign_delivered() { # setlist_foreign_delivered <dir>
   local n
   while IFS= read -r -d '' n; do
@@ -1243,8 +1014,6 @@ setlist_foreign_delivered() { # setlist_foreign_delivered <dir>
   return 0
 }
 
-# setlist_foreign_only_delivered <dir> -> 0 when <dir> holds at least one foreign name and every one, read
-# whole, is a delivered hook name; 1 otherwise.
 setlist_foreign_only_delivered() { # setlist_foreign_only_delivered <dir>
   local n any=1
   while IFS= read -r -d '' n; do
@@ -1253,19 +1022,12 @@ setlist_foreign_only_delivered() { # setlist_foreign_only_delivered <dir>
   return "$any"
 }
 
-# setlist_name_canon <name> -> the name with its ASCII letters in lower case, the one form two
-# spellings are compared in when a checkout on a filesystem that folds case would make them one path.
 setlist_name_canon() { # setlist_name_canon <name>
   local v="$1" u=ABCDEFGHIJKLMNOPQRSTUVWXYZ l=abcdefghijklmnopqrstuvwxyz i LC_ALL=C # in the shell, so no tool can fail it
   for ((i = 0; i < 26; i++)); do v="${v//${u:$i:1}/${l:$i:1}}"; done
   printf '%s' "$v"
 }
 
-# setlist_spelled_otherwise <root> <rel> -> "<rel up to the component>|<that component as the directory
-# spells it>" for the first component of <rel> that exists on disk while no entry of its directory
-# carries that exact spelling, or nothing. It reads the directory itself, so it answers for the
-# filesystem it runs on: where case or Unicode form is folded, a name answers for an entry spelled
-# otherwise; where nothing is folded, the name does not exist and nothing is printed.
 setlist_spelled_otherwise() { # setlist_spelled_otherwise <root> <rel>
   local p="$1" rest="$2" comp done_rel="" e found want
   while [[ -n "$rest" ]]; do
@@ -1291,18 +1053,6 @@ setlist_spelled_otherwise() { # setlist_spelled_otherwise <root> <rel>
   return 0
 }
 
-# THE RELEASED BYTES: scripts/setlist-released-blobs.txt, one row per path and blob a tagged release delivered, read
-# by the remove and the refresh through these functions alone. The list is read whole and never evaluated. One
-# carriage return at a row end is dropped first (a checkout that converts line ends writes one); a line opening with
-# # is a comment; any other line that is not four TAB fields (a path with no control byte, a 40-hex blob that is not
-# the empty blob, a kind, a release) leaves the WHOLE list unread, as does a missing or unreadable file or a list of
-# no rows: nothing is then decided by it, and the caller says so with its Next line.
-# WHAT A WRONG OR EDITED LIST CAN DO: at most, make a refresh replace a file a person had committed with no copy beside
-# it, and the commit still holds that file. Nothing uncommitted is replaced without a copy (the bytes are read again
-# where the backup is decided), and no file a person wrote is recorded as the one the stamp wrote.
-# setlist_released_read <list> <instance>: sets SETLIST_REL_STATE (read or unread), SETLIST_REL_ROWS, and
-# SETLIST_REL_CONV, 1 where the instance is the top of its work tree, so the path git reads is the path listed. With no
-# <instance> it stays 0 and git is not asked: the refresh never reads a converted file by the list.
 setlist_released_read() {
   local wt
   SETLIST_REL_STATE=unread; SETLIST_REL_ROWS=""; SETLIST_REL_CONV=0
@@ -1315,14 +1065,13 @@ setlist_released_read() {
                 || $2 == "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" || $3 !~ /^(copy|constant|rendered)$/ \
                 || $4 !~ /^[0-9]+[.][0-9]+[.][0-9]+$/) { bad = 1; exit }
             n++; print $1 "\t" $2 "\t" $4 }
-          END { if (bad || n == 0) exit 3 }' "$1")"; then
+          END { if (bad || n == 0) exit 3 }' "$1")" && [[ -n "$SETLIST_REL_ROWS" ]]; then
     SETLIST_REL_STATE='read'
   else SETLIST_REL_ROWS=""; fi
   [[ -n "${2:-}" ]] || return 0
   wt="$(git -C "$2" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: no work tree means no converted reading, which proves nothing
   if [[ -n "$wt" && "$wt" -ef "$2" ]]; then SETLIST_REL_CONV=1; fi
 }
-# setlist_released_first <path> <blob> -> prints the first release that delivered those bytes at that path, or fails
 setlist_released_first() {
   local r
   [[ "${SETLIST_REL_STATE:-}" == read && -n "$2" ]] || return 1
@@ -1330,24 +1079,15 @@ setlist_released_first() {
   [[ -n "$r" ]] || return 1
   printf '%s' "$r"
 }
-# setlist_released_converted <instance> <path> -> the first release, by the second reading of the remove: the blob git
-# makes of a file a checkout converted (core.autocrlf, a text attribute) through the clean filter of the repository,
-# the reading every git add here makes, only where the index holds that very blob at that path.
 setlist_released_converted() {
   local b ix
   [[ "${SETLIST_REL_STATE:-}" == read && "${SETLIST_REL_CONV:-0}" -eq 1 ]] || return 1
-  b="$(git -C "$1" hash-object --path="$2" -- "$1/$2" 2>/dev/null)" || return 1
-  ix="$(git -C "$1" ls-files -s -- ":(literal)$2" 2>/dev/null)" || return 1
+  b="$(git -C "$1" hash-object --path="$2" -- "$1/$2" 2>/dev/null)" && [[ -n "$b" ]] || return 2
+  ix="$(git -C "$1" ls-files -s -- ":(literal)$2" 2>/dev/null)" || return 2
   [[ "$ix" == *" $b 0"$'\t'"$2" ]] || return 1
   setlist_released_first "$2" "$b"
 }
 
-# MANY FILES, ONE GIT PROCESS. A pass over the stamped files that asked git once per file made a report of some eighty
-# processes, which is minutes where each one starts slowly. A pass reads its files here first, and setlist_blob_of and
-# setlist_head_line answer from that reading. ONLY A WHOLE ANSWER IS KEPT: a call that failed, or that printed anything
-# but one blob id per file asked, names no file at all, and each is then asked alone, with the failure it always had.
-# A name with a line break and a file this user cannot read are left out, so one of them never costs the others theirs.
-# The reading is of one moment: a pass drops it before anything is written, and what guards a write asks git again.
 SETLIST_BLOBS=""; SETLIST_HEADS=""; SETLIST_HEADS_OF=""
 setlist_blobs_drop() { SETLIST_BLOBS=""; SETLIST_HEADS=""; SETLIST_HEADS_OF=""; }
 setlist_blobs_read() { # setlist_blobs_read <file>...: SETLIST_BLOBS, one <file> TAB <blob> per line
@@ -1380,9 +1120,6 @@ setlist_head_line() { # setlist_head_line <instance> <path> -> the line of the t
   else git -C "$1" ls-tree HEAD -- "$2" 2>/dev/null; fi
 }
 
-# setlist_head_blob <instance> <path> -> prints the blob HEAD holds at <path> when the regular file there is that blob,
-# or differs from it by the line ends a checkout converts alone (git reads it as unmodified, and the bytes without the
-# carriage returns are the blob), so git gives the bytes back whatever replaces them. Any read that fails answers 1.
 setlist_head_blob() {
   local h b
   [[ -f "$1/$2" && ! -L "$1/$2" ]] || return 1
@@ -1397,11 +1134,6 @@ setlist_head_blob() {
   fi
   printf '%s' "$h"
 }
-# setlist_delivered_bytes <instance> <path> <source> -> 0 when the file at <path> holds bytes Setlist delivered at that
-# very path and nobody changed since, so replacing it with no backup loses nothing. Both halves are asked: the copy is
-# the blob HEAD holds (above), and that blob is a row of the list for that path, or <source>, the file of this plugin
-# for it. Any read that fails answers 1: not proved, so the caller keeps a backup, leaves the file, and moves no
-# record entry.
 setlist_delivered_bytes() {
   local h b
   h="$(setlist_head_blob "$1" "$2")" || return 1
@@ -1409,9 +1141,6 @@ setlist_delivered_bytes() {
   b="$(setlist_blob_of "$3")" && [[ "$b" == "$h" ]]
 }
 
-# THE NAME OF A BACKUP: <file>.setlist-backup, or <file>.<n>.setlist-backup from 2 where an earlier one stands. A
-# backup of any name is never written over, and the file replaced now is always kept.
-# setlist_backup_rel <root> <rel> -> prints the backup that already holds the bytes of <rel>, or the first free name.
 setlist_backup_rel() {
   local n="$2.setlist-backup" i=1 c
   for c in "$1/$2".setlist-backup "$1/$2".[0-9]*.setlist-backup; do
@@ -1420,14 +1149,11 @@ setlist_backup_rel() {
   while [[ -e "$1/$n" || -L "$1/$n" ]]; do i=$((i + 1)); n="$2.$i.setlist-backup"; done
   printf '%s' "$n"
 }
-# setlist_backups_of <root> <rel> -> every regular backup of <rel>, numbered ones included, one per line
 setlist_backups_of() {
   local c
   for c in "$1/$2".setlist-backup "$1/$2".[0-9]*.setlist-backup; do [[ ! -f "$c" ]] || printf '%s\n' "${c#"$1"/}"; done
 }
 
-# setlist_own_now <root> <rel> -> 0 when SETLIST_DELIVER_OWN has the row <rel> TAB <blob> and the file still holds that
-# blob. The proof is made before the report and the write comes later, so a file saved in between is not the one proved.
 setlist_own_now() {
   local b
   [[ $'\n'"${SETLIST_DELIVER_OWN:-}" == *$'\n'"$2"$'\t'* ]] || return 1
@@ -1435,11 +1161,6 @@ setlist_own_now() {
   [[ $'\n'"$SETLIST_DELIVER_OWN" == *$'\n'"$2"$'\t'"$b"$'\n'* ]]
 }
 
-# setlist_deliver_file <src> <root> <rel-dest> -> 0 delivered (any note on
-# stdout), 1 refused or failed (the reason on stdout, nothing written through
-# a link). A differing existing file is backed up first and the backup is
-# NAMED, the .githooks/ rule: a backup nobody is told about is the same data
-# loss one directory over. A file that is still the one the caller proved (setlist_own_now) is replaced with none, and named.
 setlist_deliver_file() { # setlist_deliver_file <src> <root> <rel-dest>
   local src="$1" root="$2" rel="$3" reason dest bk="" note=""
   dest="$root/$rel"
@@ -1449,19 +1170,9 @@ setlist_deliver_file() { # setlist_deliver_file <src> <root> <rel-dest>
   if [[ -e "$dest" ]] && setlist_own_now "$root" "$rel"; then
     note="$(printf '%s held the bytes a Setlist release delivered, changed by nobody; it was replaced and no backup is kept' "$rel")"
   elif [[ -e "$dest" ]] && ! cmp -s "$src" "$dest"; then
-    # THE BACKUP PATH IS A DESTINATION TOO. The dest guard above clears
-    # "$rel"; it says nothing about "$rel.setlist-backup", and
-    # `cp "$dest" "$dest.setlist-backup"` RESOLVES a symlink pre-placed there,
-    # writing the old file over whatever the link points at (a foreign file
-    # outside the instance) and then printing "the previous file is kept at
-    # ...setlist-backup", which would be false. A symlink at the backup path
-    # refuses exactly like one at the destination: the same rule, asked of the
-    # sibling it was not asked of.
     local backup_reason
     backup_reason="$(setlist_deliver_dest_unsafe "$root" "$rel.setlist-backup")"
     if [[ -n "$backup_reason" ]]; then printf '%s' "$backup_reason"; return 1; fi
-    # EVERY BACKUP IS KEPT: an earlier one is never copied over, and the file replaced now takes a name of its own
-    # unless one of them already holds its bytes.
     bk="$(setlist_backup_rel "$root" "$rel")"
     if [[ ! -e "$root/$bk" ]] && ! setlist_cp "$dest" "$root/$bk"; then
       printf 'could not back up %s before replacing it; the previous file is still in place and was NOT replaced.' "$rel"
@@ -1469,12 +1180,14 @@ setlist_deliver_file() { # setlist_deliver_file <src> <root> <rel-dest>
     fi
     note="$(printf '%s differed and was replaced; the previous file is kept at %s' "$rel" "$bk")"
   fi
-  # WRITTEN BESIDE ITS PLACE, THEN RENAMED OVER IT: a copy onto the live file that
-  # failed or was killed left a prefix of it there, so the sentence below was false; a rename replaces the
-  # file whole or not at all.
   local tmp
   tmp="$(setlist_stage_copy "$src" "$dest")" \
     || { printf 'could not write %s; whatever was there before is still in place%s.' "$rel" "${bk:+, and a copy of it is at $bk}"; return 1; }
+  local same=1
+  if [[ -n "$bk" ]]; then cmp -s "$dest" "$root/$bk" || same=0; elif [[ -n "$note" ]]; then setlist_own_now "$root" "$rel" || same=0; fi
+  if [[ "$same" -eq 0 ]]; then
+    rm -f "$tmp"; printf '%s changed while this ran, so it was not replaced%s; run the command again.' "$rel" "${bk:+, and a copy of what it held before is at $bk}"; return 1
+  fi
   if ! mv -f "$tmp" "$dest"; then
     rm -f "$tmp" # the temporary this call made, by its exact name
     printf 'could not write %s; whatever was there before is still in place%s.' "$rel" "${bk:+, and a copy of it is at $bk}"
@@ -1484,17 +1197,12 @@ setlist_deliver_file() { # setlist_deliver_file <src> <root> <rel-dest>
   return 0
 }
 
-# A COPY IS BELIEVED ONLY WHERE BOTH FILES HOLD THE SAME BYTES: one cut short at status 0 left a hook that judges nothing.
 setlist_cp() { cp "$@" && cmp -s -- "${@:$#-1:1}" "${@:$#}"; } # setlist_cp [-p] <src> <dest>
 
-# setlist_stage_copy <src> <dest> -> prints the name of a new file beside <dest> holding the bytes and the
-# mode of <src>; 1, with nothing left behind, when it could not be made. mktemp creates the name
-# exclusively, so a link planted at a guessed name is never written through.
 setlist_stage_copy() {
   local t
-  t="$(mktemp "${2%/*}/.setlist-new.XXXXXX" 2>/dev/null)" || return 1
+  t="$(mktemp "${2%/*}/.setlist-new.$$.XXXXXX" 2>/dev/null)" || return 1
   if ! setlist_cp -p "$1" "$t" 2>/dev/null; then rm -f "$t"; return 1; fi
-  # The executable bit of the file it replaces is kept, so a refresh never takes one away.
   if [[ -f "$2" && -x "$2" ]]; then chmod +x "$t" 2>/dev/null || { rm -f "$t"; return 1; }; fi
   printf '%s' "$t"
 }
@@ -1504,9 +1212,6 @@ setlist_cp_new() { # setlist_cp_new <src> <dest>: the copy takes its name once i
   mv -f -- "$t" "$2" || { rm -f -- "$t"; return 1; }
 }
 
-# setlist_keep_line_ends <the config as it stands> <its rewrite> -> 0; the rewrite is given CRLF ends when every line of
-# the config has them, so a rewrite of one key is not a change of every line. A config with mixed ends is written as jq
-# writes it. A raw carriage return is not valid inside a JSON string, so counting the two characters reads the ends.
 setlist_keep_line_ends() {
   local n r
   n="$(LC_ALL=C tr -cd '\n' < "$1" | wc -c | tr -d ' ')" && r="$(LC_ALL=C tr -cd '\r' < "$1" | wc -c | tr -d ' ')" || return 1
@@ -1515,18 +1220,82 @@ setlist_keep_line_ends() {
   rm -f "$2.eol"; return 1
 }
 
-# THE COPIES A KILLED RUN LEFT: a regular file named as setlist_stage_copy names one, in a directory this run stages in.
-# setlist_strays <instance> <dest>:<source file>... -> "own|<rel>" for each whose bytes are a beginning of a source
-# delivered to that directory (an empty or a cut copy is one), or a listed blob of a path in it; "other|<rel>" for
-# any other, which only the user may remove. Nothing is written here.
+SETLIST_RUN_NOTE=".claude/setlist-run.json"
+setlist_run_where() { (CDPATH='' cd -- "$1" >/dev/null 2>&1 && pwd -P); }
+# shellcheck disable=SC2034  # the SETLIST_RUN_ values are read by the writers that source this library
+setlist_run_read() {
+  local who="$1" t="$2" n="$2/$SETLIST_RUN_NOTE" r c w v k
+  SETLIST_RUN_OURS=0; SETLIST_RUN_PID=""; SETLIST_RUN_ABSENT=""; SETLIST_RUN_DIRS=""; SETLIST_RUN_DATE=""
+  [[ -e "$n" || -L "$n" ]] || { [[ -n "${5:-}" ]] || setlist_probe_left "$who" "$t"; return 0; }
+  r="$([[ -f "$n" && ! -L "$n" ]] && jq -r 'select(.run == 1 and ([.command, .where, .plugin_version, .key, .date] | all(type == "string"))
+      and (.pid | type) == "number" and ([.absent, .dirs] | all(type == "array" and all(.[]; type == "string"))))
+    | .command, .where, .plugin_version, .key, .date, .pid, "@absent", .absent[], "@dirs", .dirs[], "@end"' "$n" 2>/dev/null)" || r=""
+  if [[ "$r" != *$'\n@end' || "${r%$'\n@end'}" == *$'\n@end'* ]]; then
+    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json, the note a stopped run leaves, could not be read. Nothing has been written. Next: read it, take out what that run wrote (git status names it), delete it, then run the command again."
+    return 1
+  fi
+  { read -r c; read -r w; read -r v; read -r k; read -r SETLIST_RUN_DATE; read -r SETLIST_RUN_PID; } <<< "$r"
+  if [[ "$w" != "$(setlist_run_where "$t")" ]] || git -C "$t" ls-files --error-unmatch -- "$SETLIST_RUN_NOTE" >/dev/null 2>&1; then
+    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json was written for another directory (%t), or came in with a checkout. Nothing has been written. Next: take out what that run wrote (git stash -u keeps it; git status names it), delete the note, then run the command again." "$w"
+    return 1
+  fi
+  if [[ "$c" != "$3" || "$v" != "$PLUGIN_VERSION" || "$k" != "$4" ]]; then
+    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json was left by a stopped /setlist-sdd:%t of plugin %t, and this is /setlist-sdd:%t of plugin %t or reads other answers. Nothing has been written. Next: run /setlist-sdd:%t again with that plugin and the same answers, which finishes it; else take out what it wrote (git stash -u keeps it), delete the note, and run the command again." "$c" "$v" "$3" "$PLUGIN_VERSION" "$c"
+    return 1
+  fi
+  r="${r#*$'\n@absent\n'}"; SETLIST_RUN_ABSENT="${r%%@dirs$'\n'*}"; r="${r#*@dirs$'\n'}"; SETLIST_RUN_DIRS="${r%@end}"
+  SETLIST_RUN_OURS=1; [[ -n "${5:-}" ]] || setlist_probe_left "$who" "$t"
+}
+setlist_run_fresh() {
+  local f
+  [[ "$2" == .claude && -d "$1/.claude" && ! -L "$1/.claude" ]] || return 1
+  for f in "$1/.claude"/* "$1/.claude"/.[!.]*; do [[ ! -e "$f" && ! -L "$f" || "${f##*/}" == setlist-run.json.new.* ]] || return 1; done
+}
+setlist_run_put() {
+  local who="$1"; shift; setlist_run_write "$@" && return 0
+  slh_say 2 "$who" "[ST-WRITE-FAILED] could not write .claude/setlist-run.json, the note of this run. Nothing has been written. Next: check that .claude/ and the exclude file of the clone (git rev-parse --git-path info/exclude) are writable, then run the command again."
+  return 1
+}
+setlist_run_done() {
+  rm -f -- "$2/$SETLIST_RUN_NOTE" && return 0
+  slh_say 2 "$1" "[ST-WRITE-FAILED] could not delete .claude/setlist-run.json after the last write; the run is complete. Next: delete it (rm .claude/setlist-run.json)."
+  return 1
+}
+setlist_run_write() {
+  local t="$1" n="$1/$SETLIST_RUN_NOTE" x p
+  if git -C "$t" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    x="$(git -C "$t" rev-parse --git-path info/exclude 2>/dev/null)" && p="$(git -C "$t" rev-parse --show-prefix 2>/dev/null)" && [[ -n "$x" ]] || return 1
+    case "$x" in /*|?:*) ;; *) x="$t/$x" ;; esac; p="/$p$SETLIST_RUN_NOTE"
+    p="$(printf '%s' "$p" | sed 's/[][*?\\]/\\&/g')"
+    grep -qxF -- "$p" "$x" 2>/dev/null || { mkdir -p -- "${x%/*}" && { [[ ! -s "$x" || -z "$(tail -c 1 "$x")" ]] || printf '\n' >> "$x"; } && printf '%s\n' "$p" >> "$x"; } || return 1
+  fi
+  mkdir -p -- "$t/.claude" || return 1
+  for x in "$n".new.*; do [[ ! -f "$x" || -L "$x" ]] || rm -f -- "$x"; done
+  { jq -n --arg c "$2" --argjson pid "$$" --arg w "$(setlist_run_where "$t")" --arg v "$PLUGIN_VERSION" --arg k "$3" --arg d "$4" --arg a "$5" --arg ds "$6" \
+      'def l: split("\n") | map(select(. != "")); {run: 1, command: $c, pid: $pid, where: $w, plugin_version: $v, key: $k, date: $d, absent: ($a | l), dirs: ($ds | l)}' > "$n.new.$$" \
+    && jq -e '.run == 1' "$n.new.$$" && mv -f -- "$n.new.$$" "$n"; } >/dev/null 2>&1 || { rm -f -- "$n.new.$$"; return 1; }
+}
+setlist_run_strays() {
+  local who="$1" t="$2" pid="$3" p f; shift 3
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  for p in "$@"; do
+    for f in "$t/$p".{stamp,add,grow,merged,before,refresh}."$pid" "$t/$p.refresh.$pid.n" "$t/${p%/*}/.setlist-new.$pid".*; do
+      [[ -f "$f" && ! -L "$f" ]] || continue
+      rm -f -- "$f" && slh_say 1 "$who" "removed %p, a temporary copy the run that was stopped left" "${f#"$t"/}"
+    done
+  done
+}
+
 setlist_strays() {
   local inst="$1" e s d seen=$'\n' f b n own; shift
   for e in "$@"; do
     d="${e%%:*}"; d="${d%/*}"
     [[ "$seen" != *$'\n'"$d"$'\n'* ]] || continue; seen="$seen$d"$'\n'
     [[ -d "$inst/$d" && ! -L "$inst/$d" ]] || continue
-    for f in "$inst/$d"/.setlist-new.??????; do
-      [[ -f "$f" && ! -L "$f" && "${f##*/}" =~ ^\.setlist-new\.[A-Za-z0-9]{6}$ ]] || continue
+    for f in "$inst/$d"/.setlist-new.* "$inst/$d"/.setlist-write-probe.*; do
+      [[ -f "$f" && ! -L "$f" ]] || continue
+      if [[ "${f##*/}" =~ ^\.setlist-write-probe\.[0-9]+$ ]]; then [[ -s "$f" ]] && own=other || own=own; printf '%s|%s\n' "$own" "$d/${f##*/}"; continue; fi
+      [[ "${f##*/}" =~ ^\.setlist-new\.([0-9]+\.)?[A-Za-z0-9]{6}$ ]] || continue
       own=other; n="$(wc -c < "$f" 2>/dev/null | tr -d ' ')"
       for s in "$@"; do
         b="${s%%:*}"; [[ "${b%/*}" == "$d" && -n "$n" && -f "${s#*:}" ]] || continue
@@ -1539,42 +1308,18 @@ setlist_strays() {
   done
 }
 
-# THE TRACKED HOOK SET, DELIVERED BY ONE FUNCTION. The three git hooks, the library
-# they source, and the audit and the forge check that refuse a library of another interface
-# are one unit: each half without the other is a boundary that cannot run. stamp and refresh
-# both deliver it here, all six or none; the two git settings, the arming decision and the chain stay
-# with the callers, because they decide the shared configuration, not files. <dest>:<source>.
-# THE ORDER IS THE ORDER OF THE RENAMES: what is read first, then what reads it. A run stopped between two of them
-# leaves older hooks over the newer library, where all but the oldest run or refuse with a code; the other order
-# left a new hook calling functions its library did not have yet, and an ordinary commit refused with no code.
 SETLIST_HOOK_SET=(.githooks/setlist-hook-lib.sh:templates/git-hooks/setlist-hook-lib.sh .claude/hooks/trunk-audit.sh:scripts/trunk-audit.sh
   .claude/hooks/forge-check.sh:scripts/forge-check.sh .githooks/pre-commit:templates/git-hooks/pre-commit
   .githooks/pre-merge-commit:templates/git-hooks/pre-merge-commit .githooks/pre-push:templates/git-hooks/pre-push)
 
-# THE PROFILE: what a stamp writes and a refresh delivers, never what a hook decides. One key,
-# "profile" in .claude/sdd.json. ABSENT IS THE FULL SET, on every stamp shape any release left, so an
-# instance that never recorded one is read exactly as before; only a stamp that was told solo, or the add of
-# the forge check alone, writes it. The values a release knows are listed here; a later value joins this list,
-# and the forge check, which runs where this library is not delivered, carries the same list (FC_PROFILES).
 SETLIST_PROFILES="solo forge"
-# THE GATES OF A CONFIG WITH NO gates BLOCK, one jq definition for every writer: the hooks and the check read an
-# absent block as the single gate_command at close and push and nothing at commit, so a writer that adds the block
-# writes exactly that, and no verdict changes. A present block is a statement the user made and is left as it is.
 # shellcheck disable=SC2016,SC2034  # jq source, expanded by jq; read by the scripts that source this library
 SETLIST_JQ_GATES_FROM_SINGLE='def setlist_gates_from_single: if .gates == null then .gates = {commit: "", close: (.gate_command // ""), push: (.gate_command // "")} else . end;'
-# setlist_profile <sdd.json> -> prints "full" (absent key), or the recorded known value; 1 with the
-# value printed as JSON and bounded when it is not one this release knows (the caller refuses: a profile
-# it cannot read is never taken for a smaller one, nor silently for the full set of files). THE DECISION IS MADE
-# INSIDE JQ, against the list as words, so a value with a trailing newline or two known words joined by a
-# space is unknown here exactly as it is to any later reader that compares in jq.
 setlist_profile() {
   local v
   v="$(jq -r --arg known "$SETLIST_PROFILES" 'if (type != "object") or (has("profile") | not) then "A" else .profile as $p
       | if (($p | type) == "string") and any(($known | split(" "))[]; . == $p) then "K" + $p else "U" + ($p | tojson) end end' "$1" 2>/dev/null)" \
     || { printf '%s' "(unreadable)"; return 1; }
-  # ONE DOCUMENT, ONE VERDICT: jq answers once per document, so a file holding two answers on two lines,
-  # and no arm below may read that as one known value. ABSENT IS THE FULL SET FOR EVER, a damaged file
-  # too: when every document answers absent, the answer is the full set, as one absent document answers.
   case "$v" in
     *$'\n'*) [[ -n "${v//[A$'\n']/}" ]] || { printf 'full'; return 0; }
       printf '%s' "(more than one JSON document)"; return 1 ;;
@@ -1583,46 +1328,25 @@ setlist_profile() {
   esac
   setlist_shown text "${v#U}"; return 1
 }
-# setlist_profile_leaves <profile> <rel-path> -> 0 when that profile leaves the file out of a stamp and
-# out of what a refresh delivers. The full set leaves nothing out.
 setlist_profile_leaves() {
   case "$1:$2" in
     solo:.github/CODEOWNERS) return 0 ;;
-    # forge: the check alone. It carries the workflow, the check, the library the check sources, the config and
-    # the record, and leaves out everything else, the trunk audit among it (the check asks no audit there).
     forge:.github/workflows/setlist-forge-check.yml|forge:.claude/hooks/forge-check.sh|forge:.githooks/setlist-hook-lib.sh|forge:.claude/sdd.json|forge:.claude/stamp-record.json) return 1 ;;
     forge:*) return 0 ;;
   esac
   return 1
 }
-# setlist_profile_grown <profile> -> the profile one step up: forge grows to solo, solo to the full set, and the
-# full set is the top.
 setlist_profile_grown() { case "$1" in forge) printf 'solo' ;; solo|full) printf 'full' ;; esac; }
-# setlist_hook_set_profile <profile>: the hook set of that profile, in SETLIST_HOOK_SET, for every reader below
-# (state, not-this, deliver, unsafe), so "all of the set or none" and "a version is recorded only over the set" read
-# the profile. forge: the library and the check, the two files the stamped workflow runs. Every other profile: six.
 setlist_hook_set_profile() {
   if [[ "$1" == forge ]]; then
     SETLIST_HOOK_SET=(.githooks/setlist-hook-lib.sh:templates/git-hooks/setlist-hook-lib.sh .claude/hooks/forge-check.sh:scripts/forge-check.sh)
   fi
 }
-# THE FORGE SET AND NOTHING MORE. A config may say "profile": "forge" on an instance that carries more than the
-# forge check alone (a hand edit, a commit straight on the trunk, a retrofit by an older plugin over a forge add).
-# Such an instance is not read as forge by any reader. One rule, read here for a working tree and by the forge
-# check on the base tree (FC_FORGE_MORE_PATHS there): a stamp record whose mode is not exactly "forge", the hooks
-# path set to .githooks, or one of the paths below present.
 SETLIST_FORGE_MORE_PATHS=".githooks/pre-push .claude/hooks/trunk-audit.sh"
-# A QUESTION ANSWERED BY A STATUS ALONE reads a tool that did nothing and ended at 0 as yes, so each of these asks for
-# the word. setlist_ref_there <repo> <full ref> -> 0 when git prints that ref back.
 setlist_ref_there() { [[ "$(git -C "$1" show-ref --verify "$2" 2>/dev/null)" == *" $2" ]]; }
-# setlist_jq_true <file> <filter> [jq option...] -> 0 when the last word jq prints is true.
 setlist_jq_true() { local f="$1" q="$2" w; shift 2; w="$(jq "$@" "$q" "$f" 2>/dev/null)" && [[ "${w##*$'\n'}" == true ]]; }
-# setlist_no_json <file> -> 0 when jq SAYS the file is not one JSON document, which a jq that fails never says. On a file
-# it cannot open jq says it of nothing and ends at 2, so the status is asked for too.
 setlist_no_json() { local w; w="$(jq -Rrs 'try (fromjson | if . == null then error else "json" end) catch "bad"' "$1" 2>/dev/null)" && [[ "$w" == bad ]]; }
-# setlist_is_ancestor <repo> <commit id> <commit> -> 0 when git names the first as the base of the two.
 setlist_is_ancestor() { [[ "$(git -C "$1" merge-base "$2" "$3" 2>/dev/null)" == "$2" ]]; }
-# setlist_rec_forge <stamp record> -> 0 where it is one JSON object of mode "forge", 1 where it is not, 2 when it was not read.
 setlist_rec_forge() {
   local w; [[ -f "$1" ]] || return 1
   w="$(jq -s 'length == 1 and (.[0] | type == "object") and .[0].mode == "forge"' "$1" 2>/dev/null)" || w=""
@@ -1630,8 +1354,6 @@ setlist_rec_forge() {
   setlist_no_json "$1" || return 2
   return 1
 }
-# setlist_forge_carries_more <instance> -> prints what the instance carries beyond the forge set, and 0; 1 and
-# nothing printed when it carries the forge set alone.
 setlist_forge_carries_more() {
   local inst="$1" p hp r out=""
   if [[ -e "$inst/.claude/stamp-record.json" || -L "$inst/.claude/stamp-record.json" ]]; then
@@ -1656,22 +1378,13 @@ setlist_forge_carries_more() {
   printf '%s' "$out"
 }
 
-# THE SETTINGS ROW: the set wiring, which the stamp writes from the template and the refresh never
-# writes; the refresh wiring check reads from the template the event and the tools each stamped hook
-# needs, so a matcher the template changes is a change of one template line.
 SETLIST_SETTINGS_ROW=.claude/settings.json:templates/claude/settings.json.tmpl
-# setlist_settings_wants <plugin-root> <hook> -> "<event>|<matcher>" of the template entry running it
-# The value handed to jq carries no leading slash and the filter adds it: under Git for Windows a
-# native jq receives an argument that begins with one slash as a Windows path.
 setlist_settings_wants() {
   grep -v '^{{IF:' "$1/${SETLIST_SETTINGS_ROW#*:}" | jq -r --arg h ".claude/hooks/$2.sh" 'first(.hooks | to_entries[]
     | .key as $e | .value[] | select(any(.hooks[]?; (.command // "") | endswith("/" + $h)))
     | "\($e)|\(.matcher // "")") // empty' 2>/dev/null
 }
 
-# setlist_this_plugins <src> <dest> -> 0 when <dest> carries the bytes of <src>, or the same bytes once the
-# line endings of a CRLF checkout are folded at end of line only (as setlist_hook_blob_is_known reads a
-# hook). The one reader of "the bytes of this plugin": the version is recorded over nothing else.
 setlist_this_plugins() {
   [[ -f "$2" ]] || return 1
   cmp -s "$1" "$2" && return 0
@@ -1679,8 +1392,6 @@ setlist_this_plugins() {
   cmp -s "$1" <(awk '{ sub(/\r$/, ""); print }' "$2")
 }
 
-# setlist_hook_set_state <plugin-root> <instance> -> SETLIST_STATE, "<new|same|changed> <dest>"
-# per row (the destinations are constants of this file, so a space separates them).
 setlist_hook_set_state() {
   local r d s
   SETLIST_STATE=()
@@ -1692,8 +1403,6 @@ setlist_hook_set_state() {
   done
 }
 
-# setlist_hook_set_not_this <plugin-root> <instance> -> the rows whose file at the
-# instance is not the bytes of this plugin, one per line; nothing when every row is.
 setlist_hook_set_not_this() {
   local r
   for r in "${SETLIST_HOOK_SET[@]}"; do
@@ -1701,9 +1410,6 @@ setlist_hook_set_not_this() {
   done
 }
 
-# setlist_hook_set_unsafe <instance> -> a reason when a destination of the set cannot receive
-# its file (a symlinked .githooks, a directory at a hook name, a link on the way to .claude/hooks), or
-# nothing. Asked before the first write, so a refusal can say nothing was changed.
 setlist_hook_set_unsafe() {
   local e d r=""
   r="$(setlist_boundary_dir_unsafe "$1" 2>/dev/null)"
@@ -1717,7 +1423,6 @@ setlist_hook_set_unsafe() {
   printf '%s' "$r"
 }
 
-# __sl_run <caller> <what> <command...>: runs it; a failure is named with its command and stderr.
 __sl_run() {
   local who="$1" what="$2" err rc=0; shift 2
   err="$("$@" 2>&1)" || rc=$?
@@ -1726,26 +1431,13 @@ __sl_run() {
   slh_say 2 "$who" "[ST-WRITE-FAILED] %t FAILED (exit %t)" "$what" "$rc"
   printf '  command: %s\n' "$(setlist_shown text "${*/#setlist_cp*/cp}")" >&2
   [[ -z "$err" ]] || printf '  stderr:  %s\n' "$(slh_bound text "$err")" >&2
-  printf '%s\n' "Next: run the command printed above in the instance to see why it fails, then run /setlist:upgrade." >&2
+  printf '%s\n' "Next: run the command printed above in the instance to see why it fails, then run /setlist-sdd:upgrade." >&2
   return 1
 }
 
-# setlist_deliver_hook_set <plugin-root> <instance> <caller> -> 0 when every row is delivered
-# (notes on stdout, each led by <caller>), 1 when a write failed (named on stderr). A differing file is
-# backed up and the backup named, and a backup already there is kept; under .githooks/ a
-# link is replaced, never written through, and a dangling one is named with its target. The three
-# hooks are executable or the delivery fails: git skips a hook it cannot run, in silence.
-# ALL SIX OR NONE, BY CONSTRUCTION: every file of the set is first copied to a new
-# name beside its place, with its mode, and every backup taken, before any live file is touched; only then
-# is each renamed over its place. A copy onto the live file that failed or was killed left a prefix of an
-# armed pre-push there, which could exit 0. A failure before the renames removes the new files this call
-# made, by their names, and leaves every live file as it was; a failure between two renames leaves each
-# file whole, the previous one or the one this plugin ships, and the caller reads which.
-# SETLIST_DELIVER_OWN, set by the caller, holds a row for each destination whose bytes it proved are those of Setlist and
-# held by HEAD, with their blob: one that still holds it carries nothing the user wrote, so no backup of it is taken.
 setlist_deliver_hook_set() {
   local root="$1" inst="$2" who="$3" e d s f t i reason bk err
-  local -a st_tmp=() st_dest=() st_rel=() notes=()
+  local -a st_tmp=() st_dest=() st_rel=() st_how=() notes=()
   mkdir -p "$inst/.claude/hooks" 2>/dev/null # fail-open-ok: the staging below names the file if this failed
   __sl_run "$who" "creating .githooks/" mkdir -p "$inst/.githooks" || return 1
   for e in "${SETLIST_HOOK_SET[@]}"; do
@@ -1754,22 +1446,22 @@ setlist_deliver_hook_set() {
     f="$inst/$d"
     if [[ "$d" == .claude/* ]]; then
       reason="$(setlist_deliver_dest_unsafe "$inst" "$d")"
-      [[ -z "$reason" ]] || { slh_say 2 "$who" "[ST-PATH-UNSAFE] could not deliver %t: %t Next: remove the symlink or directory the reason names, then run /setlist:upgrade." "$d" "${reason% Remove *}"; setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; }
+      [[ -z "$reason" ]] || { slh_say 2 "$who" "[ST-PATH-UNSAFE] could not deliver %t: %t Next: remove the symlink or directory the reason names, then run /setlist-sdd:upgrade." "$d" "${reason% Remove *}"; setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; }
     elif [[ -L "$f" && ! -e "$f" ]]; then
       t="$(readlink "$f" 2>/dev/null || echo unknown)"
       notes+=("$(printf '%s: %s was a DANGLING symlink (to %s); the link was replaced by a regular file. Nothing was written at the link target.' "$who" "$d" "$(slh_bound name "$t")")")
     fi
-    # These bytes stand already: nothing is staged or renamed, and a hook that lost its executable bit gets it back.
     if [[ -f "$f" && ! -L "$f" ]] && cmp -s "$root/$s" "$f"; then
       [[ "$d" != .githooks/pre-* || -x "$f" ]] || chmod +x "$f" 2>/dev/null || true # fail-open-ok: the test below fails the delivery on a hook that is not executable
       continue
     fi
     if [[ "$d" == .claude/* ]]; then t="differed and was replaced"; else t="differed from the shipped hook"; fi
+    bk=""
     if [[ -e "$f" ]] && setlist_own_now "$inst" "$d"; then
-      notes+=("$(printf '%s: %s %s; it held bytes Setlist delivered, changed by nobody, so no backup is kept' "$who" "$d" "$t")")
+      bk=own; notes+=("$(printf '%s: %s %s; it held bytes Setlist delivered, changed by nobody, so no backup is kept' "$who" "$d" "$t")")
     elif [[ -e "$f" ]] && ! cmp -s "$root/$s" "$f"; then
       reason="$(setlist_deliver_dest_unsafe "$inst" "$d.setlist-backup")"
-      if [[ "$d" == .claude/* && -n "$reason" ]]; then slh_say 2 "$who" "[ST-PATH-UNSAFE] could not deliver %t: %t Next: remove the symlink or directory the reason names, then run /setlist:upgrade." "$d" "${reason% Remove *}"; setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; fi
+      if [[ "$d" == .claude/* && -n "$reason" ]]; then slh_say 2 "$who" "[ST-PATH-UNSAFE] could not deliver %t: %t Next: remove the symlink or directory the reason names, then run /setlist-sdd:upgrade." "$d" "${reason% Remove *}"; setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; fi
       if [[ -L "$f.setlist-backup" ]]; then
         __sl_run "$who" "removing the symlink at $d.setlist-backup" rm -f "$f.setlist-backup" || { setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; }
         notes+=("$(printf '%s: %s.setlist-backup was a symlink; it was removed (its target untouched) and a real backup takes its place.' "$who" "$d")")
@@ -1780,14 +1472,20 @@ setlist_deliver_hook_set() {
       [[ ! -L "$f" ]] || notes+=("$(printf '%s: %s was a symlink; it becomes a regular file and the linked script was NOT touched.' "$who" "$d")")
     fi
     t="$(setlist_stage_copy "$root/$s" "$f")" \
-      || { printf '\n' >&2; slh_say 2 "$who" "[ST-WRITE-FAILED] staging %t FAILED: its new copy could not be written beside it; no file of the set was replaced. Next: check that the directory of the file named is writable and has free space, then run /setlist:upgrade." "$d"; setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; }
-    st_tmp+=("$t"); st_dest+=("$f"); st_rel+=("$d")
+      || { printf '\n' >&2; slh_say 2 "$who" "[ST-WRITE-FAILED] staging %t FAILED: its new copy could not be written beside it; no file of the set was replaced. Next: check that the directory of the file named is writable and has free space, then run /setlist-sdd:upgrade." "$d"; setlist_unstage ${st_tmp[@]+"${st_tmp[@]}"}; return 1; }
+    st_tmp+=("$t"); st_dest+=("$f"); st_rel+=("$d"); st_how+=("$bk")
   done
   i=0
   while [ "$i" -lt "${#st_tmp[@]}" ]; do
+    case "${st_how[$i]}" in "") e=0 ;; own) setlist_own_now "$inst" "${st_rel[$i]}"; e=$? ;; *) cmp -s "${st_dest[$i]}" "$inst/${st_how[$i]}"; e=$? ;; esac
+    if [ "$e" -ne 0 ]; then
+      slh_say 2 "$who" "[ST-WRITE-FAILED] %t changed while this ran, so it was not replaced; %t Next: run the command again." "${st_rel[$i]}" \
+        "$( [[ "$i" -eq 0 ]] && printf 'no file of the set was replaced.' || printf 'the files before it in the set were replaced, each whole.' )"
+      setlist_unstage "${st_tmp[@]:$i}"; return 1
+    fi
     if ! err="$(mv -f "${st_tmp[$i]}" "${st_dest[$i]}" 2>&1)"; then
       printf '\n' >&2
-      slh_say 2 "$who" "[ST-WRITE-FAILED] installing %t FAILED: the rename of its new copy over it did not complete (%t); %t Next: check that the file named is not locked or protected from deletion by an access rule (ls -lO and ls -le show both on macOS, lsattr on Linux) and that its directory is writable, then run /setlist:upgrade." "${st_rel[$i]}" "$(setlist_shown text "${err:-no reason given}")" \
+      slh_say 2 "$who" "[ST-WRITE-FAILED] installing %t FAILED: the rename of its new copy over it did not complete (%t); %t Next: check that the file named is not locked or protected from deletion by an access rule (ls -lO and ls -le show both on macOS, lsattr on Linux) and that its directory is writable, then run /setlist-sdd:upgrade." "${st_rel[$i]}" "$(setlist_shown text "${err:-no reason given}")" \
         "$( [[ "$i" -eq 0 ]] && printf 'no file of the set was replaced.' || printf 'the files before it in the set were replaced, each whole.' )"
       setlist_unstage "${st_tmp[@]:$i}"
       return 1
@@ -1797,12 +1495,11 @@ setlist_deliver_hook_set() {
   [[ "${#notes[@]}" -eq 0 ]] || for t in "${notes[@]}"; do printf '%s\n' "$t"; done
   for d in pre-commit pre-merge-commit pre-push; do
     [[ " ${SETLIST_HOOK_SET[*]} " == *" .githooks/$d:"* ]] || continue # a profile whose set carries no git hook (forge)
-    [[ -x "$inst/.githooks/$d" ]] || { slh_say 2 "$who" "[ST-HOOK-NOT-EXECUTABLE] .githooks/%t was delivered but is not executable; git would skip it in silence. Next: run chmod +x .githooks/%t in the instance, then run /setlist:upgrade." "$d" "$d"; return 1; }
+    [[ -x "$inst/.githooks/$d" ]] || { slh_say 2 "$who" "[ST-HOOK-NOT-EXECUTABLE] .githooks/%t was delivered but is not executable; git would skip it in silence. Next: run chmod +x .githooks/%t in the instance, then run /setlist-sdd:upgrade." "$d" "$d"; return 1; }
   done
   return 0
 }
 
-# setlist_unstage <name>...: removes the new copies a delivery made and did not rename, each by its own name.
 setlist_unstage() {
   local t
   for t in "$@"; do [[ -z "$t" ]] || rm -f "$t"; done
@@ -1820,31 +1517,23 @@ setlist_arming_target_foreign() { # setlist_arming_target_foreign <repo> -> prin
   return 0
 }
 
-# THE CHAIN. Where a hook layer that is not from Setlist already runs, git
-# runs one hooks directory and arming would switch the other layer off, so the
-# refresh and the stamp CHAIN it: arm .githooks, record where the other layer runs as "hooks_chain"
-# in .claude/sdd.json, and every Setlist git hook runs, in that layer, the hook of the same
-# name after its own verdict (slh_chain_displaced in the library). Hook names Setlist
-# does not stamp get the fixed pass-through file, so the commit-msg of a manager keeps
-# running. These helpers are shared so the two delivery paths decide one way.
-#
-# The names git runs (githooks(5)). A pass-through is written only under one of these,
-# never under a helper a manager keeps beside its hooks (the husky `h`, for one).
 SETLIST_GIT_HOOK_NAMES="applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc \
 post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change"
 
-# setlist_chain_value <repo> -> the value recorded as "hooks_chain": the configured
-# core.hooksPath as git config holds it, or the literal "$GIT_DIR/hooks" when the
-# setting is unset and the displaced layer is the git default directory.
 setlist_chain_value() { # setlist_chain_value <repo>
   local hp
   hp="$(git -C "$1" config --get core.hooksPath 2>/dev/null || true)" # fail-open-ok: unset reads as the default directory, which is what git runs then
   if [[ -n "$hp" ]]; then printf '%s' "$hp"; else printf '%s' '$GIT_DIR/hooks'; fi
 }
 
-# setlist_chainable <repo> <dir> -> 0 when <dir> is a directory the chain can run from:
-# present, listable, and not the .githooks of Setlist itself. Anything else keeps the refusal,
-# because a layer the guard cannot see is one it cannot promise to run.
+setlist_chain_dir_of() {
+  local t
+  case "$2" in
+    '$GIT_DIR/hooks') git -C "$1" rev-parse --path-format=absolute --git-path hooks 2>/dev/null ;;
+    /*) printf '%s' "$2" ;;
+    *) t="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$t" ]] && printf '%s' "$t/$2" ;;
+  esac
+}
 setlist_chainable() { # setlist_chainable <repo> <dir>
   local top
   [[ -n "$2" && -d "$2" && -r "$2" && -x "$2" ]] || return 1
@@ -1854,8 +1543,6 @@ setlist_chainable() { # setlist_chainable <repo> <dir>
   return 0
 }
 
-# setlist_chain_passthrough_names <dir> -> one per line, the git hook names <dir> carries
-# as executable files that Setlist does not stamp itself.
 setlist_chain_passthrough_names() { # setlist_chain_passthrough_names <dir>
   local n
   for n in $SETLIST_GIT_HOOK_NAMES; do

@@ -5,13 +5,19 @@
 # file is what the export publishes in its place as .github/workflows/test.yml, so
 # the badge is backed by a run of the tree a reader can see.
 #
-# It runs the same sharded hook suite on GitHub-hosted runners only: Linux under
-# the distribution's awk and again under GNU awk, and macOS under bash 3.2 and the
+# It runs the same sharded hook suite on GitHub-hosted runners only: Linux under the
+# awk of the distribution and again under GNU awk, and macOS under bash 3.2 and the
 # BWK awk, which is where portability breaks show up first; and the platform smoke
-# on Windows under Git Bash. Nothing here installs
-# by piping a download into a shell, and no step reports success for work it did
-# not do: a step that does not apply to a platform is left out by its `if`, and a
-# tool that cannot be installed fails the job.
+# on Windows under Git Bash.
+#
+# WHAT EACH EVENT RUNS. A push and a pull request run the push tier: every region of
+# the suite but the slow ones. A run started by hand from the Actions tab runs every
+# tier, the slow one included, under a longer time limit. The Windows smoke is the
+# same on all three. Nothing runs on a schedule.
+#
+# Nothing here installs by piping a download into a shell, and no step reports
+# success for work it did not do: a step that does not apply to a platform is left
+# out by its `if`, and a tool that cannot be installed fails the job.
 name: tests
 
 on:
@@ -22,11 +28,16 @@ on:
 permissions:
   contents: read
 
+# The tier of this run. Both steps that run the suite read it.
+env:
+  SUITE_TIER: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'push' }}
+
 jobs:
   hooks:
     name: hook suite (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # 45 minutes for the push tier, 180 for every tier.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -64,7 +75,7 @@ jobs:
             plugin/templates/git-hooks/pre-push
 
       - name: Run the hook suite (sharded)
-        run: bash test/run-shards.sh
+        run: bash test/run-shards.sh --tier "$SUITE_TIER"
 
       - name: Run the hook suite under GNU awk
         if: runner.os == 'Linux'
@@ -80,7 +91,7 @@ jobs:
             *"GNU Awk"*) ;;
             *) echo "::error::the shim did not take: awk on PATH is not GNU awk"; exit 1 ;;
           esac
-          bash test/run-shards.sh
+          bash test/run-shards.sh --tier "$SUITE_TIER"
 
   # WINDOWS 11 UNDER GIT BASH (spec 0179): the platform smoke, the regions whose
   # marker carries a smoke= trait (path spelling, CRLF, symlinks, awk and sed

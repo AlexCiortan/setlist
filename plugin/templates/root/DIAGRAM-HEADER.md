@@ -9,14 +9,11 @@ Encodes: <the constraints this picture asserts, for example "nothing writes to t
 <one Mermaid block, in the type the diagrams skill's routing test picks>
 ```
 
-<!-- The four lines above are the header, and they are not decoration.
+<!-- The four lines above are the header; keep it when you edit the block.
 
-     All four are read by people. The `Synced by:` line also does one job for
-     the checks: a file under `docs/diagrams/` that carries it is what arms the
-     diagram checks at the close. Its value is never read by a check; what the
-     close reads is the Closing report's `Architecture diagram:` field. Keep the
-     header when you edit the block: a diagram whose header names a spec from
-     three closes ago is telling you it was edited without being re-thought.
+     A file under `docs/diagrams/` that carries the `Synced by:` line arms the
+     diagram checks at the close, as a declared `diagram_command` does. Its value is read by people alone; what the
+     close reads is the Closing report's `Architecture diagram:` field.
 
      Node names are the path each node draws, inside the brackets, quoted
      (`auth["src/auth"]`). The close resolves that text against the tree, so a

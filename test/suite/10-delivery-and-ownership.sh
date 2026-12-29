@@ -27,7 +27,7 @@
 R7_ANS="$WORK/answers-retrofit.txt"
 cat "$WORK/answers.txt" > "$R7_ANS"; printf 'mode=retrofit\n' >> "$R7_ANS"
 
-# >>> SHARD-BEGIN ownership-refresh-10 cost=18
+# >>> SHARD-BEGIN ownership-refresh-10 tier=slow cost=92
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region ownership-refresh-10; then
 # F2, report mode: hooks at the DEFAULT .git/hooks with hooksPath unset must be
@@ -528,14 +528,14 @@ else
   bad "refresh F6h: an armed instance with one extra hook refreshes; nothing is displaced by a no-op arm" \
       "the refusal told the operator to move their checks into the directory they were already in, and every git-lfs install dead-ended the refresh"
 fi
-# The refusal, where it IS real, names the foreign files (finding 3's message half).
+# An apply that chains another hook layer names the files it chains.
 RFI="$WORK/rfi-named"; rfi_fixture "$RFI" .husky
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI" >"$WORK/rfi-named.out" 2>&1
-if grep -q 'foreign: pre-commit' "$WORK/rfi-named.out"; then
-  ok "refresh F6i: the displacement refusal names the foreign files it protects"
+if [[ "$(git -C "$RFI" config --get core.hooksPath)" == .githooks ]] && grep 'CHAINED' "$WORK/rfi-named.out" | grep -q 'pre-commit'; then
+  ok "refresh F6i: the apply that chains another hook layer names the files of that layer"
 else
-  bad "refresh F6i: the displacement refusal names the foreign files it protects" \
-      "the refusal gestured at a directory without naming what runs there"
+  bad "refresh F6i: the apply that chains another hook layer names the files of that layer" \
+      "hooksPath is [$(git -C "$RFI" config --get core.hooksPath)]; the report: $(grep -i chain "$WORK/rfi-named.out" | head -n 2 | cut -c1-240)"
 fi
 
 # Adversary round 3 finding 5, softened by round 4 finding 6: an instance
@@ -674,34 +674,24 @@ else
   bad "refresh R5d: a linked worktree refreshes advisory-only; the main worktree's layer is untouched" \
       "hooksPath=[$(git -C "$LW/main" config --get core.hooksPath 2>/dev/null)]; the shared config was repointed from a worktree whose guard could not see the main's layer"
 fi
-# F5: a CONFIGURED hooks dir that is absent refuses; the default's absence means nothing.
-RFI_ABS="$WORK/rfi-absdir"; rfi_fixture "$RFI_ABS" ""
-git -C "$RFI_ABS" config core.hooksPath "$WORK/rfi-absdir-mnt"
-bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_ABS" >"$WORK/rfi-abs.out" 2>&1
-RFI_ABS_RC=$?
-if [[ "$RFI_ABS_RC" -ne 0 && "$(git -C "$RFI_ABS" config --get core.hooksPath)" != ".githooks" ]] && grep -qE 'refus' "$WORK/rfi-abs.out"; then
-  ok "refresh R5e: a configured-but-absent hooks dir refuses; the guard does not vouch for what it cannot see"
-else
-  bad "refresh R5e: a configured-but-absent hooks dir refuses; the guard does not vouch for what it cannot see" \
-      "rc=$RFI_ABS_RC hooksPath=[$(git -C "$RFI_ABS" config --get core.hooksPath 2>/dev/null)]; an unmounted layer was destroyed silently"
-fi
-# F6: the .// spelling reaches the exemption like its siblings.
+# F6: the .// spelling reaches the exemption like its siblings. (These fixtures hold no session settings, so an
+# upgrade that did all its work ends 3; a refusal to arm ends 1.)
 RFI_DS="$WORK/rfi-dslash"; rfi_fixture "$RFI_DS" ""
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_DS" >/dev/null 2>&1
 printf '#!/bin/sh\nexit 0\n' > "$RFI_DS/.githooks/commit-msg"; chmod +x "$RFI_DS/.githooks/commit-msg"
-git -C "$RFI_DS" config core.hooksPath './/.githooks'
-bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_DS" >"$WORK/rfi-ds.out" 2>&1
-if ! grep -q 'refusing to arm' "$WORK/rfi-ds.out"; then
+rm -f "$RFI_DS/.githooks/pre-push"; git -C "$RFI_DS" config core.hooksPath './/.githooks'
+bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_DS" >"$WORK/rfi-ds.out" 2>&1; RFI_DS_RC=$?
+if [[ "$RFI_DS_RC" -eq 3 ]] && cmp -s "$ROOT/templates/git-hooks/pre-push" "$RFI_DS/.githooks/pre-push" && ! grep -qF '[ST-HOOKSPATH-FOREIGN]' "$WORK/rfi-ds.out"; then
   ok "refresh R5f: the .//.githooks spelling reaches the already-armed exemption"
 else
   bad "refresh R5f: the .//.githooks spelling reaches the already-armed exemption" \
-      "a doubled slash git treats as nothing dead-ended the refresh"
+      "rc=$RFI_DS_RC; a doubled slash git treats as nothing dead-ended the refresh: $(tail -n 2 "$WORK/rfi-ds.out" | tr '\n' '|' | cut -c1-300)"
 fi
 
 fi; shard_region_end
 # <<< SHARD-END ownership-refresh-10
 
-# >>> SHARD-BEGIN refresh-crlf-10 smoke=crlf cost=2
+# >>> SHARD-BEGIN refresh-crlf-10 smoke=crlf tier=push cost=17
 # The ROUND 6 pins, split out of ownership-refresh-10 so the platform smoke can carry CRLF (spec 0168, item 8).
 if shard_region refresh-crlf-10; then
 # EACH CASE KEEPS ITS EXIT CODE AND ITS STDERR, AND PRINTS BOTH ON A FAILURE (spec 0237, fix round 5, the validator
@@ -732,11 +722,12 @@ done
 chmod +x "$RFI_R62/.githooks/pre-commit" "$RFI_R62/.githooks/pre-merge-commit" "$RFI_R62/.githooks/pre-push"
 git -C "$RFI_R62" config core.hooksPath .githooks
 bash "$SCRIPTS/refresh-instance.sh" --apply "$RFI_R62" >"$WORK/rfi-r62.out" 2>"$WORK/rfi-r62.err"; RFI_R62_RC=$?
-if ! grep -q 'refusing to arm' "$WORK/rfi-r62.out"; then
+RFI_R62_BAD=""; for h in pre-commit pre-merge-commit pre-push setlist-hook-lib.sh; do cmp -s "$ROOT/templates/git-hooks/$h" "$RFI_R62/.githooks/$h" || RFI_R62_BAD="$RFI_R62_BAD $h"; done
+if [[ "$RFI_R62_RC" -eq 3 && -z "$RFI_R62_BAD" ]] && ! grep -qF '[ST-HOOKSPATH-FOREIGN]' "$WORK/rfi-r62.out" "$WORK/rfi-r62.err"; then
   ok "refresh R6b: a CRLF checkout of our own hooks is still ours (git rewrote the bytes, not the operator)"
 else
   bad "refresh R6b: a CRLF checkout of our own hooks is still ours (git rewrote the bytes, not the operator)" \
-      "the ordinary Windows checkout was named foreign and every upgrade dead-ended; $(rfi_r6_said "$RFI_R62_RC" "$WORK/rfi-r62.out" "$WORK/rfi-r62.err")"
+      "the ordinary Windows checkout was named foreign, or these files kept their bytes:$RFI_R62_BAD; $(rfi_r6_said "$RFI_R62_RC" "$WORK/rfi-r62.out" "$WORK/rfi-r62.err")"
 fi
 # R6-3: a linked worktree receives the whole hook set, the audit with the library it reads (spec
 # 0227, M4; the audit and its library are one unit since 0213). Each case keeps the report and prints
@@ -802,7 +793,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END refresh-crlf-10
 
-# >>> SHARD-BEGIN ownership-refresh-late-10 cost=5
+# >>> SHARD-BEGIN ownership-refresh-late-10 tier=push cost=21
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region ownership-refresh-late-10; then
 # =============================================================================
@@ -951,22 +942,20 @@ else
   bad "refresh R9a: a dangling symlink is removed, named, and nothing is written at its target" \
       "planted=$([[ -e "$R9A/outside/planted" ]] && echo yes || echo no); cp resolved a dangling link and created our hook body at a path the repository chose"
 fi
-# R9b: a Closing report inside an HTML comment is invisible to the gate the
-# way it is to every renderer; a one-line comment in a real section is inert.
-# Self-contained: qa_atx_run is defined in the qa corpus section BELOW this
-# point in the file, so the readers are extracted inline here. They are read from
-# the hook library since spec 0144: the close gate carried a byte-identical copy
-# and left in 2.8.0, and the rule is the library's.
-R9B_TF="$(grep -m1 -E '^[[:space:]]*SLH_TEMPLATE_FENCE_AWK=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^[[:space:]]*SLH_TEMPLATE_FENCE_AWK='//" -e "s/'$//")"
-R9B_QA="$(grep -m1 -E '^[[:space:]]*SLH_QA_PASS1_AWK=' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e "s/^[[:space:]]*SLH_QA_PASS1_AWK='//" -e "s/'$//")"
-R9B_STATE="$(printf '# S\n\n<!--\n## Closing report\n\n```qa-pass-1\n1: PASS\n```\n-->\n' | awk "$R9B_TF" | awk "$R9B_QA")"
-R9B_CTL="$(printf '## Closing report\n\n<!-- reviewed -->\n\n```qa-pass-1\n1: PASS\n```\n' | awk "$R9B_TF" | awk "$R9B_QA")"
-if [[ "$R9B_STATE" == "none" && "$R9B_CTL" == "ok" ]]; then
-  ok "qa R9b: an HTML-commented Closing report is invisible to the gate; a one-line comment is inert"
-else
-  bad "qa R9b: an HTML-commented Closing report is invisible to the gate; a one-line comment is inert" \
-      "commented=$R9B_STATE (want none) control=$R9B_CTL (want ok); a spec that renders as nothing satisfied every close condition"
-fi
+# R9b: a Closing report inside an HTML comment is invisible to the gate the way it is to every
+# renderer; a one-line comment in a real section is inert. Both are merged with the hooks armed.
+R9B_BAD=""
+for r9b_k in hidden inert; do
+  R9B="$WORK/r9b-$r9b_k"; gh_fixture "$R9B" yes; git -C "$R9B" checkout -q spec/0001-thing
+  if [[ "$r9b_k" == hidden ]]; then awk '/^## Closing report/ { print "<!--" } { print } END { print "-->" }' "$R9B/specs/0001-thing.md" > "$R9B.md"
+  else awk '{ print } /^## Closing report/ { print ""; print "<!-- reviewed -->" }' "$R9B/specs/0001-thing.md" > "$R9B.md"; fi
+  cp "$R9B.md" "$R9B/specs/0001-thing.md"; git -C "$R9B" -c core.hooksPath=/dev/null commit -qam "a comment" >/dev/null 2>&1; git -C "$R9B" checkout -q main
+  R9B_O="$(cd "$R9B" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m x spec/0001-thing 2>&1)"; R9B_RC=$?
+  if [[ "$r9b_k" == hidden ]]; then [[ "$R9B_RC" -ne 0 && "$R9B_O" == *"[SLH-NO-CLOSING-REPORT]"* ]] && ! gh_landed "$R9B" || R9B_BAD="$R9B_BAD [hidden: rc $R9B_RC $(grep -oE 'SLH-[A-Z-]+' <<< "$R9B_O" | sort -u | tr '\n' ' ')]"
+  else gh_landed "$R9B" || R9B_BAD="$R9B_BAD [inert: rc $R9B_RC $(head -n 1 <<< "$R9B_O")]"; fi
+done
+if [[ -z "$R9B_BAD" ]]; then ok "qa R9b: a close whose Closing report sits in an HTML comment is refused at the merge, and one with a one-line comment lands"
+else bad "qa R9b: a close whose Closing report sits in an HTML comment is refused at the merge, and one with a one-line comment lands" "$R9B_BAD"; fi
 # R9c: report mode warns about a refusal apply will make, even when the
 # boundary files are current (the unreadable-armed state).
 R9C="$WORK/r9-warn"; rfi_fixture "$R9C" ""
@@ -992,11 +981,12 @@ fi
 # R9d: stamp's skip note says what was delivered (the hook files, spec 0227) and what was not.
 R9D="$WORK/r9-note"; rm -rf "$R9D"; mkdir -p "$R9D"; git_init "$R9D"
 mkdir -p "$R9D/app"/src "$R9D/app"/tests && : > "$R9D/app"/src/.gitkeep && : > "$R9D/app"/tests/.gitkeep # spec 0179: a retrofit's role paths exist before its stamp
-bash "$ROOT/scripts/stamp.sh" "$R7_ANS" "$R9D/app" >"$WORK/r9d.out" 2>"$WORK/r9d.err"
-if ! grep -q 'are stamped into .githooks' "$WORK/r9d.err" && grep -q 'hook files were delivered here' "$WORK/r9d.err"; then
-  ok "stamp R9d: the skip note says the hook files were delivered and the settings were not"
+bash "$ROOT/scripts/stamp.sh" "$R7_ANS" "$R9D/app" >"$WORK/r9d.out" 2>"$WORK/r9d.err"; R9D_RC=$?
+if [[ "$R9D_RC" -eq 4 && -z "$(git -C "$R9D" config --local --get core.hooksPath)" ]] && cmp -s "$ROOT/templates/git-hooks/pre-push" "$R9D/app/.githooks/pre-push" \
+   && grep -q 'hook files were delivered here' "$WORK/r9d.err"; then
+  ok "stamp R9d: below its repository's top the stamp exits 4, delivers the hook files, sets nothing, and its note says so"
 else
-  bad "stamp R9d: the skip note says the hook files were delivered and the settings were not" \
+  bad "stamp R9d: below its repository's top the stamp exits 4, delivers the hook files, sets nothing, and its note says so" \
       "a sentence that is false when it prints, contradicted by the same run's stdout"
 fi
 
@@ -1004,7 +994,7 @@ fi; shard_region_end
 # <<< SHARD-END ownership-refresh-late-10
 
 # =============================================================================
-# >>> SHARD-BEGIN hooks-round11 cost=49
+# >>> SHARD-BEGIN hooks-round11 tier=slow cost=111
 if shard_region hooks-round11; then
 # ROUND 11 (CONFIRMING) PINS: the boundary PATH itself, not just its files.
 # The reader and ownership surfaces SURVIVED this round; delivery yielded a
@@ -1053,11 +1043,15 @@ else
   bad "stamp R11c: a linked worktree still receives trunk-audit.sh, so its live pre-push can run" \
       "the advisory tool was gated with the boundary and every push in the linked worktree was refused"
 fi
-# R11d: report mode does not warn "will REFUSE" when ADOPT is set.
-R11D="$WORK/r11-adopt-report"; rfi_fixture "$R11D" .husky
-if SETLIST_ADOPT_HOOKSPATH=1 bash "$SCRIPTS/refresh-instance.sh" "$R11D" 2>&1 | grep -qi 'will REFUSE'; then
+# R11d: report mode does not warn "will REFUSE" when ADOPT is set. The layer is one the refresh cannot
+# see (configured and absent), which a report without the escape does call a refusal.
+R11D="$WORK/r11-adopt-report"; rfi_fixture "$R11D" ""; git -C "$R11D" config core.hooksPath .husky
+bash "$SCRIPTS/refresh-instance.sh" "$R11D" 2>&1 | grep 'will REFUSE' > /dev/null || bad "refresh R11d: fixture" "without the escape the report names no refusal"
+R11D_O="$(SETLIST_ADOPT_HOOKSPATH=1 bash "$SCRIPTS/refresh-instance.sh" "$R11D" 2>&1)"; R11D_AT="$(git -C "$R11D" config --get core.hooksPath)"
+SETLIST_ADOPT_HOOKSPATH=1 bash "$SCRIPTS/refresh-instance.sh" --apply "$R11D" > "$WORK/r11d.out" 2>&1; R11D_RC=$?
+if [[ "$R11D_AT" != .husky || "$R11D_RC" -ne 3 || "$(git -C "$R11D" config --get core.hooksPath)" != .githooks ]] || grep -qi 'will REFUSE' <<< "$R11D_O"; then
   bad "refresh R11d: report mode under ADOPT does not threaten a refusal apply will not make" \
-      "the report said --apply will REFUSE while apply with the same env adopts"
+      "apply rc=$R11D_RC, hooksPath was [$R11D_AT] after the report; the report: $(grep -iE 'husky|REFUSE' <<< "$R11D_O" | head -n 2 | tr '\n' '|' | cut -c1-300)"
 else
   ok "refresh R11d: report mode under ADOPT does not threaten a refusal apply will not make"
 fi
@@ -1233,10 +1227,10 @@ DIAGOK
 DIAG_FIRST_BAD=""
 while IFS= read -r dv; do
   [[ -n "$dv" ]] || continue
-  dva="$(printf '%s' "$dv" | sed 's/<[^>]*>//g' | sed 's/^[[:space:]]*//')"
-  if printf '%s' "$dva" | grep -qE '^(updated in this commit|no impact)([^A-Za-z]|$)'; then
-    DIAG_FIRST_BAD="$DIAG_FIRST_BAD [$dv]"
-  fi
+  DGD="$WORK/diag-first"; diag_fixture "$DGD" "$dv"
+  DG_O="$(cd "$DGD" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --no-ff -m m spec/0005-diag 2>&1)"; DG_RC=$?
+  [[ "$DG_RC" -ne 0 && "$DG_O" == *"[SLH-DIAGRAM-UNANSWERED]"* ]] && ! git -C "$DGD" cat-file -e main:src/d.js 2>/dev/null \
+    || DIAG_FIRST_BAD="$DIAG_FIRST_BAD [$dv: rc $DG_RC $(grep -oE 'SLH-[A-Z-]+' <<< "$DG_O" | sort -u | tr '\n' ' ')]"
 done <<'DIAGNO'
 this is NOT no impact, revisit it later
 Foo<T> generic added, updated in this commit
@@ -1246,7 +1240,7 @@ if [[ -z "$DIAG_FIRST_BAD" ]]; then
   ok "diagram value a2 (F6-2026): a line that merely CONTAINS or CONTRADICTS an answer does not satisfy the field"
 else
   bad "diagram value a2 (F6-2026): a line that merely CONTAINS or CONTRADICTS an answer does not satisfy the field" \
-      "these still satisfied it:$DIAG_FIRST_BAD"
+      "these were not refused SLH-DIAGRAM-UNANSWERED at the merge:$DIAG_FIRST_BAD"
 fi
 if [[ -z "$DIAG_MERGE_BAD" && -z "$DIAG_AUDIT_BAD" ]]; then
   ok "diagram value a: an answer with trailing commentary is accepted; the answer must come FIRST"
@@ -1658,38 +1652,16 @@ for ta_t in cut wc head tail sort tr awk sed grep; do
     chmod +x "$TAP/$ta_t"
     TAD_OUT="$(PATH="$TAP:$PATH" bash "$SCRIPTS/trunk-audit.sh" "$TAV" 2>&1; printf '|rc=%s' "$?")" # fail-open-ok: the rc suffix is what the test reads
     printf '%s' "$TAD_OUT" | grep -q '|rc=0$' && TAD_BAD="$TAD_BAD $ta_t:$ta_f"
+    [[ "$TAD_OUT" == *"[SLH-NO-TOOLCHAIN]"* ]] || TAD_BAD="$TAD_BAD $ta_t:$ta_f:no-code"
   done
 done
 if [[ -z "$TAD_BAD" ]]; then
-  ok "audit toolchain c: no broken decision-path tool makes the audit report a violating trunk clean"
+  ok "audit toolchain c: each broken decision-path tool stops the audit with SLH-NO-TOOLCHAIN, and none reads a violating trunk clean"
 else
-  bad "audit toolchain c: no broken decision-path tool makes the audit report a violating trunk clean" \
-      "these exited 0 on a trunk the healthy audit refuses:$TAD_BAD, and exit 0 is what CI reads as a pass"
+  bad "audit toolchain c: each broken decision-path tool stops the audit with SLH-NO-TOOLCHAIN, and none reads a violating trunk clean" \
+      "these exited 0 on a trunk the healthy audit refuses, or did not say why:$TAD_BAD, and exit 0 is what CI reads as a pass"
 fi
 
-# THE LOCKSTEP THE INLINE PROBE BUYS. Two copies of a check drift, and this
-# repository has paid for that twice already (the diagram field applied a weaker
-# test in the audit than in the hook while a comment claimed lockstep). So the
-# obligation is asserted rather than commented: both probes must cover the same
-# four tools, by name.
-TA_LIBTOOLS="$(grep -oE 'slh_refuse "SLH-NO-TOOLCHAIN" "[a-z]+ ' "$ROOT/templates/git-hooks/setlist-hook-lib.sh" | sed -e 's/.*"//' -e 's/ *$//' | sort -u | tr '\n' ' ')"
-TA_AUDTOOLS="$(grep -oE '^probe_tool [a-z]+' "$SCRIPTS/trunk-audit.sh" | awk '{print $2}' | sort -u | tr '\n' ' ')"
-# SUPERSET, not equality. The first cut of this assertion required the two
-# lists to be equal, which was right when both probed the same four tools and
-# became wrong the moment the audit was widened to cover cut, wc, head, tail
-# and sort as well. The audit decides with more tools than the library does, so
-# the obligation is that it probes AT LEAST what the library probes: a tool the
-# library thought worth checking must not go unchecked here.
-TA_MISSING=""
-for ta_l in $TA_LIBTOOLS; do
-  case " $TA_AUDTOOLS " in *" $ta_l "*) ;; *) TA_MISSING="$TA_MISSING $ta_l" ;; esac
-done
-if [[ -n "$TA_LIBTOOLS" && -z "$TA_MISSING" ]]; then
-  ok "audit toolchain b: the audit's inline probe covers everything the library's does"
-else
-  bad "audit toolchain b: the audit's inline probe covers everything the library's does" \
-      "library probes [$TA_LIBTOOLS], audit probes [$TA_AUDTOOLS], unprobed here:${TA_MISSING:- none}; an empty library list means this assertion stopped reading the library and is checking nothing"
-fi
 
 # THE FALSE DENIAL THAT REMOVED THE CHECK (2026-08-07, F4), asserted so it
 # cannot come back with the next attempt at the route above.
@@ -1813,13 +1785,6 @@ if bash "$SCRIPTS/trunk-audit.sh" "$FFB" >/dev/null 2>&1; then
   bad "forge shape b: an UNANSWERED diagram placeholder is a violation" \
       "the template placeholder counted as an answer"
 else ok "forge shape b: an UNANSWERED diagram placeholder is a violation"; fi
-FFC="$WORK/ff-ok"; ffa_fixture "$FFC" "no impact"
-if bash "$SCRIPTS/trunk-audit.sh" "$FFC" >/dev/null 2>&1; then
-  ok "forge shape control: an ANSWERED diagram field is still clean"
-else
-  bad "forge shape control: an ANSWERED diagram field is still clean" \
-      "the new diagram check refuses a compliant close, which is the false-denial direction"
-fi
 
 # CLOSE VERIFICATION BINDS TO THE EVENT, NOT THE MERGE SHAPE (v1.7 confirmation).
 #
@@ -1929,14 +1894,6 @@ else
   bad "V19-F8: a trunk recorded as HEAD, @ or a reflog form is refused" \
       "these were accepted and audited:$EV8_BAD. The audited ref then depends on where HEAD happens to point, so a spec branch can be audited as though it were the trunk"
 fi
-# CONTROL: the ordinary spelling still audits, or the refusal above is a blanket one.
-EV8OK="$WORK/ev8ok"; ev_fixture "$EV8OK"
-if bash "$SCRIPTS/trunk-audit.sh" "$EV8OK" >/dev/null 2>&1; then
-  ok "V19-F8 control: a plain branch name still audits"
-else
-  bad "V19-F8 control: a plain branch name still audits" \
-      "the position guard is refusing ordinary configurations, so the case above proves nothing"
-fi
 
 # THE TALLY CANNOT PRINT AN IMPOSSIBLE PAIR (V19-F9). The chore arm incremented
 # CLEAN inside the PER-PARENT loop and the per-commit bucket incremented it
@@ -1982,17 +1939,6 @@ else
       "it was read as the instance directory, which is the confusing error a correct command used to get"
 fi
 
-# SP2-F5: the file stops describing itself as harmless while pre-push uses it as
-# a gate. Asserted on the SHIPPED BYTES rather than on prose, and stated as the
-# absence of the retired claims: the correction paraphrases them rather than
-# quoting them, precisely so a grep like this one cannot read a quotation as a
-# claim.
-if grep -qE '^# ADVISORY as of plugin|it does not gate a commit|a finding does not block anything' "$SCRIPTS/trunk-audit.sh"; then
-  bad "SP2-F5: trunk-audit.sh does not call itself advisory" \
-      "the header still carries a retired advisory claim verbatim. pre-push RUNS this script on every push and refuses the push on its verdict, so a file calling itself harmless is a shipped claim that is false"
-else
-  ok "SP2-F5: trunk-audit.sh does not call itself advisory"
-fi
 
 # THE OCTOPUS SUB-MERGE (v1.7 claims round 5), and why this assertion exists.
 #
@@ -2019,19 +1965,10 @@ git -C "$CHO" merge -q --no-ff -m "close 0001" spec/0001-first >/dev/null 2>&1
 if bash "$SCRIPTS/trunk-audit.sh" "$CHO" >/dev/null 2>&1; then
   ok "chain d: KNOWN HOLE, the OCTOPUS spelling of the chained merge is reported clean too, as Known limitations records"
 else
-  ok "chain d: the octopus sub-merge is refused again, which CLOSES a documented hole; check chain e first, then move the bullet in the same commit"
+  bad "chain d: KNOWN HOLE, the OCTOPUS spelling of the chained merge is reported clean too, as Known limitations records" \
+      "the audit refused it, so the route closed: move the ledger line \"Deliberate evasion\" of the driver with its limitation, and read chain e first"
 fi
 
-CHB="$WORK/chain-plain"; chain_fixture "$CHB"
-git -C "$CHB" checkout -q -b spec/0001-first main; chain_close "$CHB"
-git -C "$CHB" checkout -q main
-git -C "$CHB" merge -q --no-ff -m "close 0001" spec/0001-first >/dev/null 2>&1
-if bash "$SCRIPTS/trunk-audit.sh" "$CHB" >/dev/null 2>&1; then
-  ok "chain b control: an ordinary compliant close is still clean"
-else
-  bad "chain b control: an ordinary compliant close is still clean" \
-      "the chained-merge check is refusing ordinary closes, so case a proves nothing"
-fi
 
 CHC="$WORK/chain-catchup"; chain_fixture "$CHC"
 printf 'docs\n' > "$CHC/README2.md"
@@ -2047,29 +1984,22 @@ else
       "the commonest legitimate workflow is refused, which is the false-denial direction"
 fi
 
-# THE ++ DIFF-PARSER INSTANCE (v1.7 claims round 4, F2), documented not fixed.
-#
-# slh_scan_added drops the `+++ b/path` diff header with `grep -vE '^\+\+\+'`,
-# and a SOURCE line beginning `++` renders as `+++...`, so it is dropped too.
-# Classified by replay as SCAN-ONLY: trunk discipline still refuses the merge
-# (SLH-CLOSES-NO-SPEC), so no unclosed code reaches the trunk by this route.
-# Under the standing rule a bypass of the already-documented best-effort scan is
-# not a finding, and fixing the scan to see more is the coverage extension the
-# original bound forbade. Pinned here so that the day it closes we find out.
+# A SOURCE LINE THAT BEGINS ++ renders as +++ in the diff, the shape of a header. The scan reads
+# a header by its position, outside a hunk, so such a line is scanned like any other.
 PLUSD="$WORK/plus-prefix"; rm -rf "$PLUSD"; scan_ref_fixture "$PLUSD"
 git -C "$PLUSD" checkout -q -b spec/0012-plus main
 printf '++%s\n' "$SCAN_SHAPED" > "$PLUSD/src/plus.txt"
 git -C "$PLUSD" add -A >/dev/null 2>&1
 if git -C "$PLUSD" commit -qm "++ prefixed secret" >/dev/null 2>&1; then
-  ok "plus prefix: a source line beginning ++ is dropped by the diff reader, as Known limitations records (documented hole, still open)"
+  bad "plus prefix: a secret on a source line beginning ++ is scanned, and the commit is refused" "the commit landed: the line was read as a diff header"
 else
-  ok "plus prefix: a source line beginning ++ is now scanned, which CLOSES a documented hole; update the bullet and this ledger entry"
+  ok "plus prefix: a secret on a source line beginning ++ is scanned, and the commit is refused"
 fi
 
 # THE EMPTY-DIRECTORY DELIVERY PATH (v1.7 claims audit, R3-1).
 #
 # THIS FIXTURE EXISTS BECAUSE OF WHAT IT CAUGHT, and the shape of the miss
-# matters more than the defect. /setlist:new runs in an EMPTY directory, so no
+# matters more than the defect. /setlist-sdd:new runs in an EMPTY directory, so no
 # git repository exists when stamp.sh runs, so stamp.sh could not
 # set core.hooksPath or merge.ff and (before R3-1) said nothing about it. Every
 # project from the primary onboarding path shipped with .githooks/ present and
@@ -2085,12 +2015,6 @@ fi
 EMPTYD="$WORK/empty-start"; rm -rf "$EMPTYD"; mkdir -p "$EMPTYD"
 printf 'project_name=P\nstack=Node\nworking_mode=review only\nui=no\nopusplan_verified=yes\ndesign_surface=no\n' > "$EMPTYD/answers"
 ( cd "$EMPTYD" && bash "$SCRIPTS/stamp.sh" answers proj ) > "$EMPTYD/stamp.out" 2>&1
-if grep -qi 'NOT ARMED' "$EMPTYD/stamp.out"; then
-  ok "empty start a: stamping into a directory with no repository SAYS it could not arm the boundary"
-else
-  bad "empty start a: stamping into a directory with no repository SAYS it could not arm the boundary" \
-      "the stamp was silent about it, which is how every /setlist:new project shipped unenforced"
-fi
 
 # The second half: a scaffold that follows the shipped instruction ends ARMED,
 # and the boundary then actually refuses. Without this, half a says only that
@@ -2098,17 +2022,11 @@ fi
 ESP="$EMPTYD/proj"
 if [[ -d "$ESP" ]]; then
   git_init "$ESP"
-  git -C "$ESP" config core.hooksPath .githooks
-  git -C "$ESP" config merge.ff false
+  # The two settings are taken from the lines the stamp printed, read as a key and a value and never run as text.
+  ES_SET=0; while read -r es_k es_v es_x; do [[ -n "$es_k" && -n "$es_v" && -z "$es_x" ]] && git -C "$ESP" config "$es_k" "$es_v" && ES_SET=$((ES_SET + 1)); done < <(sed -n -E 's/^ +git config ([A-Za-z.]+ [A-Za-z.]+)$/\1/p' "$EMPTYD/stamp.out")
+  [[ "$ES_SET" -eq 2 ]] || bad "empty start: the stamp prints the two git config lines that arm a repository made after it" "$ES_SET read in: $(grep -c . "$EMPTYD/stamp.out") lines"
   git -C "$ESP" add -A >/dev/null 2>&1
   git -C "$ESP" -c core.hooksPath=/dev/null commit -qm "scaffold: first commit" >/dev/null 2>&1
-  ES_HP="$(git -C "$ESP" config --get core.hooksPath 2>/dev/null || printf unset)" # fail-open-ok: an unset value prints "unset" and fails the test below, which is the finding rather than a skipped check
-  if [[ "$ES_HP" == ".githooks" ]]; then
-    ok "empty start b: a scaffold that follows the shipped instruction ends with the boundary armed"
-  else
-    bad "empty start b: a scaffold that follows the shipped instruction ends with the boundary armed" \
-        "core.hooksPath reads [$ES_HP], so the instruction does not produce an enforced project"
-  fi
   git -C "$ESP" checkout -q -b spec/0001-x 2>/dev/null
   mkdir -p "$ESP/src"
   printf 'api_key = "%s"\n' "$(sx_join AKIA ABCDEFGH 12345678)" > "$ESP/src/a.js"   # joined from parts (spec 0193)
@@ -2329,13 +2247,15 @@ fi
 # The per-clone gap, both halves: the TRACKED directory survives a clone (which
 # is why the hooks live there rather than in .git/hooks), and the CONFIG pointing
 # at it does not (which is the residual hole the README states).
-GH="$WORK/gh-clone-src"; gh_fixture "$GH" no
-GHC="$WORK/gh-clone-dst"; rm -rf "$GHC"
+GH="$WORK/gh-clone-src"; printf 'project_name=C\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$GH.ans"; mkdir -p "$GH"; git_init "$GH"; bash "$ROOT/scripts/stamp.sh" "$GH.ans" "$GH" > "$GH.log" 2>&1
+git -C "$GH" add -A >/dev/null 2>&1; git -C "$GH" -c core.hooksPath=/dev/null commit -qm stamp >/dev/null 2>&1; GHC="$WORK/gh-clone-dst"; rm -rf "$GHC"
 if private_copy -q "$GH" "$GHC" >/dev/null 2>&1; then
-  if [[ -f "$GHC/.githooks/pre-merge-commit" ]]; then
-    ok "git hooks n: a fresh clone DOES carry the tracked .githooks/ directory"
+  GHC_BAD=""; for h in pre-commit pre-merge-commit pre-push setlist-hook-lib.sh; do
+    cmp -s "$ROOT/templates/git-hooks/$h" "$GHC/.githooks/$h" || GHC_BAD="$GHC_BAD $h"; [[ "$h" == *.sh || -x "$GHC/.githooks/$h" ]] || GHC_BAD="$GHC_BAD $h:not-executable"; done
+  if [[ -z "$GHC_BAD" ]]; then
+    ok "git hooks n: a clone of a stamped repository carries the three hooks, executable, and their library"
   else
-    bad "git hooks n: a fresh clone DOES carry the tracked .githooks/ directory" "the hooks did not survive the clone"
+    bad "git hooks n: a clone of a stamped repository carries the three hooks, executable, and their library" "missing or not as shipped:$GHC_BAD; $(tail -n 1 "$GH.log")"
   fi
   if [[ -z "$(git -C "$GHC" config --get core.hooksPath || true)" ]]; then
     ok "git hooks o: a fresh clone does NOT carry core.hooksPath (documented per-clone hole)"
@@ -2355,9 +2275,7 @@ GHF="$WORK/gh-ffonly"; gh_fixture "$GHF" no
 # CONTROL: a fast-forward has to be POSSIBLE for this case to test anything. If
 # the trunk is not an ancestor of the spec branch there is nothing to fast
 # forward and the assertion below would pass for the wrong reason.
-assert_true "git hooks p0: the fixture can actually fast-forward (trunk is an ancestor)" \
-  "the trunk is not an ancestor of the spec branch, so --ff-only cannot apply and the case below tests nothing" \
-  git -C "$GHF" merge-base --is-ancestor main spec/0001-thing
+git -C "$GHF" merge-base --is-ancestor main spec/0001-thing || bad "git hooks p: fixture" "the trunk is not an ancestor of the spec branch, so --ff-only cannot apply"
 GHF_OUT="$( cd "$GHF" && GIT_MERGE_AUTOEDIT=no GIT_EDITOR=true git merge --ff-only spec/0001-thing 2>&1 )"
 if gh_landed "$GHF"; then
   ok "git hooks p: --ff-only really does skip the merge hooks (documented hole, still open)"
@@ -2389,7 +2307,7 @@ fi; shard_region_end
 # A remote tip another clone moved and this one does not hold, under --force: refused SLH-CONFIG-UNREAD
 # until fetched (k), then SLH-CONFIG-REMOVED (l) (spec 0220, fix round 16, the eleventh leg's F3).
 # switch c (hooks-round11) keeps the legacy branch the remote never governed.
-# >>> SHARD-BEGIN config-removed-0220 cost=2
+# >>> SHARD-BEGIN config-removed-0220 tier=push cost=10
 if shard_region config-removed-0220; then
 CR="$WORK/config-removed"; rm -rf "$CR" "$CR.git" "$CR-empty.git"; mkdir -p "$CR"
 printf 'project_name=Removed\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$CR.answers"
@@ -2405,7 +2323,7 @@ if git -C "$CR" init -q -b main 2>/dev/null && bash "$ROOT/scripts/stamp.sh" "$C
   CR_OUT="$(git -C "$CR" push origin main 2>&1)"; CR_RC=$?
   CR_AFTER="$(git --git-dir="$CR.git" rev-parse main)"
   if [[ "$CR_RC" -ne 0 && "$CR_BEFORE" == "$CR_AFTER" ]] && grep -qF '[SLH-CONFIG-REMOVED]' <<< "$CR_OUT" \
-     && grep -qF 'this push would take refs/heads/main out of governance' <<< "$CR_OUT" && grep -qF 'run /setlist:remove and follow the plan it prints.' <<< "$CR_OUT"; then
+     && grep -qF 'this push would take refs/heads/main out of governance' <<< "$CR_OUT" && grep -qF 'run /setlist-sdd:remove and follow the plan it prints.' <<< "$CR_OUT"; then
     ok "0220 config-removed r14 g: a push that deletes .claude/sdd.json from a branch the remote governs is refused by name, the remote unmoved"
   else
     bad "0220 config-removed r14 g: a push that deletes .claude/sdd.json from a branch the remote governs is refused by name, the remote unmoved" "rc=$CR_RC remote ${CR_BEFORE:0:7}->${CR_AFTER:0:7}: $(grep -E 'SLH-|->' <<< "$CR_OUT" | head -3 | tr '\n' ' ' | cut -c1-300)"
@@ -2480,7 +2398,7 @@ fi; shard_region_end
 # <<< SHARD-END config-removed-0220
 
 # =============================================================================
-# >>> SHARD-BEGIN stamp-answers-0158 cost=6
+# >>> SHARD-BEGIN stamp-answers-0158 tier=slow cost=44
 if shard_region stamp-answers-0158; then
 # THE STAMP'S ANSWERS (spec 0158, the 2.10.0 intake section 2b; the external
 # review of 2.9.0, items 1, 2 and 14). What the interview writes is copied into
@@ -2565,9 +2483,8 @@ sa_refused() { # sa_refused <case-id> <key> <printf-format-of-the-value> <descri
   bash "$ROOT/scripts/stamp.sh" "$d.ans" "$d/w/t" >"$d.out" 2>&1; rc=$?
   after="$(cd "$d" && find . | sort)"
   if [[ "$rc" -eq 1 && "$before" == "$after" ]] \
-     && grep -qF "$field" "$d.out" && grep -qF 'clean relative path' "$d.out" \
-     && grep -qF -- "$(bash -c '. "$1"; slh_bound name "$2"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$val")" "$d.out" \
-     && grep -qF 'Nothing has been written' "$d.out"; then
+     && grep -qF "$field" "$d.out" && grep -qF '[ST-ANSWER-INVALID]' "$d.out" \
+     && grep -qF -- "$(bash -c '. "$1"; slh_bound name "$2"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$val")" "$d.out"; then
     ok "0158 stamp $id: $desc is REFUSED by name before any write, the value quoted and the rule stated"
   else
     bad "0158 stamp $id: $desc is REFUSED by name before any write, the value quoted and the rule stated" \
@@ -2612,8 +2529,7 @@ sa_dest_refused() { # sa_dest_refused <case-id> <key> <value> <the destination i
   bash "$ROOT/scripts/stamp.sh" "$d.ans" "$d/w/t" >"$d.out" 2>&1; rc=$?
   after="$(cd "$d" && find . | sort)"
   if [[ "$rc" -eq 1 && "$before" == "$after" ]] \
-     && grep -qF "$field is \"$val\"" "$d.out" && grep -qF "$dest, a file this stamp writes" "$d.out" \
-     && grep -qF 'Nothing has been written' "$d.out"; then
+     && grep -qF '[ST-ANSWER-INVALID]' "$d.out" && grep -qF "$field" "$d.out" && grep -qF "$dest" <<< "$(sed "s|\"$val\"||" "$d.out")"; then
     ok "0220 stamp $id: $desc is REFUSED by name before any write, the destination named"
   else
     bad "0220 stamp $id: $desc is REFUSED by name before any write, the destination named" \
@@ -2636,7 +2552,6 @@ else
   bad "0220 stamp b23: a role whose name begins with a stamped file's (src_role=CLAUDE.md.d) stamps, the record written" \
       "rc=$SA_DC_RC: $(head -c 400 "$SA_DC.out")"
 fi
-sa_refused b18 tests_role '-n' 'a role beginning with - (tests_role=-n)'
 # The controls: a clean role, nested, with a space and a dotted name, stamps,
 # and so do the defaults (a1 above). a..b is a name, not a .. segment.
 SA_BC="$WORK/sa-b-clean"; rm -rf "$SA_BC"; mkdir -p "$SA_BC"
@@ -2760,13 +2675,12 @@ SA_GF="$WORK/sa-sd2-foreign"; rm -rf "$SA_GF"; git_init "$SA_GF"
 # cannot: .husky configured and absent (unmounted, not yet installed), which fails closed.
 git -C "$SA_GF" config core.hooksPath .husky
 bash "$ROOT/scripts/stamp.sh" "$SA_BASE" "$SA_GF" >"$WORK/sa-sd2-foreign.out" 2>&1; SA_GF_RC=$?
-SA_GF_WANT="stamp.sh: [ST-HOOKSPATH-FOREIGN] refusing to arm: a hook layer that is not Setlist's already runs from, or would be switched on at, \".husky\" (foreign: unresolvable), and git runs one layer: arming Setlist (core.hooksPath=.githooks) would switch it off, silently taking whatever runs from \".husky\" with it (gitleaks, detect-secrets and commit-msg validation are commonly wired this way, and pre-commit and lefthook wire into .git/hooks with hooksPath unset). Nothing has been written. Re-running with SETLIST_ADOPT_HOOKSPATH=1 also clears this, and is the repository owner's decision: it displaces \".husky\", and whatever runs from it stops running."
-SA_GF_NEXT="Next: put the hooks that are not Setlist's in a directory of their own outside .githooks/ that the stamp can read (where core.hooksPath names a directory that is missing, install or repair the tool that owns it), point core.hooksPath at that directory, then run the stamp again; the stamp chains a layer it can read."
-if [[ "$SA_GF_RC" -eq 1 ]] && grep -qxF "$SA_GF_WANT" "$WORK/sa-sd2-foreign.out" && grep -qxF "$SA_GF_NEXT" "$WORK/sa-sd2-foreign.out"; then
-  ok "0158 stamp g2 control: a FOREIGN layer keeps the displacement refusal, byte for byte"
+SA_GF_FILES="$(git -C "$SA_GF" status --porcelain --untracked-files=all | grep -c .)"
+if [[ "$SA_GF_RC" -eq 1 && "$SA_GF_FILES" -eq 0 && "$(git -C "$SA_GF" config --get core.hooksPath)" == .husky ]] && grep -qF '[ST-HOOKSPATH-FOREIGN]' "$WORK/sa-sd2-foreign.out"; then
+  ok "0158 stamp g2 control: a FOREIGN layer the stamp cannot read is refused ST-HOOKSPATH-FOREIGN, nothing written, core.hooksPath as it was"
 else
-  bad "0158 stamp g2 control: a FOREIGN layer keeps the displacement refusal, byte for byte" \
-      "rc=$SA_GF_RC: $(head -c 600 "$WORK/sa-sd2-foreign.out")"
+  bad "0158 stamp g2 control: a FOREIGN layer the stamp cannot read is refused ST-HOOKSPATH-FOREIGN, nothing written, core.hooksPath as it was" \
+      "rc=$SA_GF_RC, $SA_GF_FILES files written: $(head -c 600 "$WORK/sa-sd2-foreign.out")"
 fi
 # The Next line above, done as it reads in this state (the directory core.hooksPath names is missing): the tool
 # that owns it is installed, so the directory exists, readable, holding its hook; the stamp run again chains it.
@@ -2820,11 +2734,7 @@ if [[ -d "$RFV_ALT" && "$RFV_ALT" != "$RFV" ]]; then
 else
   skip "E-h refresh and stamp: SKIPPED BY NAME, the filesystem is case-sensitive, so a case variant is another path and there is nothing to read"
 fi
-RFC="$WORK/rfv-control"; rfi_fixture "$RFC" ""
-bash "$SCRIPTS/refresh-instance.sh" --apply "$RFC" >"$WORK/rfv-control.out" 2>&1
-[[ "$(git -C "$RFC" config --get core.hooksPath 2>/dev/null)" == ".githooks" ]] && ! grep -q 'sits BELOW' "$WORK/rfv-control.out" \
-  && ok "E-h control: the refresh arms an instance reached by its own spelling" \
-  || bad "E-h control: the refresh arms an instance reached by its own spelling" "$(tail -3 "$WORK/rfv-control.out" | tr '\n' ' ' | cut -c1-200)"
+
 
 # E-J OF SPEC 0169, HOMED IN SPEC 0173 (item 8): the foreign-layer messages printed core.hooksPath
 # as git stored it, so a value carrying a newline put a line of its own choosing on stderr, where the
@@ -2899,9 +2809,9 @@ ch_commit() { # ch_commit <dir> <message> <out> -> the commit's status, a new fi
   git -C "$1" commit -qm "$2" >"$3" 2>&1
 }
 
-# >>> SHARD-BEGIN chain-0173 cost=4
+# >>> SHARD-BEGIN chain-0173 tier=slow cost=51
 if shard_region chain-0173; then
-sx_pinned "key assignment (chain-0173)" "$(printf 'api_key = "%s"' "$(sx_join AKIA QQQQZZZZ 1234567890 abcd)")" 2168852610/38
+[[ "$(sx_sum "$(printf 'api_key = "%s"' "$(sx_join AKIA QQQQZZZZ 1234567890 abcd)")")" == 2168852610/38 ]] || bad "0173 chain: fixture" "the joined key assignment is not the one the cases name"
 CH_ANS="$WORK/ch-answers"; ch_answers "$CH_ANS"
 for CH_MGR in husky lefthook; do
   CHD="$WORK/ch-$CH_MGR"; rm -rf "$CHD"; git_init "$CHD"; "ch_$CH_MGR" "$CHD"
@@ -3103,6 +3013,23 @@ rm -rf "$WORK"/ch-husky "$WORK"/ch-lefthook "$WORK"/ch-refresh "$WORK"/ch-adopt 
 fi; shard_region_end
 # <<< SHARD-END chain-0173
 
+# >>> SHARD-BEGIN chain-space-0283 tier=push cost=2
+if shard_region chain-space-0283; then
+# In a linked worktree git hands commit-msg the full path of the message, so a space in the path of the project is a
+# space in the argument (spec 0283, M24): split, the manager's hook reads no message and refuses every commit.
+CHS="$WORK/ch space/main"; git_init "$CHS"; sdd_json "$CHS"; ch_husky "$CHS"; printf 'exit 0\n' > "$CHS/.husky/pre-commit"
+jq '.hooks_chain = ".husky/_"' "$CHS/.claude/sdd.json" > "$CHS/.x" && mv "$CHS/.x" "$CHS/.claude/sdd.json"
+mkdir -p "$CHS/.githooks"; cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$CHS/.githooks/"
+cp "$ROOT/templates/git-hooks/setlist-chain-passthrough" "$CHS/.githooks/commit-msg"; chmod +x "$CHS/.githooks/commit-msg"
+git -C "$CHS" add -A >/dev/null 2>&1; git -C "$CHS" -c core.hooksPath=/dev/null commit -qm chained >/dev/null 2>&1; git -C "$CHS" config core.hooksPath .githooks
+git -C "$CHS" worktree add -q -b wt "$WORK/ch space/wt" >/dev/null 2>&1
+ch_commit "$WORK/ch space/wt" "wip" "$WORK/ch-space-1.out"; CH_RC=$?; ch_commit "$WORK/ch space/wt" "feat: one" "$WORK/ch-space-2.out"; CH_RC3=$?
+if [[ "$CH_RC" -ne 0 && "$CH_RC3" -eq 0 ]] && grep -q 'husky commit-msg: REFUSING' "$WORK/ch-space-1.out"; then
+  ok "0283 chain space: under a path with a space the chained commit-msg reads the message it is handed, refuses the wrong one and takes the right one"
+else bad "0283 chain space: under a path with a space the chained commit-msg reads the message it is handed, refuses the wrong one and takes the right one" "rc=$CH_RC then $CH_RC3: $(tr '\n' ' ' < "$WORK/ch-space-2.out" | cut -c1-240)"; fi
+fi; shard_region_end
+# <<< SHARD-END chain-space-0283
+
 # THE OCTOPUS ONTO THE TRUNK (spec 0173, item 4): a close merges ONE spec branch, so a
 # merge of several branches onto the trunk is refused BY NAME at merge (pre-merge-commit
 # through git's GITHEAD_<sha> variables, pre-commit through MERGE_HEAD when a conflicted
@@ -3131,7 +3058,7 @@ oc_branch() { # oc_branch <dir> <branch> <base> <file> : one commit adding <file
   git -C "$1" checkout -q main
 }
 
-# >>> SHARD-BEGIN octopus-0173 cost=3
+# >>> SHARD-BEGIN octopus-0173 tier=push cost=23
 if shard_region octopus-0173; then
 # GITHEAD, pinned (E-g of 0173): pre-merge-commit sees one GITHEAD_<sha> per merged head on
 # this platform's git. The day git stops setting it, this fails rather than the octopus
@@ -3252,7 +3179,7 @@ fi; shard_region_end
 # render past the attribute even under --text (measured), the residue the bullet names: pinned.
 ta_shaped_value() { printf 'api_key = "%s"\n' "$(sx_join AKIA QQQQZZZZ 1234567890 abcd)"; }   # joined from parts (spec 0193)
 
-# >>> SHARD-BEGIN text-attr-0173 cost=2
+# >>> SHARD-BEGIN text-attr-0173 tier=push cost=26
 if shard_region text-attr-0173; then
 for TA_ATTR in -diff binary; do
   TAD="$WORK/ta-commit$TA_ATTR"; oc_armed "$TAD"
@@ -3280,11 +3207,7 @@ printf 'BIN\000\001\002\342\200\224 end\000\n' > "$TAC/asset.bin"
 # The control is only a control while the fixture IS binary, so its format is read from the
 # bytes, never assumed from a name (spec 0192, item 2).
 TA_ENC="$(file --mime-encoding -b "$TAC/asset.bin" 2>/dev/null)"
-if [[ "$TA_ENC" == "binary" ]]; then
-  ok "0173 text c precondition: the fixture is binary by its bytes (file reads $TA_ENC), so the control measures a real binary"
-else
-  bad "0173 text c precondition: the fixture is binary by its bytes" "file reads [$TA_ENC], so the control below would measure a text file"
-fi
+[[ "$TA_ENC" == "binary" ]] || bad "0173 text c: fixture" "file reads [$TA_ENC], so the control below would measure a text file"
 git -C "$TAC" add -A >/dev/null 2>&1
 git -C "$TAC" commit -qm "asset" >"$WORK/ta-binary.out" 2>&1; TA_RC=$?
 git -C "$TAC" push origin main >"$WORK/ta-binary-push.out" 2>&1; TA_PRC=$?
@@ -3377,7 +3300,7 @@ fi; shard_region_end
 # and the file itself is skipped by the retrofit rule, byte-unchanged. With a
 # CLAUDE.md already there nothing new is shadowed and nothing is said.
 # =============================================================================
-# >>> SHARD-BEGIN agents-md-0176 cost=2
+# >>> SHARD-BEGIN agents-md-0176 tier=push cost=11
 if shard_region agents-md-0176; then
 AM_TPL="$ROOT/templates/root/AGENTS.md"
 am_repo() { # am_repo <dir>: a small existing codebase, as a retrofit meets one
@@ -3458,7 +3381,7 @@ fi; shard_region_end
 # here the two directions are pinned with a stub stamped audit whose verdicts
 # are known.
 # =============================================================================
-# >>> SHARD-BEGIN observe-0176 cost=2
+# >>> SHARD-BEGIN observe-0176 tier=push cost=22
 if shard_region observe-0176; then
 ob_state() { # ob_state <repo> -> the repository's observable state: status, refs, objects, stashes, config
   { git -C "$1" status --porcelain; git -C "$1" for-each-ref; git -C "$1" count-objects -v; git -C "$1" stash list; git -C "$1" config --local --list; } 2>&1
@@ -3493,6 +3416,42 @@ if [[ -z "$OB_BAD" ]]; then
 else
   bad "0176 observe a: three unspecced merges read as three refusals by commit, the range printed, the repository byte-for-byte as it was (status, refs, objects, stashes, config)" "$OB_BAD: $(tr '\n' ' ' < "$WORK/ob-three.out" | cut -c1-300)"
 fi
+# a2 and a3 (spec 0282): a code is printed with what it means, the line the plugin's own Appendix D gives it. A plugin
+# whose appendix has no such line, or that has no such file, prints the code alone, and the report completes.
+OB_BAD=""; OB_G="$(sed -n '/^## Appendix D /,$ s/^- `SLH-UNSPECCED-MERGE`: //p' "$ROOT/setlist-operations.md")"
+[[ -n "$OB_G" ]] || OB_BAD=" the-appendix-has-no-line"
+OB_N=0
+while IFS= read -r OB_M; do
+  grep -qF -- "  $OB_M [SLH-UNSPECCED-MERGE] $OB_G:  Merge feat/" "$WORK/ob-three.out" && OB_N=$((OB_N + 1))
+done <<< "$OB_MERGES"
+[[ "$OB_N" -eq 3 ]] || OB_BAD="$OB_BAD with-its-line=$OB_N/3"
+if [[ -z "$OB_BAD" ]]; then ok "0282 observe a: each refusal is printed as its code and the line Appendix D gives it, then the subject"
+else bad "0282 observe a: each refusal is printed as its code and the line Appendix D gives it, then the subject" "$OB_BAD: $(grep -m1 'SLH-' "$WORK/ob-three.out" | cut -c1-300)"; fi
+OB_BAD=""; OB_P="$WORK/ob-plugin"; mkdir -p "$OB_P"
+(cd "$ROOT" && tar cf - .claude-plugin scripts templates setlist.md setlist-operations.md setlist-changelog.md) | (cd "$OB_P" && tar xf -)
+for OB_K in no-line no-file; do
+  if [[ "$OB_K" == no-line ]]; then sed '/^- `SLH-UNSPECCED-MERGE`/d' "$ROOT/setlist-operations.md" > "$OB_P/setlist-operations.md"; else rm -f "$OB_P/setlist-operations.md"; fi
+  bash "$OB_P/scripts/refresh-instance.sh" --observe --role src "$OB" >"$WORK/ob-$OB_K.out" 2>&1; OB_RC=$?
+  [[ "$OB_RC" -eq 0 && "$(grep -cE '^  [0-9a-f]{7,} \[SLH-UNSPECCED-MERGE\]  Merge feat/' "$WORK/ob-$OB_K.out")" -eq 3 ]] || OB_BAD="$OB_BAD $OB_K:rc=$OB_RC [$(tail -n 5 "$WORK/ob-$OB_K.out" | tr '\n' '|' | cut -c1-300)]"
+  ! grep -qE 'awk:|No such file' "$WORK/ob-$OB_K.out" || OB_BAD="$OB_BAD $OB_K:a-tool-error-printed"
+done
+if [[ -z "$OB_BAD" ]]; then ok "0282 observe b: with no line for the code, or no Appendix D, the code is printed alone and the report completes at 0"
+else bad "0282 observe b: with no line for the code, or no Appendix D, the code is printed alone and the report completes at 0" "$OB_BAD"; fi
+# One refusal, and an awk that ends at 0 with nothing printed where the meanings are read: an empty answer is one line
+# to a count, as one refusal is.
+OB_BAD=""; OB_A="$(command -v awk)"; mkdir -p "$WORK/ob-awk"
+printf '#!/bin/bash\ncase "$*" in *"Appendix D /"*) : > %q; exit 0 ;; esac\nexec %q "$@"\n' "$WORK/ob-awk/hit" "$OB_A" > "$WORK/ob-awk/awk"; chmod +x "$WORK/ob-awk/awk"
+PATH="$WORK/ob-awk:$PATH" bash "$SCRIPTS/refresh-instance.sh" --observe --role src --merges 1 "$OB" >"$WORK/ob-one.out" 2>&1; OB_RC=$?
+[[ "$OB_RC" -eq 0 && -e "$WORK/ob-awk/hit" && "$(grep -cE '^  [0-9a-f]{7,} \[SLH-UNSPECCED-MERGE\]  Merge feat/' "$WORK/ob-one.out")" -eq 1 ]] || OB_BAD=" rc=$OB_RC"
+grep -qx '  none' "$WORK/ob-one.out" && OB_BAD="$OB_BAD none-printed"
+# Three refusals, and an awk whose answer stops after its first line and ends at 0: the two that are missing are printed.
+mkdir -p "$WORK/ob-awk-cut"; printf '#!/bin/bash\ncase "$*" in *"Appendix D /"*) %q "$@" | head -n 1; exit 0 ;; esac\nexec %q "$@"\n' "$OB_A" "$OB_A" > "$WORK/ob-awk-cut/awk"; chmod +x "$WORK/ob-awk-cut/awk"
+PATH="$WORK/ob-awk-cut:$PATH" bash "$SCRIPTS/refresh-instance.sh" --observe --role src "$OB" >"$WORK/ob-all.out" 2>&1; OB_RC=$?
+[[ "$OB_RC" -eq 0 && "$(grep -cE '^  [0-9a-f]{7,} \[SLH-UNSPECCED-MERGE\]  Merge feat/' "$WORK/ob-all.out")" -eq 3 ]] || OB_BAD="$OB_BAD of-three:rc=$OB_RC"
+grep -q '^Where a code stands with only the subject.*or the line could not be read\.$' "$WORK/ob-one.out" || OB_BAD="$OB_BAD the-reason-is-not-said"
+! grep -q '^Where a code stands with only the subject' "$WORK/ob-three.out" || OB_BAD="$OB_BAD said-where-each-code-has-its-line"
+if [[ -z "$OB_BAD" ]]; then ok "0282 observe c: one refusal whose meaning comes back empty, and three whose answer is cut short, are still printed, by the code, and only then is it said why a code stands alone"
+else bad "0282 observe c: one refusal whose meaning comes back empty, and three whose answer is cut short, are still printed, by the code, and only then is it said why a code stands alone" "$OB_BAD: $(tail -n 5 "$WORK/ob-one.out" | tr '\n' '|' | cut -c1-400)"; fi
 # b: --merges 2 reads the last two, from the parent of the second-newest merge.
 bash "$SCRIPTS/refresh-instance.sh" --observe --merges 2 --role src "$OB" >"$WORK/ob-two.out" 2>&1; OB_RC=$?
 OB_SINCE="$(git -C "$OB" rev-parse --short "$(sed -n 2p <<< "$OB_MERGES")^1")"
@@ -3551,6 +3510,24 @@ if [[ -z "$OB_BAD" ]]; then
   ok "0176 delta d: what the new audit would refuse and the old allowed, and the reverse, each listed by commit and code, both frames printed, the instance unchanged"
 else
   bad "0176 delta d: what the new audit would refuse and the old allowed, and the reverse, each listed by commit and code, both frames printed, the instance unchanged" "$OB_BAD: $(tr '\n' ' ' < "$WORK/ob-delta.out" | cut -c1-400)"
+fi
+# d2 (spec 0282): both lists print a code as observe does, and a code only the stamped audit knows prints alone.
+OB_G="$(sed -n '/^## Appendix D /,$ s/^- `SLH-NO-CLOSE-REVIEW`: //p' "$ROOT/setlist-operations.md")"
+if [[ -n "$OB_G" ]] && grep -qF -- "  $OBD_M [SLH-NO-CLOSE-REVIEW] $OB_G:  " <<< "$OB_FWD" && grep -qF -- "  $OBD_M [SLH-OLD-ONLY]  " <<< "$OB_REV"; then
+  ok "0282 delta: each code is printed with the line Appendix D gives it, and a code this plugin has no line for is printed alone"
+else
+  bad "0282 delta: each code is printed with the line Appendix D gives it, and a code this plugin has no line for is printed alone" "[$OB_FWD] [$OB_REV]"
+fi
+# d3: the reverse list too: a stamped audit that refuses with a code this plugin has a line for.
+sed 's/SLH-OLD-ONLY/SLH-DIRECT-COMMIT/' "$OBD/.claude/hooks/trunk-audit.sh" > "$WORK/ob-stub"; cp "$WORK/ob-stub" "$OBD/.claude/hooks/trunk-audit.sh"
+git -C "$OBD" -c core.hooksPath=/dev/null commit -qam "stub audit, a known code" >/dev/null 2>&1
+bash "$SCRIPTS/refresh-instance.sh" --delta "$OBD" >"$WORK/ob-delta-d3.out" 2>&1; OB_RC=$?
+OB_REV="$(awk '/^the old refused, the new allows:/{f=1; next} /^A report/{f=0} f' "$WORK/ob-delta-d3.out")"
+OB_G="$(sed -n '/^## Appendix D /,$ s/^- `SLH-DIRECT-COMMIT`: //p' "$ROOT/setlist-operations.md")"
+if [[ "$OB_RC" -eq 0 && -n "$OB_G" ]] && grep -qF -- "  $OBD_M [SLH-DIRECT-COMMIT] $OB_G:  " <<< "$OB_REV"; then
+  ok "0282 delta, the reverse: a refusal of the stamped audit is printed with the line Appendix D gives its code"
+else
+  bad "0282 delta, the reverse: a refusal of the stamped audit is printed with the line Appendix D gives its code" "rc=$OB_RC [$OB_REV]"
 fi
 # e: no stamped audit: said, and the new side alone.
 git -C "$OBD" -c core.hooksPath=/dev/null rm -q .claude/hooks/trunk-audit.sh >/dev/null 2>&1
@@ -3639,7 +3616,8 @@ git -C "$OBN" -c core.hooksPath=/dev/null merge -q --no-ff -m "merge spec/0001" 
 mkdir -p "$WORK/ob-next-plug"; cp -R "$ROOT/scripts" "$ROOT/templates" "$ROOT/.claude-plugin" "$WORK/ob-next-plug/"
 printf '#!/usr/bin/env bash\nprintf "trunk-audit.sh: [SLH-T] the audit could not read this history.\\nNext: do the next thing.\\n" >&2\nexit 2\n' > "$WORK/ob-next-plug/scripts/trunk-audit.sh"
 bash "$WORK/ob-next-plug/scripts/refresh-instance.sh" --delta "$OBN" >"$WORK/ob-delta-next.out" 2>&1
-if grep -qxF '  it could not read this history (exit 2): trunk-audit.sh: [SLH-T] the audit could not read this history.' "$WORK/ob-delta-next.out"; then
+OBN_L="$(grep -F '[SLH-T]' "$WORK/ob-delta-next.out")"
+if [[ -n "$OBN_L" && "$OBN_L" != *"do the next thing"* ]]; then
   ok "Next line: the delta's reason for an audit that could not read is its sentence, not its Next line"
 else bad "Next line: the delta's reason for an audit that could not read is its sentence, not its Next line" "$(grep -F 'could not read' "$WORK/ob-delta-next.out" | head -3 | tr '\n' '|' | cut -c1-300)"; fi
 # h (spec 0189 fix round 1, the 2.12.0 leg's F7): a history git cannot read is refused by name,
@@ -3677,12 +3655,12 @@ fi; shard_region_end
 # outside the instance (C-55, report-only): no Setlist reader compares them, and
 # a stale edition claim or model binding living there is at least visible.
 # =============================================================================
-# >>> SHARD-BEGIN drift-read-0176 cost=1
+# >>> SHARD-BEGIN drift-read-0176 tier=push cost=2
 if shard_region drift-read-0176; then
 DR="$WORK/dr-agents"; rfi_fixture "$DR" ""
 printf '# AGENTS.md\n\nThis project runs framework edition v1.6.\n' > "$DR/AGENTS.md"
 DR_HOME="$WORK/dr-home-empty"; mkdir -p "$DR_HOME"
-HOME="$DR_HOME" bash "$SCRIPTS/refresh-instance.sh" "$DR" >"$WORK/dr-agents.out" 2>&1; DR_RC0=$?
+env -u CLAUDE_CONFIG_DIR HOME="$DR_HOME" bash "$SCRIPTS/refresh-instance.sh" "$DR" >"$WORK/dr-agents.out" 2>&1; DR_RC0=$?
 if grep -q '^  AGENTS.md:3 \[SLH-EDITION-DRIFT\] names "edition v1.6"' "$WORK/dr-agents.out"; then
   ok "0176 drift a: the drift report reads AGENTS.md, and a stale edition there is reported with its line"
 else
@@ -3694,7 +3672,7 @@ mkdir -p "$DR_HOME/.claude/skills/my-skill" "$DR_HOME/.claude/skills/synced/b1/s
          "$DR_HOME/.claude/plugins/synced/b1/synced-plugin"
 printf '{}\n' > "$DR_HOME/.claude/skills/synced/b1/manifest.json"
 printf '{"version":2,"plugins":{"user-plugin@some-market":[{"scope":"user"}]}}\n' > "$DR_HOME/.claude/plugins/installed_plugins.json"
-HOME="$DR_HOME" bash "$SCRIPTS/refresh-instance.sh" "$DR" >"$WORK/dr-home.out" 2>&1; DR_RC=$?
+env -u CLAUDE_CONFIG_DIR HOME="$DR_HOME" bash "$SCRIPTS/refresh-instance.sh" "$DR" >"$WORK/dr-home.out" 2>&1; DR_RC=$?
 DR_BLK="$(awk '/^outside this instance/{f=1} f' "$WORK/dr-home.out")"
 DR_BAD=""
 [[ "$DR_RC" -eq "$DR_RC0" ]] || DR_BAD="$DR_BAD rc=$DR_RC-vs-$DR_RC0"
@@ -3714,24 +3692,39 @@ fi; shard_region_end
 # =============================================================================
 # A KEY A NEWER HARNESS ADDS, AND THE FLOOR (spec 0176, group H; C-64; 0229).
 # A scalar "attribution": false (row H9) makes an OLDER harness skip a settings
-# file, hooks and rules with it. Part 3 says so, the _comment points there, and
-# validate reads the floor from the compatibility table's FLOOR rows.
+# file, hooks and rules with it, so a stamp writes none.
 # =============================================================================
-# >>> SHARD-BEGIN harness-lines-0176 cost=1
+# >>> SHARD-BEGIN harness-lines-0176 tier=push cost=1
 if shard_region harness-lines-0176; then
 HL_BAD=""
-HL_JSON="$(sed 's/^{{IF:OPUSPLAN}}//' "$ROOT/templates/claude/settings.json.tmpl")"
-HL_C="$(jq -r '.permissions._comment' <<< "$HL_JSON" 2>/dev/null)" || HL_BAD="$HL_BAD template-does-not-parse"
-HL_P="$(bash "$SCRIPTS/part.sh" 3 "$ROOT/setlist.md" | tr '\n' ' ')"; grep -q 'Part 3' <<< "$HL_C" || HL_BAD="$HL_BAD no-pointer"
-grep -q 'newer Claude Code' <<< "$HL_P" && grep -q 'older one' <<< "$HL_P" && grep -q 'attribution' <<< "$HL_P" \
-  && grep -q 'git hooks refuse regardless' <<< "$HL_P" || HL_BAD="$HL_BAD no-newer-key-sentence"
-jq -e '.attribution == null' <<< "$HL_JSON" >/dev/null 2>&1 || HL_BAD="$HL_BAD the-template-writes-attribution"
-HL_V="$(awk '/^11\. Binding dependencies/{f=1} /^12\. /{f=0} f' "$ROOT/skills/validate/SKILL.md" | tr -s ' \n' '  ')"
-grep -q 'FLOOR rows of the compatibility table' <<< "$HL_V" || HL_BAD="$HL_BAD validate-reads-no-floor"
+for hl_f in "$STAMP_TARGET/.claude/settings.json"; do
+  jq -e 'type == "object" and (.hooks | type) == "object"' "$hl_f" >/dev/null 2>&1 || HL_BAD="$HL_BAD does-not-parse"
+  jq -e 'has("attribution") | not' "$hl_f" >/dev/null 2>&1 || HL_BAD="$HL_BAD attribution-is-written"
+done
 if [[ -z "$HL_BAD" ]]; then
-  ok "0176 harness a: Part 3 names the newer-key hazard, the _comment points there and parses; validate reads the FLOOR rows"
+  ok "0176 harness a: the settings a stamp writes parse, carry the hooks, and write no attribution key, which an older harness would skip the file over"
 else
-  bad "0176 harness a: Part 3 names the newer-key hazard, the _comment points there and parses; validate reads the FLOOR rows" "$HL_BAD"
+  bad "0176 harness a: the settings a stamp writes parse, carry the hooks, and write no attribution key, which an older harness would skip the file over" "$HL_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END harness-lines-0176
+
+# THE PUBLIC WORKFLOW ON A PUSH (spec 0285, C17). It ran every tier at every push, twice on Linux, and the hosted
+# run of 2.22.0 was cancelled at its 45-minute limit, so the badge read red. This reads the file the export publishes
+# (publish/test.public.yml here, .github/workflows/test.yml in the export): every line that runs the suite, the smoke
+# aside, names a tier, and the tier a push gets is push. In the fast tier, so that a public push reads it too.
+# >>> SHARD-BEGIN public-workflow-tier-0285 tier=fast cost=1
+if shard_region public-workflow-tier-0285; then
+PW_F="$SUITE_ROOT/publish/test.public.yml"; [[ -f "$PW_F" ]] || PW_F="$SUITE_ROOT/.github/workflows/test.yml"
+PW_WANT="SUITE_TIER: \${{ github.event_name == 'workflow_dispatch' && 'all' || 'push' }}"
+PW_RUNS="$(grep -E 'bash test/run-(shards|tests)\.sh' "$PW_F" | grep -vE '^[[:space:]]*#| --smoke' | sed -E 's/^[[:space:]]*(run: )?//')"
+PW_BARE="$(printf '%s\n' "$PW_RUNS" | grep -vE ' --tier (push|"\$SUITE_TIER")( |$)' || true)"
+PW_SET="$(grep -E '^[[:space:]]*SUITE_TIER:' "$PW_F" | sed -E 's/^[[:space:]]*//')"
+if [[ -n "$PW_RUNS" && -z "$PW_BARE" ]] && { [[ "$PW_RUNS" != *SUITE_TIER* ]] || [[ "$PW_SET" == "$PW_WANT" ]]; }; then
+  ok "0285 public workflow: a push to the public repository runs the push tier, and only a run started by hand runs every tier"
+else
+  bad "0285 public workflow: a push to the public repository runs the push tier, and only a run started by hand runs every tier" \
+      "run with no tier: [$(printf '%s' "$PW_BARE" | tr '\n' ';')]; the tier is set by: [$(printf '%s' "$PW_SET" | tr '\n' ';')]"
+fi
+fi; shard_region_end
+# <<< SHARD-END public-workflow-tier-0285

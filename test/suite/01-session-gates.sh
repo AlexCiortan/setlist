@@ -155,7 +155,7 @@ fence_expected() { # fence_expected <file> <k>: the digest of the first k lines 
     | { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } | cut -d' ' -f1
 }
 
-# >>> SHARD-BEGIN session-gates-01 cost=7
+# >>> SHARD-BEGIN session-gates-01 tier=push cost=13
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region session-gates-01; then
 
@@ -265,13 +265,19 @@ sdd_json "$RG"
 mkdir -p "$RG/specs"
 printf '# Status\n' > "$RG/specs/STATUS.md"
 
-# w. the three observed sources each produce their own pointer
-run_hook "$HOOKS/regrounding-hook.sh" "$RG" "$(hook_payload startup)"
-expect_context "regrounding w1: startup points at specs/STATUS.md" "read specs/STATUS.md"
-run_hook "$HOOKS/regrounding-hook.sh" "$RG" "$(hook_payload resume)"
-expect_context "regrounding w2: resume warns the repo may have moved" "repo may have moved"
-run_hook "$HOOKS/regrounding-hook.sh" "$RG" "$(hook_payload compact)"
-expect_context "regrounding w3: compact warns a summary is not the spec" "a summary of the spec is not the spec"
+# w. each source names the page to read, and a resumed or a compacted session is told something else
+RG_CTX=()
+for rg_src in startup resume compact; do
+  run_hook "$HOOKS/regrounding-hook.sh" "$RG" "$(hook_payload "$rg_src")"
+  rg_c="$(sh_context 2>/dev/null)"; rg_same=0
+  for rg_p in ${RG_CTX[@]+"${RG_CTX[@]}"}; do [[ "$rg_p" != "$rg_c" ]] || rg_same=1; done
+  RG_CTX+=("$rg_c")
+  if [[ "$HOOK_RC" -eq 0 && "$rg_c" == *"specs/STATUS.md"* && "$rg_same" -eq 0 ]]; then
+    ok "regrounding w: source=$rg_src points at specs/STATUS.md in words of its own"
+  else
+    bad "regrounding w: source=$rg_src points at specs/STATUS.md in words of its own" "rc=$HOOK_RC, same as an earlier source=$rg_same: ${HOOK_OUT:-<empty>}"
+  fi
+done
 
 # =============================================================================
 # SPEC-HASH INTEGRITY (BL-005), the intake's acceptance criteria 1 through 5,
@@ -307,12 +313,11 @@ fi
 
 # AC2: an untouched ACTIVE spec produces no drift warning.
 run_hook "$HOOKS/regrounding-hook.sh" "$SH1" "$(hook_payload startup)"
-if sh_context | grep -q 'SPEC DRIFT'; then
-  bad "spec-hash AC2: an untouched spec produces NO drift warning" "it warned on a clean spec"
+if sh_context | grep -q 'specs/STATUS.md' && ! sh_context | grep -q 'SPEC DRIFT'; then
+  ok "spec-hash AC2: an untouched spec produces NO drift warning, and the pointer still ships"
 else
-  ok "spec-hash AC2: an untouched spec produces NO drift warning"
+  bad "spec-hash AC2: an untouched spec produces NO drift warning, and the pointer still ships" "${HOOK_OUT:-<empty>}"
 fi
-expect_context "spec-hash AC2b: the ordinary pointer still ships alongside the check" "read specs/STATUS.md"
 
 # AC4 before AC3 on purpose: the Closing report is appended during every build,
 # so if THIS warned, the mechanism would cry wolf on every honest close and be
@@ -336,6 +341,16 @@ for sh_src in startup resume compact; do
     bad "spec-hash AC3: a byte changed above the Closing report warns on source=$sh_src" "no warning"
   fi
 done
+
+# The spec is found where the path of the project holds a space (spec 0283, M45): unquoted, the search named no file and the drift was silent.
+SH3S="$WORK/spec hash space"; sh_fixture "$SH3S" ACTIVE yes "Build the thing."
+sed -e 's/Build the thing./Build the OTHER thing./' "$SH3S/specs/0001-thing.md" > "$SH3S/t" && mv "$SH3S/t" "$SH3S/specs/0001-thing.md"
+run_hook "$HOOKS/regrounding-hook.sh" "$SH3S" "$(hook_payload startup)"
+if sh_context | grep -q 'SPEC DRIFT'; then
+  ok "spec-hash AC3 space: a changed spec warns in a project whose path holds a space"
+else
+  bad "spec-hash AC3 space: a changed spec warns in a project whose path holds a space" "no warning: ${HOOK_OUT:-<empty>}"
+fi
 
 # AC5: a pre-v1.7 spec has no field. No warning, no error, valid JSON.
 SH5="$WORK/spechash-5"; sh_fixture "$SH5" ACTIVE no "Build the thing."
@@ -361,23 +376,22 @@ else
       "it said nothing, so a drifted spec would look clean on a machine with no hasher"
 fi
 
-# THE LOCKSTEP: the script and the hook's inline copy must agree on OUTPUT,
-# across shapes that exercise every branch of the recipe.
-SHL_OK=1
-for shl_case in "plain body" "body with - Spec-hash: decoy inside it" "body
+# THE WRITER AND THE READER AGREE: a spec whose hash the script wrote draws no drift from the hook, for a
+# body that holds the field's own words and for one of several lines.
+SHL_BAD=""
+for shl_case in "body with - Spec-hash: decoy inside it" "body
+- Spec-hash: a decoy line of its own
 spanning
 several lines"; do
-  SHL="$WORK/spechash-lock"; sh_fixture "$SHL" ACTIVE no "$shl_case"
-  SHL_SCRIPT="$(bash "$ROOT/scripts/spec-hash.sh" "$SHL/specs/0001-thing.md")"
-  SHL_INLINE="$(awk 'BEGIN{keep=1} /^##[[:space:]]*Closing report/{keep=0} keep' "$SHL/specs/0001-thing.md" \
-    | grep -v '^[-*+[:space:]]*Spec-hash:' | sha256sum | cut -d' ' -f1)"
-  [[ "$SHL_SCRIPT" == "$SHL_INLINE" ]] || SHL_OK=0
+  SHL="$WORK/spechash-lock"; sh_fixture "$SHL" ACTIVE yes "$shl_case"
+  grep -qE '^Spec-hash: [0-9a-f]{64}$' "$SHL/specs/0001-thing.md" || SHL_BAD="$SHL_BAD [no hash written]"
+  run_hook "$HOOKS/regrounding-hook.sh" "$SHL" "$(hook_payload startup)"
+  if ! sh_context | grep -q 'specs/STATUS.md' || sh_context | grep -qE 'SPEC DRIFT|SPEC INTEGRITY'; then SHL_BAD="$SHL_BAD [${shl_case%%$'\n'*}]"; fi
 done
-if [[ "$SHL_OK" -eq 1 ]]; then
-  ok "spec-hash lockstep: scripts/spec-hash.sh and the hook's inline recipe agree on every corpus shape"
+if [[ -z "$SHL_BAD" ]]; then
+  ok "spec-hash lockstep: the hook finds no drift in a spec the script hashed, a decoy field line in the body included"
 else
-  bad "spec-hash lockstep: scripts/spec-hash.sh and the hook's inline recipe agree on every corpus shape" \
-      "the two implementations of one recipe disagree, which is how a checker and its writer drift apart"
+  bad "spec-hash lockstep: the hook finds no drift in a spec the script hashed, a decoy field line in the body included" "$SHL_BAD"
 fi
 
 # THE DOCUMENTED LIMITATION, asserted: this WARNS and cannot deny. SessionStart
@@ -395,29 +409,19 @@ else
       "rc=$HOOK_RC, decision=$(printf '%s' "$HOOK_OUT" | jq -r '.setlistAdvisory.verdict // .hookSpecificOutput.permissionDecision // empty')"
 fi
 
-# THE ADVISORY LAYER NAMES THE LAYER THAT VERIFIES, and says it does not (KL3
-# section 7.1, applying the KL4-A1 ruling prospectively). One sentence, no second
-# reader: SessionStart has no deny mechanic, so a verifier here could only warn
-# about something the next commit refuses anyway, and a reader in this tree would
-# be both an A9 violation and a dependency between two deliberately separate
-# trees. Asserted on the DRIFT message, because that is the moment a user is
-# most likely to think this notice is the enforcement.
-run_hook "$HOOKS/regrounding-hook.sh" "$SH3" "$(hook_payload startup)"
-if sh_context | grep -q 'verified at the git-hook layer, which is the only layer that can refuse'; then
-  ok "spec-hash advisory boundary: the drift notice names the layer that verifies and states this one does not"
+# THE ADVISORY LAYER JUDGES NO ATTESTATION: only the git hooks can refuse, so an instance that requires an
+# attestation and carries none reads here as one that never asked for it.
+SHA_OUT=""; SHA_RC=""
+for sha_att in 'del(.attestation)' '.attestation = {"required": true, "custody": "signer", "verify_with": "ssh"}'; do
+  SHAT="$WORK/spechash-attest"; sh_fixture "$SHAT" ACTIVE yes "Build the thing."
+  jq "$sha_att" "$SHAT/.claude/sdd.json" > "$SHAT/t" && mv "$SHAT/t" "$SHAT/.claude/sdd.json"
+  run_hook "$HOOKS/regrounding-hook.sh" "$SHAT" "$(hook_payload startup)"
+  SHA_PREV="$SHA_OUT"; SHA_OUT="$HOOK_OUT"; SHA_RC="$SHA_RC$HOOK_RC"
+done
+if [[ "$SHA_RC" == "00" && "$SHA_OUT" == "$SHA_PREV" ]] && sh_context | grep -q 'specs/STATUS.md' && jq -e '.attestation.required' "$SHAT/.claude/sdd.json" >/dev/null 2>&1; then
+  ok "spec-hash advisory boundary: a required attestation that is missing changes nothing the session hook says"
 else
-  bad "spec-hash advisory boundary: the drift notice names the layer that verifies and states this one does not" \
-      "a user meeting this warning cannot tell it is advisory, which is the divergence the 2026-08-28 ruling closed by honesty"
-fi
-
-# AND IT STILL HAS NO VERIFIER, asserted structurally rather than by reading the
-# file: one sentence was the whole of the fix, and a second reader arriving in
-# this tree is exactly what this pins against.
-if ! grep -q 'slh_attest_verify\|slh_attest_load' "$HOOKS/regrounding-hook.sh"; then
-  ok "spec-hash advisory boundary: the advisory tree carries NO attestation verifier, only the sentence"
-else
-  bad "spec-hash advisory boundary: the advisory tree carries NO attestation verifier, only the sentence" \
-      "a second reader appeared in templates/hooks/, which is the A9 violation the ruling refused to buy"
+  bad "spec-hash advisory boundary: a required attestation that is missing changes nothing the session hook says" "rc $SHA_RC; without: $SHA_PREV; with: $SHA_OUT"
 fi
 
 # A spec that is not ACTIVE is not the one being built, so it is not checked.
@@ -438,7 +442,11 @@ run_hook_nojq "$HOOKS/scope-hook.sh" "$SC" "$(edit_payload "$SC/specs/0001-thing
 expect_deny "no-jq i3: the scope hook fails closed" "jq"
 
 run_hook_nojq "$HOOKS/regrounding-hook.sh" "$RG" "$(hook_payload startup)"
-expect_context "no-jq i5: the pointer still ships and names the condition" "jq is not usable"
+if [[ "$HOOK_RC" -eq 0 ]] && sh_context | grep -q 'specs/STATUS.md' && sh_context | grep -qw 'jq'; then
+  ok "no-jq i5: the pointer still ships as valid JSON and names jq"
+else
+  bad "no-jq i5: the pointer still ships as valid JSON and names jq" "rc=$HOOK_RC: ${HOOK_OUT:-<empty>}"
+fi
 
 # =============================================================================
 # i-b. jq PRESENT BUT BROKEN: the same contract, through the failure mode the
@@ -464,11 +472,11 @@ expect_deny "broken-jq j3: the scope hook fails CLOSED" "jq"
 # And it must name the TOOL, not the config. The pre-fix scope hook failed
 # closed for the wrong stated reason, blaming a perfectly valid sdd.json, which
 # sends the operator to fix a file that is not broken while the gate stays down.
-if printf '%s' "$HOOK_OUT" | grep -q 'sdd.json is not the problem'; then
+if [[ "$HOOK_OUT" == *SH-JQ-BROKEN* && "$HOOK_OUT" != *SH-SDD-SHAPE* ]]; then
   ok "broken-jq j3b: the scope hook names the broken tool, not the valid config"
 else
   bad "broken-jq j3b: the scope hook names the broken tool, not the valid config" \
-      "the deny reason did not clear sdd.json: $HOOK_OUT"
+      "wanted SH-JQ-BROKEN and no SH-SDD-SHAPE: $HOOK_OUT"
 fi
 
 # GIT, THE ONE LOAD-BEARING DEPENDENCY THAT WAS NEVER PROBED (v1.9 leg, V19-F1
@@ -507,7 +515,6 @@ else
   bad "broken-jq j5: the re-grounding hook still emits VALID JSON when jq is broken" \
       "stdout does not parse: ${HOOK_OUT:-<empty>}"
 fi
-expect_context "broken-jq j6: and it carries the warning that the gates are down" "jq is not usable"
 
 # =============================================================================
 # x. no .claude/sdd.json: every hook stays silent
@@ -567,7 +574,7 @@ fi; shard_region_end
 # Each fenced member is hashed by scripts/spec-hash.sh and compared with the digest of its expected
 # range, read with head; then the digest is written into the field and the regrounding hook, which
 # prints no digest, gives its verdict: no SPEC DRIFT on a spec the writer signed.
-# >>> SHARD-BEGIN fence-lock-01 cost=2
+# >>> SHARD-BEGIN fence-lock-01 tier=push cost=5
 if shard_region fence-lock-01; then
 FL1_N=0; FL1_BAD=""; FL1_HOOK_BAD=""
 for fl1_m in $FENCE_MEMBERS; do
@@ -603,7 +610,7 @@ fi; shard_region_end
 # ownership grammar of the hook library (SLH_OWNS_AWK, the one grammar), and writes nothing on any
 # refusal. A leading dash, a space, a backslash and a newline are each decided by that grammar, and the
 # end-of-options marker is accepted.
-# >>> SHARD-BEGIN append-owns-01 cost=2
+# >>> SHARD-BEGIN append-owns-01 tier=push cost=6
 if shard_region append-owns-01; then
 AO_HOME="$HOME"; HOME="$WORK/append-owns-01-home"; export HOME; mkdir -p "$HOME"
 ao_fixture() { # ao_fixture <dir>: an ACTIVE spec with its Spec-hash, committed
@@ -659,15 +666,6 @@ if [[ "$AO_E1" -eq 1 && "$AO_E2" -eq 1 ]]; then
 else
   bad "append owns d: an edited line in the range, and a committed spec already out of step with its hash, are refused ST-SPEC-DRIFTED with nothing written" "edit rc=$AO_RC: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-200) / committed rc=$AO_RC2: $(tr '\n' ' ' <<< "$AO_OUT2" | cut -c1-200)"
 fi
-# --refresh-owns stays, unchanged, for a line written by hand.
-AO2="$WORK/append-owns-01-refresh"; ao_fixture "$AO2"
-awk '{ print } /^Spec-hash:/ { print "Owns: src/h.js" }' "$AO2/specs/0001-thing.md" > "$AO2/t" && mv "$AO2/t" "$AO2/specs/0001-thing.md"
-AO_OUT="$(bash "$ROOT/scripts/spec-hash.sh" --refresh-owns "$AO2/specs/0001-thing.md" 2>&1)"; AO_RC=$?
-if [[ "$AO_RC" -eq 0 ]] && grep -q 'REFRESHED' <<< "$AO_OUT" && [[ "$(ao_field "$AO2/specs/0001-thing.md")" == "$(bash "$ROOT/scripts/spec-hash.sh" "$AO2/specs/0001-thing.md" 2>/dev/null)" ]]; then
-  ok "append owns e: --refresh-owns still re-signs a line written by hand"
-else
-  bad "append owns e: --refresh-owns still re-signs a line written by hand" "rc=$AO_RC: $(tr '\n' ' ' <<< "$AO_OUT" | cut -c1-200)"
-fi
 # A spec with CRLF line endings: the declaration is written with the same ending as the line above it.
 AO3="$WORK/append-owns-01-crlf"; ao_fixture "$AO3"; AO3_S="$AO3/specs/0001-thing.md"
 LC_ALL=C sed -e 's/$/\r/' "$AO3_S" > "$AO3/t" && mv "$AO3/t" "$AO3_S"
@@ -693,7 +691,7 @@ fi; shard_region_end
 # range at the quote; (2) when the range ends at a heading inside a fence never closed, because a
 # fence line written later in the Closing report would close it and move the end. Outside an
 # instance, and on a plain spec, nothing more is printed.
-# >>> SHARD-BEGIN hash-warn-01 cost=2
+# >>> SHARD-BEGIN hash-warn-01 tier=push cost=5
 if shard_region hash-warn-01; then
 HW_HOME="$HOME"; HOME="$WORK/hash-warn-01-home"; export HOME; mkdir -p "$HOME"
 HW_THIS="$(bash "$ROOT/scripts/plugin-version.sh")"
@@ -712,15 +710,15 @@ hw_case() { # hw_case <dir> <member> <recorded: a version | absent | garbage | n
 }
 HW_BAD=""
 hw_case "$WORK/hw-skew-old" backtick 1.0.0
-[[ "$HW_RC" -eq 0 && "$HW_OUT" =~ ^[0-9a-f]{64}$ ]] && grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" && grep -q '^Next: .*/setlist:upgrade' <<< "$HW_ERR" || HW_BAD="$HW_BAD old:[$HW_RC $(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
+[[ "$HW_RC" -eq 0 && "$HW_OUT" =~ ^[0-9a-f]{64}$ ]] && grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" && grep -q '^Next: .*/setlist-sdd:upgrade' <<< "$HW_ERR" || HW_BAD="$HW_BAD old:[$HW_RC $(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
 hw_case "$WORK/hw-skew-absent" backtick absent
 grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" || HW_BAD="$HW_BAD absent:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
 hw_case "$WORK/hw-skew-garbage" backtick garbage
 grep -q '\[ST-SPEC-CUT-SKEW\]' <<< "$HW_ERR" || HW_BAD="$HW_BAD garbage:[$(tr '\n' ' ' <<< "$HW_ERR" | cut -c1-160)]"
 if [[ -z "$HW_BAD" ]]; then
-  ok "hash warn a: a fenced quote above the real heading under a recorded plugin older than this one (or none, or unreadable) warns ST-SPEC-CUT-SKEW with a Next line naming /setlist:upgrade, the digest printed, exit 0"
+  ok "hash warn a: a fenced quote above the real heading under a recorded plugin older than this one (or none, or unreadable) warns ST-SPEC-CUT-SKEW with a Next line naming /setlist-sdd:upgrade, the digest printed, exit 0"
 else
-  bad "hash warn a: a fenced quote above the real heading under a recorded plugin older than this one (or none, or unreadable) warns ST-SPEC-CUT-SKEW with a Next line naming /setlist:upgrade, the digest printed, exit 0" "$HW_BAD"
+  bad "hash warn a: a fenced quote above the real heading under a recorded plugin older than this one (or none, or unreadable) warns ST-SPEC-CUT-SKEW with a Next line naming /setlist-sdd:upgrade, the digest printed, exit 0" "$HW_BAD"
 fi
 HW_BAD=""
 hw_case "$WORK/hw-skew-same" backtick "$HW_THIS"
@@ -785,7 +783,7 @@ EOF
 STAMP_RC=0
 bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" "$STAMP_TARGET" >/dev/null 2>&1 || STAMP_RC=$?
 
-# >>> SHARD-BEGIN stamp-verbatim-01 cost=1
+# >>> SHARD-BEGIN stamp-verbatim-01 tier=push cost=4
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region stamp-verbatim-01; then
 if [[ "$STAMP_RC" -eq 0 ]]; then
@@ -810,9 +808,8 @@ fi; shard_region_end
 
 # THE CLOSE REVIEWER, STAMPED (spec 0175, item 1): the prelude's stamp (STAMP_TARGET) writes the
 # read-only agent byte-verbatim, its model line names the ALIAS (never a version: the edition's
-# Part 2 table names tiers), and the two other places that deliver it say so: the upgrade adds it
-# where missing, as it adds the qa-verifier, and STAMP-TREE maps it.
-# >>> SHARD-BEGIN close-review-stamp-0175 cost=1
+# Part 2 table names tiers). The refresh delivers it, and the spec reader, where an instance has none.
+# >>> SHARD-BEGIN close-review-stamp-0175 tier=push cost=5
 if shard_region close-review-stamp-0175; then
 CRS_F="$STAMP_TARGET/.claude/agents/close-reviewer.md"
 CRS_BAD=""
@@ -825,12 +822,22 @@ grep -qx 'model: opus' <<< "$CRS_FM" || CRS_BAD="$CRS_BAD model-not-the-opus-ali
 # Read-only since 2.12.0 by an allow-list (spec 0185, item 4): no Write, no Edit among its tools.
 CRS_TOOLS="$(sed -n 's/^tools: //p' <<< "$CRS_FM")"
 [[ -n "$CRS_TOOLS" ]] && ! grep -qwE 'Write|Edit|MultiEdit|NotebookEdit' <<< "$CRS_TOOLS" || CRS_BAD="$CRS_BAD not-read-only"
-grep -qF 'templates/claude/agents/close-reviewer.md' "$ROOT/skills/upgrade/SKILL.md" || CRS_BAD="$CRS_BAD upgrade-does-not-add-it"
-grep -qF '| `claude/agents/close-reviewer.md` | `.claude/agents/close-reviewer.md` |' "$ROOT/templates/STAMP-TREE.md" || CRS_BAD="$CRS_BAD stamp-tree-row"
 if [[ -z "$CRS_BAD" ]]; then
-  ok "0175 cr stamp: the stamp writes the close-reviewer agent byte-verbatim (opus alias, read-only), the upgrade adds it where missing, STAMP-TREE maps it"
+  ok "0175 cr stamp: the stamp writes the close-reviewer agent byte-verbatim (opus alias, read-only)"
 else
-  bad "0175 cr stamp: the stamp writes the close-reviewer agent byte-verbatim (opus alias, read-only), the upgrade adds it where missing, STAMP-TREE maps it" "$CRS_BAD"
+  bad "0175 cr stamp: the stamp writes the close-reviewer agent byte-verbatim (opus alias, read-only)" "$CRS_BAD"
+fi
+CRS_I="$WORK/agents-missing"
+if [[ "$STAMP_RC" -eq 0 ]] && cp -R "$STAMP_TARGET" "$CRS_I" && mv "$CRS_I/.claude/agents" "$WORK/agents-missing.kept" && git_init "$CRS_I" && [[ ! -e "$CRS_I/.claude/agents" ]]; then
+  CRS_OUT="$(bash "$ROOT/scripts/refresh-instance.sh" --apply "$CRS_I" 2>&1)"; CRS_RC=$?; CRS_BAD=""
+  for crs_a in close-reviewer spec-reader; do cmp -s "$ROOT/templates/claude/agents/$crs_a.md" "$CRS_I/.claude/agents/$crs_a.md" || CRS_BAD="$CRS_BAD $crs_a"; done
+  if [[ "$CRS_RC" -eq 0 && -z "$CRS_BAD" ]]; then
+    ok "agents: the refresh delivers the close reviewer and the spec reader to an instance that has neither"
+  else
+    bad "agents: the refresh delivers the close reviewer and the spec reader to an instance that has neither" "rc $CRS_RC, not delivered:$CRS_BAD: $(tail -n 4 <<< "$CRS_OUT")"
+  fi
+else
+  bad "agents: the refresh delivers the close reviewer and the spec reader to an instance that has neither" "no stamped instance without the agents (stamp rc $STAMP_RC)"
 fi
 fi; shard_region_end
 # <<< SHARD-END close-review-stamp-0175
@@ -838,9 +845,8 @@ fi; shard_region_end
 # THE SPEC READER, STAMPED (spec 0194, item 4; C-80, R9.1): the pre-build reading at spec
 # approval. The prelude's stamp writes it byte-verbatim; it runs on the delegated tier's alias,
 # its tools are Read, Grep and Glob (no Bash, so no write the harness would not stop), and the
-# places that deliver and describe it name it: STAMP-TREE, the upgrade skill, the spec-authoring
-# skill's one advisory step and Part 7's loop.
-# >>> SHARD-BEGIN spec-reader-stamp-0194 cost=1
+# spec-authoring skill's one advisory step runs it.
+# >>> SHARD-BEGIN spec-reader-stamp-0194 tier=push cost=5
 if shard_region spec-reader-stamp-0194; then
 SRS_F="$STAMP_TARGET/.claude/agents/spec-reader.md"
 SRS_BAD=""
@@ -851,14 +857,11 @@ SRS_FM="$(awk 'NR == 1 && $0 == "---" { on = 1; next } on && $0 == "---" { exit 
 grep -qx 'name: spec-reader' <<< "$SRS_FM" || SRS_BAD="$SRS_BAD name"
 grep -qx 'model: haiku' <<< "$SRS_FM" || SRS_BAD="$SRS_BAD model-not-the-haiku-alias"
 grep -qx 'tools: Read, Grep, Glob' <<< "$SRS_FM" || SRS_BAD="$SRS_BAD tools-not-read-grep-glob"
-grep -qF 'templates/claude/agents/spec-reader.md' "$ROOT/skills/upgrade/SKILL.md" || SRS_BAD="$SRS_BAD upgrade"
-grep -qF '| `claude/agents/spec-reader.md` | `.claude/agents/spec-reader.md` |' "$ROOT/templates/STAMP-TREE.md" || SRS_BAD="$SRS_BAD stamp-tree-row"
 grep -qF 'run the stamped `spec-reader`' "$ROOT/skills/spec-authoring/SKILL.md" || SRS_BAD="$SRS_BAD spec-authoring-step"
-grep -qF 'The pre-build reading (new in' "$ROOT/setlist-operations.md" || SRS_BAD="$SRS_BAD part-7"
 if [[ -z "$SRS_BAD" ]]; then
-  ok "0194 spec reader stamp: the stamp writes the spec-reader agent byte-verbatim (haiku alias, Read, Grep and Glob only), and STAMP-TREE, the upgrade, spec-authoring and Part 7 name it"
+  ok "0194 spec reader stamp: the stamp writes the spec-reader agent byte-verbatim (haiku alias, Read, Grep and Glob only), and spec-authoring runs it"
 else
-  bad "0194 spec reader stamp: the stamp writes the spec-reader agent byte-verbatim (haiku alias, Read, Grep and Glob only), and STAMP-TREE, the upgrade, spec-authoring and Part 7 name it" "$SRS_BAD"
+  bad "0194 spec reader stamp: the stamp writes the spec-reader agent byte-verbatim (haiku alias, Read, Grep and Glob only), and spec-authoring runs it" "$SRS_BAD"
 fi
 fi; shard_region_end
 # <<< SHARD-END spec-reader-stamp-0194

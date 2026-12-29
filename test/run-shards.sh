@@ -2,8 +2,8 @@
 #
 # run-shards.sh - run test/run-tests.sh as N parallel shards and aggregate.
 #
-# Usage: bash test/run-shards.sh [--shards N] [--verify] [--smoke] [--retry-dead] [--whole-failures] [--skip-region ID]...
-#        (N defaults to the host's core count)
+# Usage: bash test/run-shards.sh [--shards N] [--verify] [--tier fast|push|all] [--region ID]... [--smoke] [--retry-dead] [--whole-failures] [--skip-region ID]...
+#        (N defaults to the host's core count; with no --tier every tier runs, and --tier fast is the quick check before a commit)
 # Exit:  0  every shard green and every invariant held
 #        1  a shard was red, or the aggregation refused
 #        2  usage error, or a precondition that makes the answer meaningless
@@ -57,6 +57,10 @@ SMOKE_ARG=""   # --smoke: the platform smoke's regions only (spec 0168, item 8)
 RETRY_DEAD=0   # --retry-dead: one retry of a shard that died before its first case (spec 0180)
 WHOLE_FAIL=0   # --whole-failures: every detail line of a red shard's failures (spec 0180, E-j)
 SKIP_ARGS=()   # --skip-region ID, repeatable: the independence run in one command (spec 0235, row 7)
+SEL_ARGS=()    # --tier T and --region ID, passed to every run of the suite; empty runs every tier
+SEL_TIER=""    # fast or push when --tier narrows the run
+SEL_NAMED=0    # 1 when --region names regions
+TIER_SAID="every tier (fast, push and slow)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -66,15 +70,25 @@ while [[ $# -gt 0 ]]; do
     --retry-dead) RETRY_DEAD=1; shift ;;
     --whole-failures) WHOLE_FAIL=1; shift ;;
     --skip-region) [[ -n "${2:-}" ]] || exit 2; SKIP_ARGS+=(--skip-region "$2"); shift 2 ;;
+    --tier)
+      # all is the run with no option, so it adds nothing and keeps the whole-run refusals below
+      case "${2:-}" in fast|push) SEL_ARGS+=(--tier "$2"); SEL_TIER="$2" ;; all) ;; *) printf 'run-shards: --tier wants fast, push or all\n' >&2; exit 2 ;; esac
+      shift 2 ;;
+    --region) [[ -n "${2:-}" ]] || exit 2; SEL_ARGS+=(--region "$2"); SEL_NAMED=1; shift 2 ;;
     -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
-    *) printf 'usage: %s [--shards N] [--verify] [--smoke] [--retry-dead] [--whole-failures] [--skip-region ID]...\n' "$0" >&2; exit 2 ;;
+    *) printf 'usage: %s [--shards N] [--verify] [--tier fast|push|all] [--region ID]... [--smoke] [--retry-dead] [--whole-failures] [--skip-region ID]...\n' "$0" >&2; exit 2 ;;
   esac
 done
+
+if [[ "$SEL_NAMED" -eq 1 && -n "$SEL_TIER" ]]; then TIER_SAID="the named regions of the $SEL_TIER tier only"
+elif [[ "$SEL_NAMED" -eq 1 ]]; then TIER_SAID="the named regions only"
+elif [[ -n "$SEL_TIER" ]]; then TIER_SAID="the $SEL_TIER tier only"; fi
 
 case "$SHARDS" in
   ''|*[!0-9]*) printf 'run-shards: --shards wants a positive integer, got "%s"\n' "$SHARDS" >&2; exit 2 ;;
 esac
 [[ "$SHARDS" -ge 1 ]] || { printf 'run-shards: --shards must be at least 1\n' >&2; exit 2; }
+[[ -z "$SMOKE_ARG" ]] || TIER_SAID="the platform smoke"
 [[ -f "$SUITE" ]] || { printf 'run-shards: no suite at %s\n' "$SUITE" >&2; exit 2; }
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/setlist-shards.XXXXXX")" || {
@@ -96,7 +110,7 @@ keep_dead_log() { # keep_dead_log <k>
 }
 
 # --- the manifest, fail closed ----------------------------------------------
-bash "$SUITE" --list-regions $SMOKE_ARG > "$W/manifest" 2>"$W/manifest.err" || {
+bash "$SUITE" --list-regions $SMOKE_ARG ${SEL_ARGS[@]+"${SEL_ARGS[@]}"} > "$W/manifest" 2>"$W/manifest.err" || {
   cat "$W/manifest.err" >&2
   printf 'run-shards: the suite refused --list-regions, so the region set is unknown.\n' >&2
   exit 2
@@ -126,12 +140,12 @@ while [[ "$i" -lt "${#SKIP_ARGS[@]}" ]]; do
 done
 MANIFEST_N="$(grep -c . < "$W/manifest" | tr -d ' ')"
 SKIPPED_SAID=""; [[ "${#SKIP_ARGS[@]}" -eq 0 ]] || SKIPPED_SAID=", skipping $((${#SKIP_ARGS[@]} / 2)) region(s) for the independence run"
-printf 'run-shards: %s regions, %s shards, one TMPDIR each%s%s\n\n' "$MANIFEST_N" "$SHARDS" "${SMOKE_ARG:+ (the platform smoke)}" "$SKIPPED_SAID"
+printf 'run-shards: %s regions, %s shards, one TMPDIR each, %s%s\n\n' "$MANIFEST_N" "$SHARDS" "$TIER_SAID" "$SKIPPED_SAID"
 
 # --- run ---------------------------------------------------------------------
 START="$(date +%s)"
 run_shard() { # run_shard <k>: one shard, its log, exit status and end time under $W
-  TMPDIR="$W/tmp$1" bash "$SUITE" --shard "$1/$SHARDS" $SMOKE_ARG ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} > "$W/log$1" 2>&1
+  TMPDIR="$W/tmp$1" bash "$SUITE" --shard "$1/$SHARDS" $SMOKE_ARG ${SEL_ARGS[@]+"${SEL_ARGS[@]}"} ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} > "$W/log$1" 2>&1
   printf '%d\n' "$?" > "$W/rc$1"
   date +%s > "$W/end$1"
 }
@@ -218,7 +232,7 @@ if [[ "$RETRY_DEAD" -eq 1 ]]; then
   while [[ "$k" -le "$SHARDS" ]]; do
     [[ -f "$W/log$k" ]] && awk -v k="$k" -v n="$SHARDS" '
       /^FAIL  / { name = substr($0, 7); on = 1; seen = 0; next }
-      on && (/^PASS  / || /^SKIP  / || /^__REGION__ / || /^__SHARD__ / || /^__AUDITDIFF__ / || /^__AUDITDC__ / || /^TIME / || /^HOOKTIME / || /^passed [0-9]+, failed [0-9]+, (skipped [0-9]+, )?total [0-9]+/) { on = 0 }
+      on && (/^PASS  / || /^SKIP  / || /^__REGION__ / || /^__SHARD__ / || /^TIME / || /^HOOKTIME / || /^passed [0-9]+, failed [0-9]+, (skipped [0-9]+, )?total [0-9]+/) { on = 0 }
       on && !seen && /(got |exited |rc=|rc )139([^0-9]|$)/ {
         printf "DEAD-SHARD: shard %d/%d: a process died of exit 139 inside case \"%s\"; the case is red and the shard ran on\n", k, n, name
         seen = 1
@@ -239,8 +253,6 @@ fails=0
 sum_passed=0
 sum_fail=0
 sum_skip=0
-sum_dc=0; sum_dc_skip=0   # the direct-call arm's compared and declared-moved calls, summed (spec 0239, row 25)
-sum_auditdiff=0   # the 0213 differential's compared runs, summed over the shards (spec 0220, fix round 5)
 : > "$W/claimed"
 : > "$W/preludes"
 
@@ -258,10 +270,6 @@ while [[ "$k" -le "$SHARDS" ]]; do
   # shard case CI1 names: the process may have exited 0 having died before it
   # asserted anything.
   tot="$(grep -E "$TOTALS_ERE" "$W/log$k" | tail -n 1)"
-  ad="$(sed -n -E 's/^__AUDITDIFF__ ([0-9]+) [0-9]+$/\1/p' "$W/log$k" | tail -n 1)"
-  sum_auditdiff=$((sum_auditdiff + ${ad:-0}))
-  dc="$(sed -n -E 's/^__AUDITDC__ ([0-9]+) ([0-9]+)$/\1 \2/p' "$W/log$k" | tail -n 1)"
-  dc="${dc:-0 0}"; sum_dc=$((sum_dc + ${dc%% *})); sum_dc_skip=$((sum_dc_skip + ${dc##* }))
   if [[ -z "$tot" ]]; then
     printf 'run-shards REFUSED: shard %d/%d produced no totals line, so it reported no\n' "$k" "$SHARDS" >&2
     printf '                    denominator at all. Last lines of its log:\n' >&2
@@ -304,7 +312,7 @@ while [[ "$k" -le "$SHARDS" ]]; do
       # terminator is the suite's own spelling of that line, the case lines' two spaces included
       # (spec 0180, fix round 2, the 2.11.0 leg's F14): a detail line that merely BEGAN with one
       # of the words, "PASS 2 of a captured sub-run", ended the failure and dropped the cause.
-      awk '/^FAIL  /{on=1; print; next} on && (/^PASS  / || /^SKIP  / || /^__REGION__ [^ ]+ [0-9]+ [0-9]+/ || /^__SHARD__ [0-9]+\/[0-9]+ / || /^__AUDITDIFF__ [0-9]+ [0-9]+$/ || /^__AUDITDC__ [0-9]+ [0-9]+$/ || /^TIME [0-9]+\.[0-9][0-9][0-9][0-9][0-9][0-9] / || /^HOOKTIME [^ ]+ [0-9]+\.[0-9][0-9][0-9][0-9][0-9][0-9] / || /^passed [0-9]+, failed [0-9]+, (skipped [0-9]+, )?total [0-9]+/){on=0} on' "$W/log$k" | sed 's/^/    /' >&2
+      awk '/^FAIL  /{on=1; print; next} on && (/^PASS  / || /^SKIP  / || /^__REGION__ [^ ]+ [0-9]+ [0-9]+/ || /^__SHARD__ [0-9]+\/[0-9]+ / || /^TIME [0-9]+\.[0-9][0-9][0-9][0-9][0-9][0-9] / || /^HOOKTIME [^ ]+ [0-9]+\.[0-9][0-9][0-9][0-9][0-9][0-9] / || /^passed [0-9]+, failed [0-9]+, (skipped [0-9]+, )?total [0-9]+/){on=0} on' "$W/log$k" | sed 's/^/    /' >&2
     else
       # THE LINE AFTER EACH FAIL (spec 0239, intake row 40): the case and the first line saying why, read as the
       # suite writes them (the detail line under the case); a case whose detail line is empty, or that has none,
@@ -328,26 +336,6 @@ while [[ "$k" -le "$SHARDS" ]]; do
 
   k=$((k + 1))
 done
-
-# --- the 0213 differential, summed (spec 0220, fix round 5, the second leg's F8) ---
-# A whole suite runs the audit through run_script, so its shards' compared runs summing to zero
-# means the differential is not wired, whatever each shard said of its own regions. The smoke
-# subset may run none.
-printf 'direct-call arm: %d compared, %d declared moved, over the shards\n' "$sum_dc" "$sum_dc_skip"
-# THE DIRECT-CALL ARM, SUMMED (spec 0239, intake row 25; 0237's L1-F1, found by four legs). A whole sharded suite (no
-# --smoke, no --skip-region) makes direct audit calls through audit_direct: 51 compared and 25 declared moved on this
-# Mac, 43 and 25 under bash 5 on Linux (the validator's C1 A2, read before this refusal was built). Every process
-# compared none and skipped none by name means the arm is not wired, whatever each process said of its own regions.
-if [[ -z "$SMOKE_ARG" && "${#SKIP_ARGS[@]}" -eq 0 && $((sum_dc + sum_dc_skip)) -eq 0 ]]; then
-  printf 'run-shards REFUSED: the 0213 differential'"'"'s direct-call arm compared no audit call and skipped none by name in\n' >&2
-  printf '                    any shard of a whole suite, which makes direct calls, so it is not wired.\n' >&2
-  fails=$((fails + 1))
-fi
-if [[ -z "$SMOKE_ARG" && "$sum_auditdiff" -eq 0 ]]; then
-  printf 'run-shards REFUSED: the 0213 differential compared no audit run in any shard, and the\n' >&2
-  printf '                    whole suite runs the audit through run_script, so it is not wired.\n' >&2
-  fails=$((fails + 1))
-fi
 
 # --- the smoke's traits, read from outcomes (spec 0228, E8, S3.4) ------------
 # run-tests.sh refuses a smoke whose markers leave a trait with no member; a member whose every case
@@ -437,7 +425,7 @@ fi
 if [[ "$VERIFY" -eq 1 ]]; then
   printf '\nrun-shards --verify: running the suite unsharded on this host to compare.\n'
   mkdir -p "$W/tmpfull"
-  TMPDIR="$W/tmpfull" bash "$SUITE" $SMOKE_ARG ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} > "$W/logfull" 2>&1
+  TMPDIR="$W/tmpfull" bash "$SUITE" $SMOKE_ARG ${SEL_ARGS[@]+"${SEL_ARGS[@]}"} ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} > "$W/logfull" 2>&1
   fullrc=$?
   fulltot="$(grep -E "$TOTALS_ERE" "$W/logfull" | tail -n 1)"
   fullp="$(printf '%s' "$fulltot" | sed -E 's/^passed ([0-9]+),.*/\1/')"
@@ -473,7 +461,7 @@ if [[ "$VERIFY" -eq 1 ]]; then
   if [[ "$vfails" -ne 0 ]]; then
     fails=$((fails + vfails))
   else
-    printf 'verify: sharded and unsharded agree at %d assertions on this host, field by field.\n' "$((sum_passed + sum_fail + sum_skip))"
+    printf 'verify: sharded and unsharded agree at %d assertions on this host, field by field, %s%s.\n' "$((sum_passed + sum_fail + sum_skip))" "$TIER_SAID" "$SKIPPED_SAID"
   fi
 fi
 

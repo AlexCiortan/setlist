@@ -36,7 +36,7 @@ s31_refresh() { # s31_refresh <instance> [<PATH prefix>] -> S31_RC, S31_OUT
   S31_RC=0; S31_OUT="$(PATH="${2:+$2:}$PATH" bash "$ROOT/scripts/refresh-instance.sh" --apply "$1" < /dev/null 2>&1)" || S31_RC=$?
 }
 
-# >>> SHARD-BEGIN stamp-spelling-0242 cost=2
+# >>> SHARD-BEGIN stamp-spelling-0242 tier=push cost=3
 if shard_region stamp-spelling-0242; then
 S31="$WORK/s31"; mkdir -p "$S31"
 # 1. A RETROFIT ONTO A TRACKED Specs/. Where the filesystem folds case the stamp refuses before any
@@ -74,7 +74,7 @@ else bad "0242 row 1 green: a retrofit onto a tracked specs/ in the stamp's own 
 fi; shard_region_end
 # <<< SHARD-END stamp-spelling-0242
 
-# >>> SHARD-BEGIN stamp-roles-0242 cost=2
+# >>> SHARD-BEGIN stamp-roles-0242 tier=push cost=13
 if shard_region stamp-roles-0242; then
 S31="$WORK/s31r"; mkdir -p "$S31"
 S31_N=0
@@ -122,7 +122,7 @@ else bad "0242 row 10: .github, journal, steering, .github/workflows, and docs w
 fi; shard_region_end
 # <<< SHARD-END stamp-roles-0242
 
-# >>> SHARD-BEGIN stamp-version-0242 cost=3
+# >>> SHARD-BEGIN stamp-version-0242 tier=push cost=18
 if shard_region stamp-version-0242; then
 S31="$WORK/s31v"; mkdir -p "$S31"
 # 7. THE VERSION ONLY OVER A DELIVERED SET. Below the worktree top, with a foreign pre-commit in the
@@ -162,7 +162,7 @@ else bad "0242 row 3 green: the first merge after the refresh records the versio
 fi; shard_region_end
 # <<< SHARD-END stamp-version-0242
 
-# >>> SHARD-BEGIN refresh-remedy-0242 cost=1
+# >>> SHARD-BEGIN refresh-remedy-0242 tier=push cost=14
 if shard_region refresh-remedy-0242; then
 S31="$WORK/s31f"; mkdir -p "$S31"
 # 8. A FAILED CONFIG WRITE, AND THE REMEDY FOLLOWED WHOLE. An instance from before the em-dash switch (no
@@ -175,7 +175,7 @@ printf '#!/usr/bin/env bash\nfor a in "$@"; do if [[ "$a" == sw && ! -e "%s/fire
 chmod +x "$S31/shim/jq"
 s31_refresh "$S31_T" "$S31/shim"
 S31_V="$(bash "$ROOT/scripts/plugin-version.sh" "$ROOT")"
-if [[ "$S31_RC" -eq 1 && "$S31_OUT" == *".plugin.version = \"$S31_V\", .scans = {\"emdash\": true}"* && "$S31_OUT" == *"by a run of /setlist:upgrade once jq works (it writes them all) or by hand"* ]]; then
+if [[ "$S31_RC" -eq 1 && "$S31_OUT" == *".plugin.version = \"$S31_V\", .scans = {\"emdash\": true}"* && "$S31_OUT" == *"by a run of /setlist-sdd:upgrade once jq works (it writes them all) or by hand"* ]]; then
   jq --arg v "$S31_V" '.plugin.version = $v | .scans = {"emdash": true}' "$S31_T/.claude/sdd.json" > "$S31/r7.s" && mv "$S31/r7.s" "$S31_T/.claude/sdd.json"
   s31_refresh "$S31_T"
   if [[ "$(jq -r '.scans.emdash' "$S31_T/.claude/sdd.json")" == true ]]; then
@@ -185,7 +185,7 @@ else bad "0242 row 7: the remedy after a failed config write names every key, an
 fi; shard_region_end
 # <<< SHARD-END refresh-remedy-0242
 
-# >>> SHARD-BEGIN refresh-wiring-0242 cost=3
+# >>> SHARD-BEGIN refresh-wiring-0242 tier=slow cost=48
 if shard_region refresh-wiring-0242; then
 S31="$WORK/s31w"; mkdir -p "$S31"
 # 9. A SPACED MATCHER LIST IS THE LIST IT NAMES, as the host reads it: wired; a list in another case is not.
@@ -222,7 +222,7 @@ else bad "0242 row 13: a stamped entry with async true or an if rule reads NOT W
 fi; shard_region_end
 # <<< SHARD-END refresh-wiring-0242
 
-# >>> SHARD-BEGIN stamp-identity-0242 cost=2
+# >>> SHARD-BEGIN stamp-identity-0242 tier=push cost=14
 if shard_region stamp-identity-0242; then
 S31="$WORK/s31i"; mkdir -p "$S31"
 # 12. THE DRIVER HANDLE THE INTERVIEW ASKED FOR is written as identity.user_email; with no answer no key
@@ -259,7 +259,7 @@ else bad "0242 scaffold record: the stamped scaffold records both settings befor
 fi; shard_region_end
 # <<< SHARD-END stamp-identity-0242
 
-# >>> SHARD-BEGIN write-preflight-0242 cost=3
+# >>> SHARD-BEGIN write-preflight-0242 tier=push cost=19
 if shard_region write-preflight-0242; then
 S31="$WORK/s31p"; mkdir -p "$S31"
 # 14. A WRITE REFUSED PART WAY LEAVES NOTHING. A directory that refuses writes stands in for whatever

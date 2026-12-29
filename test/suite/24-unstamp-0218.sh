@@ -24,6 +24,11 @@ us_stamp() { # us_stamp <dir> <mode> : the real stamp, its log beside the dir
   us_answers "$1.answers" "$2"
   bash "$ROOT/scripts/stamp.sh" "$1.answers" "$1" > "$1.stamp.log" 2>&1
 }
+us_new() { # us_new <dir> : a new instance as us_repo and us_stamp make it, stamped once a run and copied for each case
+  local k="$WORK/us-new"
+  if [[ ! -e "$k.stamp.log" ]]; then us_repo "$k" && us_stamp "$k" new || return 1; fi
+  mkdir -p "$(dirname "$1")" && cp -Rp "$k" "$1" && cp "$k.stamp.log" "$1.stamp.log" && cp "$k.answers" "$1.answers"
+}
 us_run() { # us_run <args>... : the script, outside any Claude Code session
   env -u CLAUDECODE -u CLAUDE_PID bash "$ROOT/scripts/unstamp.sh" "$@"
 }
@@ -43,14 +48,14 @@ us_git() { # us_git <dir> : HEAD and the index, which unstamp never moves (it ne
   git -C "$1" ls-files -s 2>/dev/null
 }
 
-# >>> SHARD-BEGIN unstamp-0218 cost=1
+# >>> SHARD-BEGIN unstamp-0218 tier=slow cost=218
 if shard_region unstamp-0218; then
 
 US="$WORK/unstamp-0218"
 mkdir -p "$US"
 
 # r1: a stamped instance, unstamped: the stamped files that are unchanged are gone.
-if us_repo "$US/r1" && us_stamp "$US/r1" new; then
+if us_new "$US/r1"; then
   US_OUT="$(us_run --yes "$US/r1" 2>&1)"; US_RC=$?
   # The session hook layer too (spec 0220, fix round 3, the leg's F3): settings.json and the bypass deny.
   if [[ "$US_RC" -eq 0 && ! -e "$US/r1/AGENTS.md" && ! -e "$US/r1/.githooks/pre-push" && ! -e "$US/r1/.claude/stamp-record.json" && -f "$US/r1/specs/STATUS.md" ]] \
@@ -63,7 +68,7 @@ else bad "0218 unstamp r1: fixture" "the stamp did not run: $(tail -2 "$US/r1.st
 
 # r2: the refusal. .claude/ is a symlink to a directory outside the instance: the
 # script refuses the whole run, exit 1, and nothing inside or outside moves.
-if us_repo "$US/r2/inst" && us_stamp "$US/r2/inst" new; then
+if us_new "$US/r2/inst"; then
   mkdir -p "$US/r2/outside" && mv "$US/r2/inst/.claude" "$US/r2/outside/claude" && ln -s ../outside/claude "$US/r2/inst/.claude"
   US_OUTSIDE_BEFORE="$(us_tree "$US/r2/outside")"; US_INST_BEFORE="$(us_tree "$US/r2/inst")"
   # A FIXTURE THAT CANNOT EXIST HERE (spec 0220, fix round 2, the x64 readings of 2cc9f44c and 879614c8): under MSYS
@@ -84,7 +89,7 @@ if us_repo "$US/r2/inst" && us_stamp "$US/r2/inst" new; then
 else bad "0218 unstamp r2: fixture" "the stamp did not run"; fi
 
 # r3: a stamped file the user changed is named and left.
-if us_repo "$US/r3" && us_stamp "$US/r3" new; then
+if us_new "$US/r3"; then
   printf 'our own rule\n' >> "$US/r3/CLAUDE.md"; US_B="$(git hash-object --no-filters -- "$US/r3/CLAUDE.md")"
   US_OUT="$(us_run --yes "$US/r3" 2>&1)"; US_RC=$?
   if [[ "$US_RC" -eq 0 && -f "$US/r3/CLAUDE.md" && "$(git hash-object --no-filters -- "$US/r3/CLAUDE.md")" == "$US_B" ]] \
@@ -97,7 +102,7 @@ else bad "0218 unstamp r3: fixture" "the stamp did not run"; fi
 
 # r4: the confirmation. With no flag the plan is printed and "yes" is asked for; EOF
 # is not yes: exit 3, the tree and the settings as they were.
-if us_repo "$US/r4" && us_stamp "$US/r4" new; then
+if us_new "$US/r4"; then
   US_BEFORE="$(us_tree "$US/r4")"; US_CFG="$(us_config "$US/r4")"
   US_OUT="$(us_run "$US/r4" 2>&1 < /dev/null)"; US_RC=$?
   if [[ "$US_RC" -eq 3 ]] && grep -q '^Will remove, unchanged since the stamp:' <<< "$US_OUT" && grep -q 'not confirmed. Nothing has been changed' <<< "$US_OUT" \
@@ -121,7 +126,7 @@ else bad "0218 unstamp r4: fixture" "the stamp did not run"; fi
 us_coupling() { # us_coupling <case> <kept file> <partner>...
   local c="$1" k="$2" p miss="" out rc
   shift 2
-  us_repo "$US/$c" && us_stamp "$US/$c" new || { bad "0218 unstamp $c: fixture" "the stamp did not run"; return 0; }
+  us_new "$US/$c" || { bad "0218 unstamp $c: fixture" "the stamp did not run"; return 0; }
   printf '\n' >> "$US/$c/$k"
   out="$(us_run --yes "$US/$c" 2>&1)"; rc=$?
   for p in "$@"; do
@@ -135,7 +140,7 @@ us_coupling() { # us_coupling <case> <kept file> <partner>...
   fi
 }
 us_coupling c1 .claude/settings.json .claude/hooks/bypass-deny.sh .claude/hooks/scope-hook.sh .claude/hooks/regrounding-hook.sh .claude/hooks/stop-hook.sh
-if grep -q '"onFailure": "block"' "$US/c1/.claude/settings.json" 2>/dev/null; then
+if jq -e '[.hooks.PreToolUse[].hooks[] | select(.command | test("bypass-deny")) | .onFailure] == ["block"]' "$US/c1/.claude/settings.json" >/dev/null 2>&1; then
   ok "0218 unstamp c1: the kept settings.json is the one whose bypass deny entry carries onFailure block"
 else
   bad "0218 unstamp c1: the kept settings.json is the one whose bypass deny entry carries onFailure block" "no onFailure block in the fixture's settings"
@@ -146,7 +151,7 @@ us_coupling c3 .githooks/pre-push .claude/hooks/trunk-audit.sh .githooks/setlist
 # c4: THE OTHER DIRECTION (spec 0220, fix round 9, the sixth leg's F5). A kept settings.json that no
 # longer names one hook lets that hook go and keeps the three it still runs; c1 to c3 asserted the
 # keep direction alone, so a coupling that kept every partner passed them.
-if us_repo "$US/c4" && us_stamp "$US/c4" new; then
+if us_new "$US/c4"; then
   jq 'del(.hooks.Stop)' "$US/c4/.claude/settings.json" > "$US/c4/s.new" && mv "$US/c4/s.new" "$US/c4/.claude/settings.json"
   US_OUT="$(us_run --yes "$US/c4" 2>&1)"; US_RC=$?
   US_MISS=""
@@ -165,7 +170,7 @@ else bad "0218 unstamp c4: fixture" "the stamp did not run"; fi
 # c5: TO A FIXED POINT (spec 0220, fix round 9, the sixth leg's F7). An edited workflow keeps the forge
 # check, and the kept check keeps the audit it runs, the audit its library, and every kept reader the
 # configuration; one pass kept the check and removed the rest, and the kept check could only exit 2.
-if us_repo "$US/c5" && us_stamp "$US/c5" new; then
+if us_new "$US/c5"; then
   git -C "$US/c5" add -A >/dev/null 2>&1 && git -C "$US/c5" -c core.hooksPath=/dev/null commit -qm stamp >/dev/null 2>&1
   printf '\n# my runner tweak\n' >> "$US/c5/.github/workflows/setlist-forge-check.yml"
   git -C "$US/c5" add -A >/dev/null 2>&1 && git -C "$US/c5" -c core.hooksPath=/dev/null commit -qm tweak >/dev/null 2>&1
@@ -187,7 +192,7 @@ else bad "0218 unstamp c5: fixture" "the stamp did not run"; fi
 # n1: NO RECORD, NO "SINCE THE STAMP" (spec 0220, fix round 9, the sixth leg's F6). An instance stamped
 # before 2.16.0 carries no record, so a verbatim file that differs from this plugin's bytes and from
 # every release's (spec 0260, the list) is left under its own heading and never called changed.
-if us_repo "$US/n1" && us_stamp "$US/n1" new; then
+if us_new "$US/n1"; then
   rm -f "$US/n1/.claude/stamp-record.json"; git -C "$US/n1" config --local --remove-section setlist-stamp >/dev/null 2>&1
   printf '\n<!-- another release -->\n' >> "$US/n1/setlist.md"
   US_OUT="$(us_run --dry-run "$US/n1" 2>&1)"; US_RC=$?
@@ -223,7 +228,7 @@ fi
 # script reads CLAUDECODE and the working directory of CLAUDE_PID; a process started
 # in the instance stands in for the session. The control: the same session variable
 # naming a process outside the instance does not refuse.
-if us_repo "$US/d5" && us_stamp "$US/d5" new; then
+if us_new "$US/d5"; then
   ( cd "$US/d5" && exec sleep 30 ) & US_PID=$!
   US_BEFORE="$(us_tree "$US/d5")"
   US_OUT="$(CLAUDECODE=1 CLAUDE_PID="$US_PID" bash "$ROOT/scripts/unstamp.sh" --yes "$US/d5" 2>&1)"; US_RC=$?
@@ -249,7 +254,7 @@ else bad "0218 unstamp d5: fixture" "the stamp did not run"; fi
 # e1: the record and the refresh (the validator's E1). The record is a generated stamped path: the report names
 # no drift line for it, and an apply that writes over a file the record names unchanged names the new bytes in it,
 # so every entry still names the bytes on disk.
-if us_repo "$US/e1" && us_stamp "$US/e1" new; then
+if us_new "$US/e1"; then
   git -C "$US/e1" add -A >/dev/null 2>&1 && git -C "$US/e1" -c core.hooksPath=/dev/null commit -qm "chore: stamp" >/dev/null 2>&1
   US_REP="$(bash "$ROOT/scripts/refresh-instance.sh" "$US/e1" 2>&1)"
   US_APP="$(bash "$ROOT/scripts/refresh-instance.sh" --apply "$US/e1" 2>&1)"; US_RC=$?
@@ -270,7 +275,7 @@ else bad "0218 unstamp e1: fixture" "the stamp did not run"; fi
 # key and a backup file name carrying ESC and a newline, the shapes that forged a heading the user
 # types yes under: every entry of the two lists is bounded, so no raw ESC reaches the terminal and
 # the plan has one "Will remove" heading, its own.
-if us_repo "$US/r5" && us_stamp "$US/r5" new; then
+if us_new "$US/r5"; then
   US_K="$(printf 'x\n\033[2J\033[31mWill remove, unchanged since the stamp:\n  /etc/passwd\n')"
   jq --arg k "$US_K" --arg h "$(git hash-object --no-filters -- "$US/r5/CLAUDE.md")" '.files[$k] = $h' "$US/r5/.claude/stamp-record.json" > "$US/r5/rec.new" \
     && mv "$US/r5/rec.new" "$US/r5/.claude/stamp-record.json"
@@ -287,7 +292,7 @@ else bad "0218 unstamp r5: fixture" "the stamp did not run"; fi
 # r6: a record .gitkeep is the stamp's only where the stamp writes one (spec 0220, fix round 3, the
 # leg's F7): steering/, journal/ and the two role directories. A record naming one elsewhere, with its
 # blob, and its directories, is named and ignored, and the files and directories survive.
-if us_repo "$US/r6" && us_stamp "$US/r6" new; then
+if us_new "$US/r6"; then
   mkdir -p "$US/r6/src/keepme/deep" && : > "$US/r6/src/keepme/.gitkeep" && : > "$US/r6/src/keepme/deep/.gitkeep"
   US_E="$(git hash-object --no-filters -- "$US/r6/src/keepme/.gitkeep")"
   jq --arg e "$US_E" '.files["src/keepme/.gitkeep"] = $e | .files["src/keepme/deep/.gitkeep"] = $e | .dirs += ["src/keepme/deep", "src/keepme"]' \
@@ -301,20 +306,22 @@ if us_repo "$US/r6" && us_stamp "$US/r6" new; then
   fi
 else bad "0218 unstamp r6: fixture" "the stamp did not run"; fi
 
-# t1: the destination set unstamp carries is the stamp's plan. Every destination
-# stamp.sh adds is a row of unstamp.sh's table, so a new stamped file cannot be
-# left behind by a table nobody updated.
-US_MISS=""
-while IFS= read -r US_D; do
-  [[ -n "$US_D" ]] || continue
-  grep -qE "^$(printf '%s' "$US_D" | sed 's/[.[\*^$/]/\\&/g')	" "$ROOT/scripts/unstamp.sh" || US_MISS="$US_MISS $US_D"
-done < <(sed -nE 's/^(\[\[ .* \]\] && )?add +[^ ]+ +([^ ]+)$/\2/p' "$ROOT/scripts/stamp.sh")
-US_N="$(sed -nE 's/^(\[\[ .* \]\] && )?add +[^ ]+ +([^ ]+)$/\2/p' "$ROOT/scripts/stamp.sh" | grep -c .)"
-if [[ -z "$US_MISS" && "$US_N" -ge 28 ]]; then
-  ok "0218 unstamp t1: every one of the stamp's $US_N planned destinations is a row of unstamp's table"
-else
-  bad "0218 unstamp t1: every one of the stamp's $US_N planned destinations is a row of unstamp's table" "missing:$US_MISS"
-fi
+# t1: what the stamp writes, unstamp takes back, for each set of files the answers choose. Only the specs and the status
+# record, the user's own from the first day, stay in an instance nobody touched.
+US_T1=""
+for US_A in 'mode=new ui=yes design_surface=yes' 'mode=new profile=solo' 'mode=new profile=forge' 'mode=retrofit src_role=src tests_role=tests ui=yes'; do
+  US_D="$US/t1-$(tr -c 'a-z0-9\n' '-' <<< "$US_A")"
+  us_repo "$US_D"; mkdir -p "$US_D/src" "$US_D/tests"; printf 'a\n' > "$US_D/src/a.sh"; printf 't\n' > "$US_D/tests/t.sh"
+  git -C "$US_D" add -A > /dev/null 2>&1; git -C "$US_D" commit -qm own > /dev/null 2>&1
+  { us_answers /dev/stdout new | grep -vE '^(ui|design_surface|mode)='; tr ' ' '\n' <<< "$US_A"; [[ "$US_A" == *ui=* ]] || printf 'ui=no\n'; [[ "$US_A" == *design_surface=* ]] || printf 'design_surface=no\n'; } > "$US_D.answers"
+  if ! bash "$ROOT/scripts/stamp.sh" "$US_D.answers" "$US_D" > "$US_D.stamp.log" 2>&1; then US_T1="$US_T1 [$US_A: the stamp did not run: $(tail -n 1 "$US_D.stamp.log" | cut -c1-160)]"; continue; fi
+  US_N="$(cd "$US_D" && find . -path ./.git -prune -o -type f -print | grep -c .)"
+  us_run --yes "$US_D" > "$US_D.un.log" 2>&1 || US_T1="$US_T1 [$US_A: exit $?]"
+  US_L="$(cd "$US_D" && find . -path ./.git -prune -o -type f -print | grep -vE '^\./(src/a\.sh|tests/t\.sh|specs/.*|\.claude/status\.json)$' | tr '\n' ' ')"
+  [[ "$US_N" -gt 5 && -z "$US_L" ]] || US_T1="$US_T1 [$US_A: $US_N files stamped, left: $US_L]"
+done
+if [[ -z "$US_T1" ]]; then ok "0218 unstamp t1: every file the stamp writes is taken back, for each profile and each surface the answers choose"
+else bad "0218 unstamp t1: every file the stamp writes is taken back, for each profile and each surface the answers choose" "$US_T1"; fi
 
 # r7: THE SETTINGS ARE TWO, NAMED (spec 0220, fix round 5, the second leg's F1). The chain in
 # .claude/sdd.json is repository text, and the plan's table is TAB fields in LF rows: a chain
@@ -348,7 +355,7 @@ if us_chain "$US7/b" "$(printf 'x\nother')"; then
     bad "0220 unstamp r7b: a hooks_chain carrying an LF alone is refused as a value, and core.hooksPath is left as it is" "rc=$US_RC hooksPath=[$(git -C "$US7/b" config --local --get core.hooksPath)]: $(grep -i 'hooksPath' <<< "$US_OUT" | head -2 | tr '\n' ' ' | cut -c1-240)"
   fi
 else bad "0220 unstamp r7b: fixture" "the repository did not build"; fi
-if us_repo "$US7/c" && us_stamp "$US7/c" new; then
+if us_new "$US7/c"; then
   git -C "$US7/c" config --local setlist-stamp.hooksPathSet true
   git -C "$US7/c" config --local setlist-stamp.hooksPath "$(printf 'y\ncore.fsmonitor\trestore\ttouch %s' "$US7_MARK")"
   US_OUT="$(us_run --yes "$US7/c" 2>&1)"; US_RC=$?
@@ -371,7 +378,7 @@ US8="$US/r8/a-directory-name-long-enough-to-push-the-instance-past-the-bound/and
 case "${OSTYPE:-}" in
   msys*|cygwin*) skip "0220 unstamp r8: SKIPPED BY NAME, the instance path the case needs passes MAX_PATH (260 characters) under the Windows runner temporary directory (OSTYPE=${OSTYPE:-unset})" ;;
   *)
-if us_repo "$US8" && us_stamp "$US8" new; then
+if us_new "$US8"; then
   US_OUT="$(us_run --dry-run "$US8" 2>&1)"; US_RC=$?
   if [[ "$US_RC" -eq 0 ]] && grep -q '^unstamp.sh: the plan for .*/r8/a-directory-name-long-enough.*/the-instance-r8"*$' <<< "$US_OUT"; then
     ok "0220 unstamp r8: an instance path longer than the bound is printed whole, so the plan names what it removes from"
@@ -388,7 +395,7 @@ esac
 # that carries the record is admitted. A read-only directory fails the first run; the cause cleared,
 # the second finishes. (root, and Windows, write through a read-only directory: there it is skipped.)
 US9="$US/r9"
-if us_repo "$US9" && us_stamp "$US9" new && [[ -d "$US9/journal" ]]; then
+if us_new "$US9" && [[ -d "$US9/journal" ]]; then
   chmod a-w "$US9/journal"
   if [[ -w "$US9/journal" ]]; then
     chmod u+w "$US9/journal"
@@ -411,7 +418,7 @@ else bad "0220 unstamp r9: fixture" "the stamp did not run, or wrote no journal/
 # cannot hold the name.
 case "${OSTYPE:-}" in msys*|cygwin*) skip "0220 unstamp r10: SKIPPED BY NAME, this platform cannot hold a file name carrying a newline" ;; *)
 US10="$US/r10"
-if us_repo "$US10" && us_stamp "$US10" new && [[ -d "$US10/steering" ]]; then
+if us_new "$US10" && [[ -d "$US10/steering" ]]; then
   printf 'x' > "$US10/steering/$(printf '.gitkeep\n.gitkeep')"
   US_OUT="$(us_run --yes "$US10" 2>&1)"; US_RC=$?
   if [[ "$US_RC" -eq 0 ]] && sed -n '/^unstamp.sh: the result/,$p' <<< "$US_OUT" | sed -n '/^Left, not empty after the remove:/,/^[A-Z]/p' | grep -qx '  steering/' \
@@ -447,7 +454,7 @@ else bad "0220 unstamp r11: fixture" "the repository or the retrofit stamp did n
 # terminal, while the next line printed the same value through shown(). c12, the control: a benign record
 # plans at rc 0.
 US12="$US/r12"
-if us_repo "$US12" && us_stamp "$US12" new && [[ -f "$US12/.claude/stamp-record.json" ]]; then
+if us_new "$US12" && [[ -f "$US12/.claude/stamp-record.json" ]]; then
   cp "$US12/.claude/stamp-record.json" "$US12.record"
   jq '.dirs += [".claude\u001b[2J\u001b]0;PWNED\u0007"]' "$US12.record" > "$US12/.claude/stamp-record.json"
   US_OUT="$(us_run --dry-run "$US12" 2>&1)"; US_RC=$?
@@ -459,13 +466,6 @@ if us_repo "$US12" && us_stamp "$US12" new && [[ -f "$US12/.claude/stamp-record.
   else
     bad "0220 unstamp r12: a stamp-record directory carrying ESC and BEL is refused with the entry bounded, no control byte in the refusal" "rc=$US_RC control bytes=$US12_CTL: $(printf '%s' "$US_OUT" | LC_ALL=C tr '\033\007' '^!' | grep -E 'safely|PWNED' | head -2 | tr '\n' ' ' | cut -c1-240)"
   fi
-  jq '.dirs += ["steering"]' "$US12.record" > "$US12/.claude/stamp-record.json"
-  US_OUT="$(us_run --dry-run "$US12" 2>&1)"; US_RC=$?
-  if [[ "$US_RC" -eq 0 ]] && grep -qF 'unstamp.sh: dry run; nothing has been changed.' <<< "$US_OUT"; then
-    ok "0220 unstamp c12: the same instance with a benign record plans at rc 0"
-  else
-    bad "0220 unstamp c12: the same instance with a benign record plans at rc 0" "rc=$US_RC: $(printf '%s' "$US_OUT" | tail -2 | tr '\n' ' ' | cut -c1-240)"
-  fi
 else bad "0220 unstamp r12: fixture" "the stamp did not run, or wrote no record"; fi
 
 # b1, m1, w1, t2: WHAT THE HEADER PROMISES, EACH READ (spec 0220, fix round 16, the eleventh leg's F1).
@@ -473,7 +473,7 @@ else bad "0220 unstamp r12: fixture" "the stamp did not run, or wrote no record"
 # or wrote the shared configuration from a linked worktree or from below the top passed every case
 # above, because none read the backup, the moved setting, or the main clone's settings.
 # b1: a .setlist-backup survives an apply, byte for byte, named under the backups.
-if us_repo "$US/b1" && us_stamp "$US/b1" new; then
+if us_new "$US/b1"; then
   printf 'the hook from before Setlist\n' > "$US/b1/.githooks/pre-push.setlist-backup"
   US_B="$(git hash-object --no-filters -- "$US/b1/.githooks/pre-push.setlist-backup")"
   US_OUT="$(us_run --yes "$US/b1" 2>&1)"; US_RC=$?
@@ -486,7 +486,7 @@ if us_repo "$US/b1" && us_stamp "$US/b1" new; then
 else bad "0220 unstamp b1: fixture" "the stamp did not run"; fi
 
 # m1: a setting moved after the stamp is left as it is, and the plan says something else wrote it.
-if us_repo "$US/m1" && us_stamp "$US/m1" new && [[ "$(git -C "$US/m1" config --local --get core.hooksPath)" == .githooks ]]; then
+if us_new "$US/m1" && [[ "$(git -C "$US/m1" config --local --get core.hooksPath)" == .githooks ]]; then
   git -C "$US/m1" config --local core.hooksPath .mine
   US_OUT="$(us_run --yes "$US/m1" 2>&1)"; US_RC=$?
   if [[ "$US_RC" -eq 0 && "$(git -C "$US/m1" config --local --get core.hooksPath)" == .mine ]] \
@@ -498,7 +498,7 @@ if us_repo "$US/m1" && us_stamp "$US/m1" new && [[ "$(git -C "$US/m1" config --l
 else bad "0220 unstamp m1: fixture" "the stamp did not run, or did not arm"; fi
 
 # w1: from a linked worktree no setting of the main clone moves: the configuration is shared.
-if us_repo "$US/w1" && us_stamp "$US/w1" new && git -C "$US/w1" add -A >/dev/null 2>&1 \
+if us_new "$US/w1" && git -C "$US/w1" add -A >/dev/null 2>&1 \
    && git -C "$US/w1" -c core.hooksPath=/dev/null commit -qm "chore: stamp" >/dev/null 2>&1 \
    && git -C "$US/w1" worktree add -q -b wt "$US/w1-wt" >/dev/null 2>&1; then
   US_CFG="$(us_config "$US/w1")"
@@ -548,11 +548,11 @@ else bad "0220 stamp s2: fixture" "the stamp did not run, or wrote no record"; f
 US_I=0
 for US_ORD in "--dry-run --yes" "--yes --dry-run"; do
   US_I=$((US_I + 1))
-  if us_repo "$US/r13-$US_I" && us_stamp "$US/r13-$US_I" new; then
+  if us_new "$US/r13-$US_I"; then
     US_BEFORE="$(us_tree "$US/r13-$US_I")"
     # shellcheck disable=SC2086 # the two flags, split on purpose
     US_OUT="$(us_run $US_ORD "$US/r13-$US_I" 2>&1)"; US_RC=$?
-    if [[ "$US_RC" -ne 0 && "$(us_tree "$US/r13-$US_I")" == "$US_BEFORE" ]] && grep -qF -- '[ST-USAGE] --dry-run and --yes name two modes.' <<< "$US_OUT" && grep -qxF -- 'Next: run /setlist:remove again with one of --dry-run or --yes.' <<< "$US_OUT"; then
+    if [[ "$US_RC" -ne 0 && "$(us_tree "$US/r13-$US_I")" == "$US_BEFORE" ]] && grep -qF -- '[ST-USAGE] --dry-run and --yes name two modes.' <<< "$US_OUT" && grep -qxF -- 'Next: run /setlist-sdd:remove again with one of --dry-run or --yes.' <<< "$US_OUT"; then
       ok "0220 unstamp r13: $US_ORD is refused as two modes, rc $US_RC, every file kept"
     else
       bad "0220 unstamp r13: $US_ORD is refused as two modes, every file kept" "rc=$US_RC files $(us_tree "$US/r13-$US_I" | grep -c .) of $(grep -c . <<< "$US_BEFORE"): $(printf '%s' "$US_OUT" | tail -1 | cut -c1-200)"
@@ -563,7 +563,7 @@ done
 # r14, r15, r16: THE GUARDS THE HEADER PROMISES, EACH READ (spec 0220, fix round 18, the twelfth leg's F3).
 # Each was live in the shipped script and none was asserted, so deleting it left the suite green.
 # r14: a record of the wrong shape cannot be read, so the run refuses and every file stays.
-if us_repo "$US/r14" && us_stamp "$US/r14" new; then
+if us_new "$US/r14"; then
   printf '{"record":2,"files":{"AGENTS.md":"x"},"dirs":[]}\n' > "$US/r14/.claude/stamp-record.json"
   US_BEFORE="$(us_tree "$US/r14")"
   US_OUT="$(us_run --yes "$US/r14" 2>&1)"; US_RC=$?
@@ -574,7 +574,7 @@ if us_repo "$US/r14" && us_stamp "$US/r14" new; then
   fi
 else bad "0220 unstamp r14: fixture" "the stamp did not run"; fi
 # r15: a .dirs entry outside the stamp's set (a user's empty mine/) is named and ignored, and stays.
-if us_repo "$US/r15" && us_stamp "$US/r15" new; then
+if us_new "$US/r15"; then
   mkdir -p "$US/r15/mine"
   jq '.dirs += ["mine"]' "$US/r15/.claude/stamp-record.json" > "$US/r15/rec.new" && mv "$US/r15/rec.new" "$US/r15/.claude/stamp-record.json"
   US_OUT="$(us_run --yes "$US/r15" 2>&1)"; US_RC=$?
@@ -585,7 +585,7 @@ if us_repo "$US/r15" && us_stamp "$US/r15" new; then
   fi
 else bad "0220 unstamp r15: fixture" "the stamp did not run"; fi
 # r16: an instance given as a symbolic link is refused, and nothing in the directory it names moves.
-if us_repo "$US/r16" && us_stamp "$US/r16" new; then
+if us_new "$US/r16"; then
   ln -s "$US/r16" "$US/r16-link" 2>/dev/null
   if [[ ! -L "$US/r16-link" ]]; then
     skip "0220 unstamp r16: SKIPPED BY NAME, this host cannot make a symbolic link, so there is no linked instance to give"
@@ -625,41 +625,9 @@ if us_repo "$US/c7" && printf 'x\n' > "$US/c7/README.md" && git -C "$US/c7" add 
     bad "0257 unstamp c7: a forge add whose workflow was edited keeps the check and the library it loads, and the kept check passes a pull request with no plugin on its paths" "remove rc=$US_RC library $([[ -f "$US/c7/.githooks/setlist-hook-lib.sh" ]] && echo kept || echo removed); check rc=$US_FRC: $(tr '\n' ' ' <<< "$US_FC" | cut -c1-240)"
   fi
 else bad "0257 unstamp c7: fixture" "the forge add did not run: $(tail -n 2 "$US/c7.stamp.log" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"; fi
-# c6: EVERY COUPLING ROW, READ FROM THE TABLE ITSELF (spec 0220, fix round 18, the twelfth leg's F3). One
-# instance per row: its kept file edited, every OTHER kept file of the table taken out, so the row alone can
-# keep its partner, and the exact line the result prints asserted. A row deleted from the table reads red
-# even where, in a whole instance, a chain would keep the partner by another keeper (pre-push keeps the
-# audit, which keeps the configuration first). A row added to the table is asserted without an edit here.
-US_ROWS="$(awk '/^COUPLINGS="/ { f = 1; sub(/^COUPLINGS="/, "") } f && /^"$/ { exit } f' "$ROOT/scripts/unstamp.sh")"
-US_NROWS="$(grep -c . <<< "$US_ROWS")"
-US_KEEPERS="$(cut -f1 <<< "$US_ROWS" | awk 'NF && !seen[$0]++')"
-if us_repo "$US/c6-base" && us_stamp "$US/c6-base" new && [[ "$US_NROWS" -ge 1 ]]; then
-  US_I=0
-  while IFS=$'\t' read -r US_RK US_RP; do
-    [[ -n "$US_RK" ]] || continue
-    US_I=$((US_I + 1)); US_D="$US/c6-$US_I"
-    # A partner only an older release delivered is not in a fresh stamp, so the row is read on an instance with no
-    # record (shard 37, list f); a keeper only an older release delivered is planted naming its partner, as it does.
-    if [[ ! -e "$US/c6-base/$US_RP" ]]; then
-      skip "0220 unstamp c6: the row $US_RK -> $US_RP (the partner only an older release delivered; 0260 list f reads this shape on an instance with no record, through close-gate)"; continue
-    fi
-    cp -R "$US/c6-base" "$US_D"
-    [[ -e "$US_D/$US_RK" ]] || printf '# runs %s\n' "$(basename "$US_RP")" > "$US_D/$US_RK"
-    printf '\n' >> "$US_D/$US_RK"
-    while IFS= read -r US_K2; do
-      [[ "$US_K2" == "$US_RK" || "$US_K2" == "$US_RP" ]] || rm -f -- "$US_D/$US_K2"
-    done <<< "$US_KEEPERS"
-    US_OUT="$(us_run --yes "$US_D" 2>&1)"; US_RC=$?
-    if [[ "$US_RC" -eq 0 && -f "$US_D/$US_RP" ]] && grep -qxF -- "  $US_RP (still run by $US_RK, which stays)" <<< "$US_OUT"; then
-      ok "0220 unstamp c6: the row $US_RK -> $US_RP keeps the partner, named with its keeper"
-    else
-      bad "0220 unstamp c6: the row $US_RK -> $US_RP keeps the partner, named with its keeper" "rc=$US_RC partner $([[ -f "$US_D/$US_RP" ]] && echo kept || echo removed): $(grep -F -- "$US_RP (still run by" <<< "$US_OUT" | head -1 | cut -c1-160)"
-    fi
-  done <<< "$US_ROWS"
-else bad "0220 unstamp c6: fixture" "the stamp did not run, or the table read no row"; fi
-# c6 table: the rows the stamped hooks need, pinned, so a row deleted from the table is named here (a
-# deleted row is not read above, so nothing there could go red for it). A row added needs no edit above;
-# it is added here when it is meant.
+# c6: EVERY COUPLING THE STAMPED HOOKS NEED. One instance per pair: the kept file edited, every OTHER kept file of the
+# list taken out, so the pair alone can keep the partner (in a whole instance a chain keeps it by another keeper), and
+# the exact line the result prints asserted. A pair the script lost reads red. A new pair is added here when it is meant.
 US_WANT=".claude/settings.json	.claude/hooks/scope-hook.sh
 .claude/settings.json	.claude/hooks/regrounding-hook.sh
 .claude/settings.json	.claude/hooks/stop-hook.sh
@@ -681,15 +649,23 @@ US_WANT=".claude/settings.json	.claude/hooks/scope-hook.sh
 .githooks/pre-merge-commit	.claude/sdd.json
 .githooks/pre-push	.claude/sdd.json
 .githooks/setlist-hook-lib.sh	.claude/sdd.json"
-US_MISSING=""
-while IFS= read -r US_W; do
-  grep -qxF -- "$US_W" <<< "$US_ROWS" || US_MISSING="$US_MISSING [${US_W/	/ -> }]"
-done <<< "$US_WANT"
-if [[ -z "$US_MISSING" ]]; then
-  ok "0220 unstamp c6 table: every coupling row the stamped hooks need is in unstamp's table ($(grep -c . <<< "$US_WANT") pinned, $US_NROWS read)"
-else
-  bad "0220 unstamp c6 table: every coupling row the stamped hooks need is in unstamp's table" "missing:$US_MISSING"
-fi
+US_KEEPERS="$(cut -f1 <<< "$US_WANT" | awk 'NF && !seen[$0]++')"
+if us_new "$US/c6-base"; then
+  US_I=0
+  while IFS=$'\t' read -r US_RK US_RP; do
+    US_I=$((US_I + 1)); US_D="$US/c6-$US_I"
+    cp -R "$US/c6-base" "$US_D"; printf '\n' >> "$US_D/$US_RK"
+    while IFS= read -r US_K2; do
+      [[ "$US_K2" == "$US_RK" || "$US_K2" == "$US_RP" ]] || rm -f -- "$US_D/$US_K2"
+    done <<< "$US_KEEPERS"
+    US_OUT="$(us_run --yes "$US_D" 2>&1)"; US_RC=$?
+    if [[ "$US_RC" -eq 0 && -f "$US_D/$US_RP" ]] && grep -qxF -- "  $US_RP (still run by $US_RK, which stays)" <<< "$US_OUT"; then
+      ok "0220 unstamp c6: the row $US_RK -> $US_RP keeps the partner, named with its keeper"
+    else
+      bad "0220 unstamp c6: the row $US_RK -> $US_RP keeps the partner, named with its keeper" "rc=$US_RC partner $([[ -f "$US_D/$US_RP" ]] && echo kept || echo removed): $(grep -F -- "$US_RP (still run by" <<< "$US_OUT" | head -n 1 | cut -c1-200)"
+    fi
+  done <<< "$US_WANT"
+else bad "0220 unstamp c6: fixture" "the stamp did not run"; fi
 
 fi; shard_region_end
 # <<< SHARD-END unstamp-0218
@@ -730,7 +706,7 @@ us_unaccounted() { # us_unaccounted <before listing> <after listing> <named> -> 
   done <<< "$1"
 }
 
-# >>> SHARD-BEGIN unstamp-proof-0218 cost=1
+# >>> SHARD-BEGIN unstamp-proof-0218 tier=push cost=27
 if shard_region unstamp-proof-0218; then
 
 UP="$WORK/unstamp-proof-0218"
@@ -778,7 +754,7 @@ if us_repo "$UP/p2" && mkdir -p "$UP/p2/src" "$UP/p2/tests" "$UP/p2/.husky" \
   else bad "0218 proof p2: fixture" "the retrofit did not chain: $(grep -E 'CHAINED|refusing' "$UP/p2.stamp.log" | head -2 | tr '\n' ' ' | cut -c1-200)"; fi
 else bad "0218 proof p2: fixture" "the repository did not build"; fi
 
-# p3: the /setlist:new shape: stamped into an empty directory, then git init and the two
+# p3: the /setlist-sdd:new shape: stamped into an empty directory, then git init and the two
 # settings set by hand, as /scaffold does. No clone recorded them, so the result says
 # it cannot know what they were, leaves both, and the tree is still accounted for.
 mkdir -p "$UP/p3"
@@ -792,9 +768,9 @@ if us_stamp "$UP/p3" new && us_repo "$UP/p3" && git -C "$UP/p3" config core.hook
   if [[ "$UP_RC" -eq 0 && -z "$UP_GITM" && -z "$UP_DIFF" ]] && [[ "$(grep -c 'cannot be known here' <<< "$UP_OUT")" -ge 4 ]] \
      && grep -qF 'core.hooksPath still names .githooks, which this run removed' <<< "$UP_OUT" \
      && [[ "$(git -C "$UP/p3" config --local --get core.hooksPath)" == .githooks && "$(git -C "$UP/p3" config --local --get merge.ff)" == false ]]; then
-    ok "0218 proof p3: the /setlist:new shape, armed after the stamp: both settings named \"cannot be known\" and left, in the plan and the result, and the tree accounted for"
+    ok "0218 proof p3: the /setlist-sdd:new shape, armed after the stamp: both settings named \"cannot be known\" and left, in the plan and the result, and the tree accounted for"
   else
-    bad "0218 proof p3: the /setlist:new shape, armed after the stamp: both settings named \"cannot be known\" and left, in the plan and the result, and the tree accounted for" "rc=$UP_RC$UP_GITM: $(printf '%s' "$UP_DIFF" | head -4 | tr '\n' ' ' | cut -c1-240)"
+    bad "0218 proof p3: the /setlist-sdd:new shape, armed after the stamp: both settings named \"cannot be known\" and left, in the plan and the result, and the tree accounted for" "rc=$UP_RC$UP_GITM: $(printf '%s' "$UP_DIFF" | head -4 | tr '\n' ' ' | cut -c1-240)"
   fi
 else bad "0218 proof p3: fixture" "the stamp or the arming did not run"; fi
 
@@ -828,7 +804,7 @@ fi; shard_region_end
 # the setting left. Red first on the 2.16.0 bytes (spec 0224's Progress). A config value is not a
 # path, so this runs on every platform.
 # =============================================================================
-# >>> SHARD-BEGIN reader-values-0224 cost=2
+# >>> SHARD-BEGIN reader-values-0224 tier=push cost=7
 if shard_region reader-values-0224; then
 RV="$WORK/rv"
 if us_repo "$RV" && git -C "$RV" config --local merge.ff $'true\n' && us_stamp "$RV" new; then

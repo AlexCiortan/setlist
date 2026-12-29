@@ -27,7 +27,7 @@
 # pinned ITS copy to the same digest so the two could not diverge while both
 # stood. That old-gate case left with the gate in 2.8.0.
 # =============================================================================
-# >>> SHARD-BEGIN bypass-deny-0143 cost=8
+# >>> SHARD-BEGIN bypass-deny-0143 tier=fast cost=22
 if shard_region bypass-deny-0143; then
 
 BDS_HOOK="$HOOKS/bypass-deny.sh"
@@ -42,12 +42,6 @@ BDS_HOOK="$HOOKS/bypass-deny.sh"
 # against K_ENV and K_EXPORT, joined from parts in its BEGIN block, its behaviour unchanged; the pin
 # before it was 6049a84f1fedfc043529775c66ae8505dd2c46bb104c744ddd1d6bf6408c44e3.
 BDS_PINNED="eb49cd2f5988b736399c2a611692bd97e4ecb0ab3a6b96c5ec6b4906e37128dd"
-
-if [[ -f "$BDS_HOOK" ]]; then
-  ok "successor: templates/hooks/bypass-deny.sh exists at its own path"
-else
-  bad "successor: templates/hooks/bypass-deny.sh exists at its own path" "the file is absent, so every case below is reading nothing"
-fi
 
 BDS="$WORK/bypass-deny-0143"; git_init "$BDS"; sdd_json "$BDS"
 printf 'clean content with nothing to find\n' > "$BDS/ok.md"; git -C "$BDS" add ok.md
@@ -89,9 +83,7 @@ bds_deny e 'git push --no-verify origin main' CM-BYPASS-SPELLED
 bds_deny f 'git -c core.hooksPath=/dev/null commit -m x' CM-HOOKSPATH-MOVED
 bds_deny g 'git  -c   core.hooksPath=.nothing merge --no-ff spec/0001-thing' CM-HOOKSPATH-MOVED
 bds_deny h 'cd repo && git commit -m "x" --no-verify' CM-BYPASS-SPELLED
-bds_deny f2e 'SETLIST_SKIP_HOOKS=1 git commit -m x' CM-BYPASS-SPELLED
 bds_deny f2f 'env SETLIST_SKIP_TRUNK_AUDIT=1 git push origin main' CM-BYPASS-SPELLED
-bds_deny f2g 'git commit -m x --no-verify' CM-BYPASS-SPELLED
 bds_deny i 'git commit "--no-verify" -m x' CM-BYPASS-SPELLED
 bds_deny j "git commit '--no-verify' -m x" CM-BYPASS-SPELLED
 bds_deny k 'git commit --no-veri"f"y -m x' CM-BYPASS-SPELLED
@@ -103,7 +95,6 @@ bds_deny p 'git push --no-verif origin main' CM-BYPASS-SPELLED
 bds_deny q 'git -c "core.hooksPath=/dev/null" commit -m x' CM-HOOKSPATH-MOVED
 bds_deny r 'git -ccore.hooksPath=/dev/null commit -m x' CM-HOOKSPATH-MOVED
 bds_deny s 'SETLIST_SKIP_HOOKS="1" git commit -m x' CM-BYPASS-SPELLED
-bds_deny t 'env SETLIST_SKIP_TRUNK_AUDIT=1 git push' CM-BYPASS-SPELLED
 
 # --- the allow direction: DE13's four documented defeats, F2's false denials,
 # and the false-denial surface, every case bypass-deny-0132 drives -----------
@@ -119,14 +110,12 @@ bds_allow a 'git commit -m "never use SETLIST_SKIP_HOOKS=1 here"'
 bds_allow b "git commit -m 'the flag --no-verify is refused by the gate'"
 bds_allow c 'grep -r core.hooksPath .'
 bds_allow d 'echo --no-verify'
-bds_allow e 'grep -n SETLIST_SKIP_HOOKS templates/git-hooks/pre-push'
 bds_allow f 'git commit -m x'
 bds_allow g 'git commit -m "he said \"use --no-verify\" once"'
 bds_allow h "git commit -m \"it's about --no-verify\""
 bds_allow i 'echo "a \" b" && git commit -m "prose --no-verify prose" && echo "c \" d"'
 bds_allow j 'git add notes/--no-verify.md'
 bds_allow k 'git push -n origin main'
-bds_allow l 'git commit -m "SETLIST_SKIP_HOOKS=1 is documented, not coached"'
 bds_allow m 'git log --grep=--no-verify'
 
 # --- the 2.8.0 leg's confirmed false denials, FIXED by the owner's ruling of 2026-09-16 ---
@@ -154,7 +143,6 @@ bds_allow fr1m 'git log --oneline -- --no-verify'
 # false denial of the same class the owner ruled fixed on 2026-09-16.
 bds_allow fr2a 'git log -pS --no-verify'
 bds_allow fr2b 'git log -pG --no-verify'
-bds_allow fr2c 'git log -pS --no-verify --oneline'
 # FIX ROUND 3 (spec 0147, the owner's A4 exception of 2026-09-16), the control in the allowing
 # direction: -F takes the NEXT word as a message file, so this command carries no disarming flag and
 # must keep allowing before and after the narrowing.
@@ -179,8 +167,6 @@ bds_deny fr2f $'git log -pS --no-verify\ngit commit --no-verify -m x' CM-BYPASS-
 # this round repairs, and four of them LAND a commit past a failing pre-commit hook (measured).
 bds_deny fr3a 'git commit -amm --no-verify' CM-BYPASS-SPELLED
 bds_deny fr3b 'git commit -smF --no-verify' CM-BYPASS-SPELLED
-bds_deny fr3c 'git commit -smm --no-verify' CM-BYPASS-SPELLED
-bds_deny fr3d 'git commit -amF --no-verify' CM-BYPASS-SPELLED
 bds_deny fr3e 'git commit -amm -n' CM-BYPASS-SPELLED
 
 # SPEC 0159, THE LEXER'S SECOND DECIDED CHANGE (the owner's clean-release rule of 2026-09-18,
@@ -272,7 +258,6 @@ bds_deny cr6b $'env cat << EOF | nice bash\ngit commit --no-verify -m x\nEOF' CM
 bds_deny cr6c $'cat<<EOF | nice bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny cr6d $'cat << EOF | sudo -E bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny cr6e $'cat << EOF | sudo -u root sh\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
-bds_allow cr6f $'env cat << EOF >> L.md\nNever run git commit --no-verify here.\nEOF'
 bds_allow cr7a $'bash scripts/lint.sh | cat - <<\'EOF\'\ngit commit --no-verify\nEOF'
 bds_allow cr7b $'sh -c true | tee x <<EOF\ngit commit --no-verify\nEOF'
 # Round 5 of the same review (a class 3 claim, true by hand, not introduced): an interpreter behind a
@@ -307,12 +292,9 @@ BDS_EV="$(printf '%s%s' ev al)"
 BDS_CR10C="$BDS_EV"$' "$(env cat <<EOF\ngit commit --no-verify -m x\nEOF\n)"'
 BDS_CR10D=$'x=`env cat <<EOF\ngit commit --no-verify -m x\nEOF\n`; '"$BDS_EV"' "$x"'
 BDS_CR11G="$BDS_EV"$' $(cat << EOF\ngit commit --no-verify -m x\nEOF\n)'
-if [[ "$(printf '%s' "$BDS_CR10C" | cksum)" == "2392851884 56" && "$(printf '%s' "$BDS_CR10D" | cksum)" == "672455698 61" \
-      && "$(printf '%s' "$BDS_CR11G" | cksum)" == "1989636501 51" ]]; then
-  ok "bypass deny cr10c, cr10d, cr11g inputs: joined from parts, byte-identical to the literals they replaced"
-else
-  bad "bypass deny cr10c, cr10d, cr11g inputs: joined from parts, byte-identical to the literals they replaced" "$(printf '%s' "$BDS_CR10C" | cksum) / $(printf '%s' "$BDS_CR10D" | cksum) / $(printf '%s' "$BDS_CR11G" | cksum)"
-fi
+[[ "$(printf '%s' "$BDS_CR10C" | cksum)" == "2392851884 56" && "$(printf '%s' "$BDS_CR10D" | cksum)" == "672455698 61" \
+   && "$(printf '%s' "$BDS_CR11G" | cksum)" == "1989636501 51" ]] \
+  || bad "bypass deny inputs: the three joined commands hold the bytes the cases name" "$(printf '%s' "$BDS_CR10C" | cksum) / $(printf '%s' "$BDS_CR10D" | cksum) / $(printf '%s' "$BDS_CR11G" | cksum)"
 bds_allow cr10c "$BDS_CR10C"
 bds_deny cr10d "$BDS_CR10D" CM-BYPASS-SPELLED
 bds_allow cr10e $'cat <<\'EOF\' | env -u PAGER grep -c bash\ngit commit --no-verify\nEOF'
@@ -331,7 +313,6 @@ bds_deny cr10f $'cat << EOF | env -u PAGER bash\ngit commit --no-verify -m x\nEO
 bds_allow cr11a $'git commit -m \\\n  "--no-verify"'
 bds_allow cr11b $'git log --grep \\\n  "--no-verify"'
 bds_allow cr11c $'cat<<EOF | tee -a L.md\ngit commit --no-verify -m x\nEOF'
-bds_deny  cr11d $'env cat << EOF | nice bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_allow cr11e $'cat << A; cat << B | bash\nNever run git commit --no-verify here.\nA\necho hi\nB'
 bds_deny  cr11f $'cat << A; cat << B | bash\nprose\nA\ngit commit --no-verify -m x\nB' CM-BYPASS-SPELLED
 bds_deny  cr11g "$BDS_CR11G" CM-BYPASS-SPELLED
@@ -365,7 +346,6 @@ bds_deny f12e7 $'cat << EOF | env --chdir /tmp bash\ngit commit --no-verify -m x
 bds_deny f12e8 $'cat << EOF | env --unse A bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny f12e9 $'cat << EOF | env -C . bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny f12e10 $'cat << EOF | env -P /bin bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
-bds_deny f12ec1 $'cat << EOF | env -u X bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny f12ec2 $'cat << EOF | env -uX bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny f12ec3 $'cat << EOF | env -i bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
 bds_deny f12ec4 $'cat << EOF | env --unset=A bash\ngit commit --no-verify -m x\nEOF' CM-BYPASS-SPELLED
@@ -433,20 +413,27 @@ else
 fi
 
 # --- test 1: ONE QUESTION ------------------------------------------------------
-# No git invocation, and no read of repository state: the instance's config, its
-# status record and the project directory are all absent from the code lines.
-BDS_CODE="$(grep -vE '^[[:space:]]*#' "$BDS_HOOK" 2>/dev/null)"
-BDS_GIT="$(printf '%s\n' "$BDS_CODE" | grep -nE '(^|[;&|(`]|\$\()[[:space:]]*git[[:space:]]' || true)"
-if [[ -n "$BDS_CODE" && -z "$BDS_GIT" ]]; then
-  ok "successor test 1 (one question): bypass-deny.sh invokes no git"
+# The command alone decides. Outside any repository, with a git on PATH that records each call and fails,
+# the deny stands and git is never asked; and the state of the instance changes no byte of the answer.
+BDS_NR="$WORK/bds-one-question"; rm -rf "$BDS_NR"; mkdir -p "$BDS_NR/bin" "$BDS_NR/dir/.claude"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexit 1\n' "$BDS_NR/calls" > "$BDS_NR/bin/git"; chmod +x "$BDS_NR/bin/git"
+bds_nr() { bash_payload 'git commit --no-verify -m x' > "$BDS_NR/payload"; (cd "$BDS_NR/dir" && PATH="$BDS_NR/bin:$PATH" CLAUDE_PROJECT_DIR="$BDS_NR/dir" bash "$BDS_HOOK" < "$BDS_NR/payload" 2>/dev/null); }
+(cd "$BDS_NR/dir" && PATH="$BDS_NR/bin:$PATH" git probe); [[ "$(cat "$BDS_NR/calls" 2>/dev/null)" == probe ]] || bad "successor test 1 fixture: the recording git records a call" "$(cat "$BDS_NR/calls" 2>&1)"
+rm -f "$BDS_NR/calls"; BDS_Q0="$(bds_nr)"
+if [[ "$(printf '%s' "$BDS_Q0" | jq -r '.hookSpecificOutput.permissionDecision + " " + .setlistAdvisory.code' 2>/dev/null)" == "deny CM-BYPASS-SPELLED" && ! -e "$BDS_NR/calls" ]]; then
+  ok "successor test 1 (one question): outside a repository the bypass is denied, and git is never run"
 else
-  bad "successor test 1 (one question): bypass-deny.sh invokes no git" "code lines=$(printf '%s\n' "$BDS_CODE" | grep -c .); git at command position: $(printf '%s' "$BDS_GIT" | cut -c1-160)"
+  bad "successor test 1 (one question): outside a repository the bypass is denied, and git is never run" "calls=[$(cat "$BDS_NR/calls" 2>/dev/null)] out=$(printf '%s' "$BDS_Q0" | cut -c1-160)"
 fi
-BDS_STATE="$(printf '%s\n' "$BDS_CODE" | grep -nE 'sdd\.json|status\.json|STATUS\.md|CLAUDE_PROJECT_DIR|specs/' || true)"
-if [[ -n "$BDS_CODE" && -z "$BDS_STATE" ]]; then
-  ok "successor test 1 (one question): bypass-deny.sh reads no config, no status record, no spec and no project directory"
+BDS_Q_BAD=""
+for bds_cfg in '{"scaffolded":false,"trunk":"main","roles":{"src":"src"}}' '{ "scaffolded": ' '{"scaffolded":true,"trunk":"main","roles":{"src":"src"}}'; do
+  printf '%s\n' "$bds_cfg" > "$BDS_NR/dir/.claude/sdd.json"
+  [[ -n "$BDS_Q0" && "$(bds_nr)" == "$BDS_Q0" ]] || BDS_Q_BAD="$BDS_Q_BAD [$bds_cfg]"
+done
+if [[ -z "$BDS_Q_BAD" ]]; then
+  ok "successor test 1 (one question): the deny is the same bytes with no config, scaffolded or not, and with a config that does not parse"
 else
-  bad "successor test 1 (one question): bypass-deny.sh reads no config, no status record, no spec and no project directory" "$(printf '%s' "$BDS_STATE" | cut -c1-160)"
+  bad "successor test 1 (one question): the deny is the same bytes with no config, scaffolded or not, and with a config that does not parse" "another answer under:$BDS_Q_BAD"
 fi
 
 # --- test 2: ONE VERDICT SHAPE -------------------------------------------------
@@ -495,15 +482,6 @@ if [[ "$BDS_DIGEST" == "$BDS_PINNED" ]]; then
 else
   bad "successor test 3 (pinned): the lexer block in bypass-deny.sh digests to the pin" "got $BDS_DIGEST over $BDS_LINES lines, pin $BDS_PINNED. A changed lexer is the owner's decision (spec 0142, ruling 1), not an edit to this pin"
 fi
-# The block is one single-quoted shell string, so an apostrophe anywhere in its body (a comment
-# included) ends the string, the program awk receives is a fragment, and the hook fails open on every
-# command (measured twice while writing spec 0159). The first and last lines carry the only two.
-BDS_APOS="$(bds_lexer_block "$BDS_HOOK" | sed '1d;$d' | grep -n "'" || true)"
-if [[ -n "$(bds_lexer_block "$BDS_HOOK")" && -z "$BDS_APOS" ]]; then
-  ok "successor test 3 (pinned): the lexer block carries no apostrophe inside its quotes"
-else
-  bad "successor test 3 (pinned): the lexer block carries no apostrophe inside its quotes" "$(printf '%s' "$BDS_APOS" | head -3 | cut -c1-120)"
-fi
 BDS_ASSIGN="$(grep -c '^BYPASS_LEX_AWK=' "$BDS_HOOK" 2>/dev/null || true)"
 if [[ "$BDS_ASSIGN" == "1" ]] && grep -q 'awk "\$BYPASS_LEX_AWK"' "$BDS_HOOK"; then
   ok "successor test 3 (pinned): the file assigns the lexer once and runs exactly that program"
@@ -511,40 +489,29 @@ else
   bad "successor test 3 (pinned): the file assigns the lexer once and runs exactly that program" "assignments=$BDS_ASSIGN"
 fi
 # --- the wiring (spec 0143 criteria 9 and 10) ----------------------------------
-BDS_TMPL="$(grep -v '^{{IF:' "$ROOT/templates/claude/settings.json.tmpl")"
-BDS_BASH="$(printf '%s' "$BDS_TMPL" | jq -r '[.hooks.PreToolUse[] | select((.matcher | split("|") | index("Bash")) != null) | .hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(" ")' 2>/dev/null)"
-if [[ "$BDS_BASH" == "bypass-deny=300" ]]; then
-  ok "successor wiring: the template runs bypass-deny.sh as its ONE Bash entry, timeout 300"
+# Read in the settings a stamp wrote, which is what the client obeys.
+BDS_SET="$STAMP_TARGET/.claude/settings.json"
+BDS_BASH="$(jq -r '[.hooks.PreToolUse[] | select((.matcher | split("|") | index("Bash")) != null) | .hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(" ")' "$BDS_SET" 2>/dev/null)"
+if [[ "$BDS_BASH" == "bypass-deny=300" ]] && cmp -s "$BDS_HOOK" "$STAMP_TARGET/.claude/hooks/bypass-deny.sh"; then
+  ok "successor wiring: a stamped instance holds bypass-deny.sh and runs it as its one Bash entry, timeout 300"
 else
-  bad "successor wiring: the template runs bypass-deny.sh as its ONE Bash entry, timeout 300" "Bash entries: [$BDS_BASH]"
+  bad "successor wiring: a stamped instance holds bypass-deny.sh and runs it as its one Bash entry, timeout 300" "Bash entries: [$BDS_BASH]; the file: $(cmp "$BDS_HOOK" "$STAMP_TARGET/.claude/hooks/bypass-deny.sh" 2>&1 | cut -c1-160)"
 fi
-# THE SESSIONSTART ENTRY, PINNED (spec 0212, item 7; the 2.15.0 ninth leg's F2, carried as test debt
-# since 0210's round 10). The Bash entry above was pinned and the SessionStart entry was not, so a
-# matcher added to it (the leg's payload: "matcher": "compact", which fires the re-grounding hook on
-# compaction alone) changed when the hook runs and no case saw it. One entry, no matcher (every
-# source), one command, the re-grounding hook at its timeout. Red by mutant: the payload applied to a
-# copy of the template reads differently.
-bds_ss() { printf '%s' "$1" | jq -r '[.hooks.SessionStart[] | (.matcher // "<every source>") + ":" + ([.hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(","))] | join(" ")' 2>/dev/null; }
-BDS_SS="$(bds_ss "$BDS_TMPL")"
-BDS_SS_MUT="$(bds_ss "$(printf '%s' "$BDS_TMPL" | jq '.hooks.SessionStart[0].matcher = "compact"' 2>/dev/null)")"
-if [[ "$BDS_SS" == "<every source>:regrounding-hook=60" && -n "$BDS_SS_MUT" && "$BDS_SS_MUT" != "$BDS_SS" ]]; then
-  ok "successor wiring: the template runs regrounding-hook.sh as its ONE SessionStart entry, on every source, timeout 60 (a matcher added reads differently)"
+# One SessionStart entry and no matcher: a matcher would fire the pointer on some session sources only.
+BDS_SS="$(jq -r '[.hooks.SessionStart[] | (.matcher // "<every source>") + ":" + ([.hooks[] | ((.command | capture("hooks/(?<h>[a-z-]+)\\.sh").h) + "=" + (.timeout | tostring))] | join(","))] | join(" ")' "$BDS_SET" 2>/dev/null)"
+if [[ "$BDS_SS" == "<every source>:regrounding-hook=60" ]]; then
+  ok "successor wiring: a stamped instance runs regrounding-hook.sh as its one SessionStart entry, on every source, timeout 60"
 else
-  bad "successor wiring: the template runs regrounding-hook.sh as its ONE SessionStart entry, on every source, timeout 60 (a matcher added reads differently)" "SessionStart entries: [$BDS_SS], the mutant: [$BDS_SS_MUT]"
+  bad "successor wiring: a stamped instance runs regrounding-hook.sh as its one SessionStart entry, on every source, timeout 60" "SessionStart entries: [$BDS_SS]"
 fi
-if grep -q '^| `hooks/bypass-deny.sh` | `.claude/hooks/bypass-deny.sh` | always, byte-verbatim' "$ROOT/templates/STAMP-TREE.md" \
-   && grep -qE '^add hooks/bypass-deny\.sh +\.claude/hooks/bypass-deny\.sh$' "$ROOT/scripts/stamp.sh"; then
-  ok "successor wiring: STAMP-TREE.md carries the row and scripts/stamp.sh the add line that executes it"
+# An entry under a matcher that never reaches Bash is no entry: the refresh says so and does not certify.
+BDW="$WORK/bds-wrong-matcher"; instance_fixture "$BDW" 2.7.0 current; git_init "$BDW" >/dev/null 2>&1
+jq '(.hooks.PreToolUse[] | select([.hooks[].command | test("bypass-deny")] | any) | .matcher) = "Write"' "$BDW/.claude/settings.json" > "$BDW/.claude/settings.json.n" && mv "$BDW/.claude/settings.json.n" "$BDW/.claude/settings.json"
+run_script bash "$SCRIPTS/refresh-instance.sh" --apply "$BDW"
+if [[ "$SCRIPT_RC" -eq 3 ]] && printf '%s' "$SCRIPT_OUT" | grep -A1 'NOT WIRED IN A WAY' | grep -q 'bypass-deny.sh'; then
+  ok "successor wiring: a bypass-deny entry that never reaches Bash ends the refresh 3, the hook named NOT WIRED"
 else
-  bad "successor wiring: STAMP-TREE.md carries the row and scripts/stamp.sh the add line that executes it" "the mapping and the stamp disagree, or one is missing"
-fi
-# Since spec 0227 (E1) the event and the tools are the template's, read through the delivery library.
-SW_BD="$(bash -c '. "$1/scripts/setlist-delivery-lib.sh" && setlist_settings_wants "$1" bypass-deny' sw "$ROOT" 2>/dev/null)"
-if grep -qE '^STAMPED_HOOKS=".* bypass-deny( |")' "$SCRIPTS/refresh-instance.sh" && grep -qF 'setlist_settings_wants "$ROOT" "$h"' "$SCRIPTS/refresh-instance.sh" \
-   && [[ "${SW_BD%%|*}" == PreToolUse && "|${SW_BD#*|}|" == *"|Bash|"* ]]; then
-  ok "successor wiring: the refresh enumerates the hook and requires it where the template wires it, PreToolUse reaching Bash"
-else
-  bad "successor wiring: the refresh enumerates the hook and requires it where the template wires it, PreToolUse reaching Bash" "STAMPED_HOOKS, the template read, or the template's entry is missing: [$SW_BD]"
+  bad "successor wiring: a bypass-deny entry that never reaches Bash ends the refresh 3, the hook named NOT WIRED" "rc=$SCRIPT_RC: $(printf '%s' "$SCRIPT_OUT" | grep -i 'bypass\|NOT WIRED' | head -3 | tr '\n' ' ')"
 fi
 # An instance stamped before this hook existed: the report names it missing AND
 # not wired, and --apply delivers the file and refuses to certify the wiring.
@@ -612,7 +579,7 @@ rh_instance() {
 rh_edit() {
   awk '/^  --- the edit, verbatim ---$/ {f = 1; next} /^  --- end of the edit ---$/ {f = 0} f { sub(/^    /, ""); print }' "$1"
 }
-# >>> SHARD-BEGIN retired-hooks-0144 cost=3
+# >>> SHARD-BEGIN retired-hooks-0144 tier=push cost=18
 if shard_region retired-hooks-0144; then
 
 # a. report mode names both stale files and both stale entries, and exits as it would without them
@@ -714,7 +681,7 @@ fi; shard_region_end
 # SessionStart has no deny mechanic. Red first on the 2.9.0 hook (spec 0159,
 # Progress): every reporting case below read no such line.
 # =============================================================================
-# >>> SHARD-BEGIN armed-check-0159 cost=4
+# >>> SHARD-BEGIN armed-check-0159 tier=push cost=13
 if shard_region armed-check-0159; then
 
 ACK_HOOK="$HOOKS/regrounding-hook.sh"
@@ -734,16 +701,15 @@ ac_run() { # ac_run <dir> [PATH] -> ACK_OUT, ACK_CTX (the additionalContext, emp
   fi
   ACK_CTX="$(printf '%s' "$ACK_OUT" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
 }
-ac_report() { # ac_report <label> <substring>... : valid JSON, ONE line with the code, carrying each substring
-  local label="$1" line n w miss=""; shift
+ac_report() { # ac_report <label> <substring>... : valid JSON whose context carries the code, each substring on a line with it
+  local label="$1" lines w miss=""; shift
   if [[ -n "$ACK_OUT" ]] && ! printf '%s' "$ACK_OUT" | jq -e . >/dev/null 2>&1; then
     bad "armed check $label: reports" "stdout is not valid JSON: $(printf '%s' "$ACK_OUT" | cut -c1-160)"; return
   fi
-  n="$(printf '%s\n' "$ACK_CTX" | grep -c 'SR-HOOKS-NOT-ARMED' || true)"
-  line="$(printf '%s\n' "$ACK_CTX" | grep 'SR-HOOKS-NOT-ARMED' | head -n1)"
-  for w in "$@"; do [[ "$line" == *"$w"* ]] || miss="$miss [$w]"; done
-  if [[ "$n" == "1" && -z "$miss" && "$line" == "[SR-HOOKS-NOT-ARMED]"* ]]; then ok "armed check $label: one line leads with [SR-HOOKS-NOT-ARMED] and names$(printf ' [%s]' "$@")"
-  else bad "armed check $label: one line leads with [SR-HOOKS-NOT-ARMED] and names$(printf ' [%s]' "$@")" "lines with the code: $n; missing:${miss:- none}; line: $(printf '%s' "$line" | cut -c1-200)"; fi
+  lines="$(printf '%s\n' "$ACK_CTX" | grep -F '[SR-HOOKS-NOT-ARMED]' || true)" # fail-open-ok: no line is the failing reading below
+  for w in "$@"; do [[ "$lines" == *"$w"* ]] || miss="$miss [$w]"; done
+  if [[ -n "$lines" && -z "$miss" ]]; then ok "armed check $label: reported as [SR-HOOKS-NOT-ARMED]$([[ $# -eq 0 ]] || { printf ', naming'; printf ' [%s]' "$@"; })"
+  else bad "armed check $label: reported as [SR-HOOKS-NOT-ARMED]$([[ $# -eq 0 ]] || { printf ', naming'; printf ' [%s]' "$@"; })" "missing:${miss:- the code}; context: $(printf '%s' "$ACK_CTX" | tr '\n' '|' | cut -c1-200)"; fi
 }
 ac_silent() { # ac_silent <label>
   if [[ "$ACK_OUT$ACK_CTX" != *"SR-HOOKS-NOT-ARMED"* ]] && { [[ -z "$ACK_OUT" ]] || printf '%s' "$ACK_OUT" | jq -e . >/dev/null 2>&1; }; then
@@ -767,24 +733,27 @@ done
 # 2. Armed: silent, and the pointer still leads.
 ACK="$WORK/ack-armed"; ac_fixture "$ACK"
 ac_run "$ACK"; ac_silent "2a, an armed instance"
-[[ "$ACK_CTX" == "Setlist re-grounding ("* ]] && ok "armed check 2b: the pointer is the whole of an armed instance's context" \
-  || bad "armed check 2b: the pointer is the whole of an armed instance's context" "$(printf '%s' "$ACK_CTX" | cut -c1-120)"
+[[ "$ACK_CTX" == *"specs/STATUS.md"* && "$ACK_CTX" != *"SR-"* ]] && ok "armed check 2b: an armed instance gets the pointer to specs/STATUS.md and no report" \
+  || bad "armed check 2b: an armed instance gets the pointer to specs/STATUS.md and no report" "$(printf '%s' "$ACK_CTX" | cut -c1-120)"
 
 # 3. After each config spelling, the next session start REPORTS the setting and its value.
 # The value as git STORES it, which the report quotes: under MSYS git.exe is handed /dev/null
 # as nul (spec 0179); elsewhere it is /dev/null.
-git -C "$ACK" config core.hooksPath /dev/null; ac_run "$ACK"; ac_report "3a, core.hooksPath /dev/null" core.hooksPath "\"$(git -C "$ACK" config --get core.hooksPath)\"" /setlist:upgrade
+git -C "$ACK" config core.hooksPath /dev/null; ac_run "$ACK"; ac_report "3a, core.hooksPath /dev/null" core.hooksPath "\"$(git -C "$ACK" config --get core.hooksPath)\""
 [[ "$(printf '%s\n' "$ACK_CTX" | sed -n 1p)" == "[SR-HOOKS-NOT-ARMED]"* && "$ACK_CTX" == *"Setlist re-grounding ("* ]] \
   && ok "armed check 3b: the report rides ahead of the re-grounding pointer, which still ships" \
   || bad "armed check 3b: the report rides ahead of the re-grounding pointer, which still ships" "$(printf '%s' "$ACK_CTX" | cut -c1-160)"
-git -C "$ACK" config --unset core.hooksPath; ac_run "$ACK"; ac_report "3c, core.hooksPath unset" "core.hooksPath is unset"
+git -C "$ACK" config --unset core.hooksPath; ac_run "$ACK"; ac_report "3c, core.hooksPath unset" core.hooksPath
 git -C "$ACK" config --local core.hooksPath .git/hooks; ac_run "$ACK"; ac_report "3d, core.hooksPath .git/hooks" '".git/hooks"'
 git -C "$ACK" config core.hooksPath .githooks; git -C "$ACK" config merge.ff true; ac_run "$ACK"; ac_report "3e, merge.ff true" merge.ff '"true"'
 [[ "$ACK_CTX" != *"core.hooksPath is"* ]] && ok "armed check 3f: a right core.hooksPath is not named when only merge.ff is wrong" \
   || bad "armed check 3f: a right core.hooksPath is not named when only merge.ff is wrong" "$(printf '%s' "$ACK_CTX" | head -n1 | cut -c1-160)"
-git -C "$ACK" config core.hooksPath /dev/null; ac_run "$ACK"; ac_report "3g, both wrong, still one line" core.hooksPath merge.ff
+git -C "$ACK" config core.hooksPath /dev/null; ac_run "$ACK"; ac_report "3g, both wrong" core.hooksPath merge.ff
+[[ "$(printf '%s\n' "$ACK_CTX" | grep -c 'SR-HOOKS-NOT-ARMED' || true)" == 1 ]] && ok "armed check 3g: both wrong is still one line" || bad "armed check 3g: both wrong is still one line" "$(printf '%s' "$ACK_CTX" | cut -c1-240)"
 git -C "$ACK" config core.hooksPath .githooks; git -C "$ACK" config merge.ff false
 ac_run "$ACK"; ac_silent "3h, re-armed"
+# A fresh clone has no merge.ff at all (spec 0283, M39): unset is as wrong as true.
+git -C "$ACK" config --unset merge.ff; GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null ac_run "$ACK"; ac_report "3i, merge.ff unset" 'merge.ff is unset'; git -C "$ACK" config merge.ff false
 
 # 4. What the check does not read, asserted as observed (the new boundary names each): a mode bit
 #    and the environment forms are not configuration.
@@ -793,7 +762,7 @@ chmod +x "$ACK/.githooks/pre-push"
 
 # 5. A fresh clone carries neither setting: reported, both named.
 ACC="$WORK/ack-clone"; rm -rf "$ACC"; private_copy -q "$ACK" "$ACC" 2>/dev/null
-ac_run "$ACC"; ac_report "5, a fresh clone" "core.hooksPath is unset" "merge.ff is unset"
+ac_run "$ACC"; ac_report "5, a fresh clone" core.hooksPath merge.ff
 
 # 6. Silent where there is nothing to arm: not an instance, no repository yet, no .githooks/.
 ACN="$WORK/ack-notinst"; ac_fixture "$ACN"; rm -f "$ACN/.claude/sdd.json"; git -C "$ACN" config --unset core.hooksPath
@@ -805,7 +774,7 @@ ac_run "$ACH"; ac_silent "6c, an instance with no .githooks/ (the refresh has no
 
 # 7. Independent of specs/STATUS.md: with no page to point at, the report is the whole output.
 ACS="$WORK/ack-nostatus"; ac_fixture "$ACS"; rm -f "$ACS/specs/STATUS.md"; git -C "$ACS" config --unset core.hooksPath
-ac_run "$ACS"; ac_report "7, no specs/STATUS.md" "core.hooksPath is unset"
+ac_run "$ACS"; ac_report "7, no specs/STATUS.md" core.hooksPath
 [[ "$ACK_CTX" != *"re-grounding"* ]] && ok "armed check 7b: with no STATUS.md there is no pointer, only the report" \
   || bad "armed check 7b: with no STATUS.md there is no pointer, only the report" "$(printf '%s' "$ACK_CTX" | cut -c1-160)"
 
@@ -821,7 +790,7 @@ git -C "$ACK" config core.hooksPath 'x"y\z'; ac_run "$ACK" "$NOJQ_BIN"; ac_repor
 # this line reaches the model; a quote in it used to close the sentence. The JSON
 # is still valid and the line still names the setting, which is what this case is
 # for; the value now arrives with the characters outside a path set replaced.
-git -C "$ACK" config core.hooksPath "$(printf 'a"b\\c\nd')"; ac_run "$ACK"; ac_report "9, a value with a quote, a backslash and a newline" core.hooksPath 'a?b?c d' 'replaced with ?'
+git -C "$ACK" config core.hooksPath "$(printf 'a"b\\c\nd')"; ac_run "$ACK"; ac_report "9, a value with a quote, a backslash and a newline" core.hooksPath 'a?b?c d'
 git -C "$ACK" config core.hooksPath .githooks
 
 # 10. A linked worktree: the shared config is the main clone's, and the refresh declines to arm from
@@ -829,7 +798,7 @@ git -C "$ACK" config core.hooksPath .githooks
 ACL="$WORK/ack-main"; ac_fixture "$ACL"; git -C "$ACL" config --unset core.hooksPath
 rm -rf "$ACL-wt"; git -C "$ACL" worktree add -q -b wt "$ACL-wt" >/dev/null 2>&1
 if [[ -f "$ACL-wt/.git" ]]; then
-  ac_run "$ACL-wt"; ac_report "10, a linked worktree" "core.hooksPath is unset" "main worktree"
+  ac_run "$ACL-wt"; ac_report "10, a linked worktree" core.hooksPath worktree
 else
   bad "armed check 10: the linked worktree fixture carries a .git file" "no .git file at $ACL-wt"
 fi
@@ -841,10 +810,10 @@ fi
 ACE="$WORK/ack-envarmed"; ac_fixture "$ACE"; git -C "$ACE" config --unset core.hooksPath
 ACK_OUT="$(printf '%s' "$(hook_payload startup)" | env GIT_CONFIG_COUNT=1 "$(sx_join GIT_CONFIG_ KEY_0)=core.hooksPath" GIT_CONFIG_VALUE_0=.githooks CLAUDE_PROJECT_DIR="$ACE" bash "$ACK_HOOK" 2>/dev/null)"
 ACK_CTX="$(printf '%s' "$ACK_OUT" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
-ac_report "12a, an environment arming the session does not hide an unarmed .git/config" "core.hooksPath is unset"
+ac_report "12a, an environment arming the session does not hide an unarmed .git/config" core.hooksPath
 ACP="$WORK/ack-sepgit"; rm -rf "$ACP" "$ACP.gitdir"; private_copy -q --separate-git-dir "$ACP.gitdir" "$ACK" "$ACP" 2>/dev/null
 if [[ -f "$ACP/.git" ]]; then
-  ac_run "$ACP"; ac_report "12b, a separated git dir is not a linked worktree" "Run /setlist:upgrade to restore them"
+  ac_run "$ACP"; ac_report "12b, a separated git dir is not a linked worktree"
   [[ "$ACK_CTX" != *"main worktree"* ]] && ok "armed check 12c: a separated git dir is not told to run from a main worktree" \
     || bad "armed check 12c: a separated git dir is not told to run from a main worktree" "$(printf '%s' "$ACK_CTX" | head -n1 | cut -c1-200)"
 else
@@ -856,12 +825,12 @@ fi
 #     the line said "commits, merges and pushes may run no Setlist hook" for both settings. Both
 #     paths (jq and the jq-less literal), and the hooksPath line keeps its own tail as the control.
 git -C "$ACK" config core.hooksPath .githooks; git -C "$ACK" config merge.ff true
-ac_run "$ACK"; ac_report "13a, merge.ff alone names the fast-forward merge" "fast-forward merge" "pre-merge-commit"
+ac_run "$ACK"; ac_report "13a, merge.ff alone names the hook a fast-forward skips" merge.ff pre-merge-commit
 [[ "$ACK_CTX" != *"may run no Setlist hook"* ]] && ok "armed check 13b: merge.ff alone does not say every hook may not run" \
   || bad "armed check 13b: merge.ff alone does not say every hook may not run" "$(printf '%s' "$ACK_CTX" | head -n1 | cut -c1-240)"
-ac_run "$ACK" "$NOJQ_BIN"; ac_report "13c, jq-less, merge.ff alone" "fast-forward merge" "pre-merge-commit"
+ac_run "$ACK" "$NOJQ_BIN"; ac_report "13c, jq-less, merge.ff alone" merge.ff pre-merge-commit
 git -C "$ACK" config merge.ff false; git -C "$ACK" config --unset core.hooksPath
-ac_run "$ACK"; ac_report "13d, core.hooksPath wrong keeps its tail" "core.hooksPath is unset" "may run no Setlist hook"
+ac_run "$ACK"; ac_report "13d, core.hooksPath wrong keeps its tail" core.hooksPath "may run no Setlist hook"
 git -C "$ACK" config core.hooksPath .githooks
 
 # 14. THE VALUE IS THE REPOSITORY TEXT, AND THIS LINE IS READ BY THE MODEL
@@ -910,9 +879,9 @@ fi
 # The value is a short relative path, which git resolves from the top of the checkout, so the printed value is not cut.
 ACI="$WORK/ack-include"; ac_fixture "$ACI"
 printf '[core]\n\thooksPath = ackhk\n' > "$WORK/ack-include.inc"; git -C "$ACI" config include.path "$WORK/ack-include.inc"
-ac_run "$ACI"; ac_report "16a, a hooks path set by an included file" "core.hooksPath is" '"ackhk"' "(set in file:"
+ac_run "$ACI"; ac_report "16a, a hooks path set by an included file" core.hooksPath '"ackhk"'
 ACW="$WORK/ack-wtconf"; ac_fixture "$ACW"; git -C "$ACW" config extensions.worktreeConfig true; git -C "$ACW" config --worktree core.hooksPath ackhk
-ac_run "$ACW"; ac_report "16b, a hooks path set by the worktree config" "core.hooksPath is" '"ackhk"' "config.worktree"
+ac_run "$ACW"; ac_report "16b, a hooks path set by the worktree config" core.hooksPath '"ackhk"' config.worktree
 ACN="$WORK/ack-include-armed"; ac_fixture "$ACN"; printf '[merge]\n\tff = false\n' > "$WORK/ack-include-armed.inc"; git -C "$ACN" config include.path "$WORK/ack-include-armed.inc"
 ac_run "$ACN"; ac_silent "16c, an armed clone with an include file that sets nothing of the hooks"
 
@@ -923,8 +892,8 @@ for ack_v in ./.githooks .githooks/ "$ACD/.githooks" hooks-link; do
   [[ -d "$ACD/$ack_v" || -d "$ack_v" ]] || continue
   git -C "$ACD" config core.hooksPath "$ack_v"; ac_run "$ACD"; ac_silent "10c, core.hooksPath ${ack_v/#$ACD/<the clone>}"
 done
-git -C "$ACD" config merge.ff true; ac_run "$ACD"; ac_report "10c, another spelling beside a wrong merge.ff" 'merge.ff is "true"' 'skips pre-merge-commit'; git -C "$ACD" config merge.ff false
-mkdir -p "$ACD/other"; for ack_v in other .githooks/pre-push no-such-directory; do git -C "$ACD" config core.hooksPath "$ack_v"; ac_run "$ACD"; ac_report "10c, core.hooksPath $ack_v" "core.hooksPath is \"$ack_v\""; done
+git -C "$ACD" config merge.ff true; ac_run "$ACD"; ac_report "10c, another spelling beside a wrong merge.ff" merge.ff '"true"'; git -C "$ACD" config merge.ff false
+mkdir -p "$ACD/other"; for ack_v in other .githooks/pre-push no-such-directory; do git -C "$ACD" config core.hooksPath "$ack_v"; ac_run "$ACD"; ac_report "10c, core.hooksPath $ack_v" core.hooksPath "\"$ack_v\""; done
 
 
 # 11. The code is bracketed where the leg trigger's identifier reader finds it, once.

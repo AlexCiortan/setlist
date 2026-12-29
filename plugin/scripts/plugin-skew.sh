@@ -1,36 +1,7 @@
 #!/usr/bin/env bash
-# Session-versus-plugin skew: is the plugin tree this session is bound to the
-# newest one present in the plugin cache?
-#
-# Usage: plugin-skew.sh [tree-dir]     (default: the tree this script lives in)
-#
-# Why this exists (backlog item 21, second field occurrence). A session binds
-# its plugin tree at session start, and the cache keeps every installed version
-# side by side as <cache>/<marketplace>/<plugin>/<version>/. After a marketplace
-# update, a session opened before it stays on the old tree and reports that
-# version as it is, having no way to know a newer one arrived. In the field that
-# session read the OLD upgrade instructions and would have refreshed an instance
-# from the OLD hook bytes while reporting an upgrade. The document that would
-# have warned about the situation was itself the stale thing.
-#
-# Exit codes, and the deliberate asymmetry between them:
-#   0  no skew: sibling trees were found and none is newer than this one.
-#   1  SKEW: a newer tree is demonstrably present. Callers refuse on this.
-#   2  unverified: no sibling trees to compare against. A local checkout and a
-#      single-version cache both look like this, so this is the normal state
-#      outside the cache and callers must NOT refuse on it, only report it.
-#      Refusing here would make the plugin unusable from a working checkout,
-#      which is how a safety check turns into a habit of bypassing safety
-#      checks. The refusal that protects the instance is the DIRECTION check in
-#      refresh-instance.sh, which does refuse when undeterminable.
-#
-# No check here can prove the marketplace holds nothing newer; the true claim
-# is about the trees present locally, and the output says only that.
 
 set -u
 
-# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
-# the refusal prints fixed text with its code and its Next line, and no value.
 __say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
 # shellcheck disable=SC2034  # read by the library guard
 SLH_READERS_ONLY=$$
@@ -56,7 +27,6 @@ fi
 TREE="$(cd "$TREE" && pwd)"
 
 # fail-open-ok: an undeterminable version is checked immediately below and
-# reported as UNVERIFIED (exit 2), which callers must not treat as clean.
 CURRENT="$(bash "$VER_TOOL" "$TREE" 2>/dev/null || true)"
 # fail-open-ok: same, handled by the emptiness check below.
 NAME="$(bash "$VER_TOOL" --name "$TREE" 2>/dev/null || true)"
@@ -65,11 +35,6 @@ if [[ -z "$CURRENT" || -z "$NAME" ]]; then
   exit 2
 fi
 
-# Sibling trees: the cache lays versions out beside each other under the
-# plugin directory. A neighbour counts only if it declares the SAME plugin
-# name: run from a working checkout, the neighbours are unrelated repositories,
-# and comparing their versions produced a confident false SKEW the first time
-# this script was pointed at one.
 PARENT="$(dirname "$TREE")"
 EXAMINED=0
 NEWEST="$CURRENT"
@@ -82,7 +47,6 @@ for candidate in "$PARENT"/*; do
   candidate="$(cd "$candidate" && pwd)"
   [[ "$candidate" == "$TREE" ]] && continue
   # fail-open-ok: an unreadable neighbour cannot be shown to be a NEWER tree
-  # of this same plugin, and skipping it is the conservative reading.
   [[ "$(bash "$VER_TOOL" --name "$candidate" 2>/dev/null || true)" == "$NAME" ]] || continue
   EXAMINED=$((EXAMINED + 1))
   # fail-open-ok: same; an unparseable candidate cannot outrank this tree.
@@ -97,11 +61,27 @@ for candidate in "$PARENT"/*; do
   fi
 done
 
-# Coverage before result (backlog item 19): a check that compared against
-# nothing must never read as a clean bill of health.
+FORMER_NOTE=""
+if [[ "$(basename "$PARENT")" == "$NAME" ]]; then
+  for former in setlist sdd-framework sdd; do
+    [[ "$former" != "$NAME" ]] || continue
+    held=""
+    for candidate in "$(dirname "$PARENT")/$former"/*; do
+      [[ -f "$candidate/.claude-plugin/plugin.json" ]] || continue
+      # fail-open-ok: a manifest that cannot be read declares no name, and the tree is then not named here
+      [[ "$(bash "$VER_TOOL" --name "$candidate" 2>/dev/null || true)" == "$former" ]] || continue
+      # fail-open-ok: a tree with no readable version is still named, without one
+      found="$(bash "$VER_TOOL" "$candidate" 2>/dev/null || true)"
+      held="$held${held:+, }${found:-no readable version}"
+    done
+    [[ -z "$held" ]] || FORMER_NOTE="${FORMER_NOTE}Note: the plugin cache still holds this plugin under its former name $former ($held), at $(dirname "$PARENT")/$former. It was not compared."$'\n'
+  done
+fi
+
 if [[ "$EXAMINED" -eq 0 ]]; then
   printf 'Plugin %s (%s), from %s.\n' "$CURRENT" "$NAME" "$TREE"
   printf 'No other %s trees sit beside it, so this check cannot prove the session is on the newest available plugin (a working checkout and a single-version cache both look like this). Unverified, not clean.\n' "$NAME"
+  printf '%s' "$FORMER_NOTE"
   exit 2
 fi
 
@@ -110,6 +90,7 @@ if [[ "$NEWEST_PATH" != "$TREE" ]]; then
     "$CURRENT" "$TREE" "$NEWEST" "$NEWEST_PATH"
   printf 'A session binds its plugin tree at session start, and /reload-plugins rebinds only the session that runs it, so this session cannot act on %s: its skills, templates, and hook bytes are all the %s ones. Restart the session before refreshing or upgrading anything.\n' \
     "$NEWEST" "$CURRENT"
+  printf '%s' "$FORMER_NOTE"
   exit 1
 fi
 
@@ -118,4 +99,5 @@ printf 'Plugin %s, from %s. Newest of the %d tree(s) present in the plugin cache
 if [[ "$UNREADABLE" -gt 0 ]]; then
   printf 'Note: %d neighbouring tree(s) declared no readable version and were not compared.\n' "$UNREADABLE"
 fi
+printf '%s' "$FORMER_NOTE"
 exit 0

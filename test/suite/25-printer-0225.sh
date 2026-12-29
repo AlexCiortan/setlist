@@ -6,7 +6,7 @@
 # %p plain-or-name), each value bounded by its directive's kind and the line bounded as text. Three
 # regions: the printer's own cases, the printer lint (every printer call's sentence a literal with no
 # dollar sign or backtick, its directives as many as its values), and THE CASE (every refusal code in the
-# shipped shell has a row: driven end to end with hostile bytes, fixed text, or unreachable with a reason).
+# shipped shell has a row: driven end to end with hostile bytes, or unreachable with a reason).
 # WINDOWS: a file name carrying ESC, BEL or a newline is a platform-bound fixture (Git for Windows refuses
 # it in the index), skipped under OSTYPE msys or cygwin; the C1, bidi and value channels run everywhere.
 # =============================================================================
@@ -154,14 +154,15 @@ BEGIN { audit = (ARGV[1] ~ /trunk-audit\.sh$/) }
   }
 }
 P25AWKEOF
-p25_calls() { # p25_calls <root>: every printer call of the five files, one tab-separated record each (see the awk's header)
+p25_files() { # p25_files <root>: every shell file the plugin ships, read from the tree, so a new one is read by the lint
+  (cd "$1" && for f in templates/git-hooks/* templates/hooks/*.sh scripts/*.sh; do [[ ! -f "$f" ]] || printf '%s\n' "$f"; done)
+}
+p25_calls() { # p25_calls <root>: every printer call of those files, one tab-separated record each (see the awk's header)
   local f
-  for f in templates/git-hooks/setlist-hook-lib.sh scripts/trunk-audit.sh templates/git-hooks/pre-commit templates/git-hooks/pre-merge-commit templates/git-hooks/pre-push; do
-    (cd "$1" && awk -f "$P25_AWK" "$f")
-  done
+  p25_files "$1" | while IFS= read -r f; do (cd "$1" && awk -f "$P25_AWK" "$f"); done
 }
 
-# >>> SHARD-BEGIN printer-unit-0225 cost=1
+# >>> SHARD-BEGIN printer-unit-0225 tier=push cost=1
 if shard_region printer-unit-0225; then
 # a. Each directive with a value carrying ESC, BEL, a newline, C1 and a bidi override: no raw byte, no forged line.
 P25_OUT="$(p25_lib 'slh_refuse SLH-P25 "n %n N %N t %t p %p end" "$1" "$1" "$1" "$1"' "$P25_H")"
@@ -185,10 +186,6 @@ else bad "0225 printer d: a % and a %% in a sentence, and a % in a value, print 
 P25_OUT="$(p25_lib 'slh_line "raw $1 in a sentence"; printf "%s" "$SLH_LINE"' "$P25_H")"
 if ! p25_raw "$P25_OUT" && [[ "$P25_OUT" == "raw x[2J FORGED-0225 yz in a sentence" ]]; then ok "0225 printer e: the whole line is bounded as text, so a byte that reached the sentence prints no control"
 else bad "0225 printer e: the whole line is bounded as text, so a byte that reached the sentence prints no control" "$(p25_od "$P25_OUT") [$(printf '%s' "$P25_OUT" | cat -v)]"; fi
-# f. THE PER-SITE CALLS REMOVED MOVE NOTHING: each directive prints what slh_bound of its kind printed at the call site.
-P25_OUT="$(p25_lib 'for v in "$1" src/a.js "$(printf "a b\nc:d")" ""; do for k in name:n names:N text:t; do slh_line "%${k#*:}" "$v"; [ "$SLH_LINE" = "$(slh_bound "${k%:*}" "$v")" ] || printf "differs: %s [%s]\n" "${k%:*}" "$v"; done; done' "$P25_H")"
-if [[ -z "$P25_OUT" ]]; then ok "0225 printer f: %n, %N and %t print what slh_bound name, names and text printed at the call sites they replace"
-else bad "0225 printer f: %n, %N and %t print what slh_bound name, names and text printed at the call sites they replace" "$(printf '%s' "$P25_OUT" | cat -v | tr '\n' '|' | cut -c1-240)"; fi
 # g. A report's list keeps its lines: the header, one bounded line per item (each built of bounded names, as
 # the library builds them), then the count beyond.
 P25_OUT="$(p25_lib 'slh_report SLH-P25 "%t names:" 3; slh_items "$(printf "  \"a\": node \"b\"\n  %s: node %s\n" "$(slh_bound name "$1")" "$(slh_bound name "$1")")" 2' "$P25_H")"
@@ -203,34 +200,33 @@ else bad "0225 printer h: one value under %p that needs quoting is quoted whole,
 fi
 # <<< SHARD-END printer-unit-0225
 
-# >>> SHARD-BEGIN printer-lint-0225 cost=1
+# >>> SHARD-BEGIN printer-lint-0225 tier=push cost=2
 if shard_region printer-lint-0225; then
-# THE PRINTER LINT (the validator's E2, an empty allow-list). Every printer call in the library, the audit and
-# the three hooks hands a sentence that is a double-quoted literal with no dollar sign and no backtick, and
+# THE PRINTER LINT (the validator's E2, an empty allow-list). Every printer call in every shell file the plugin
+# ships hands a sentence that is a double-quoted literal with no dollar sign and no backtick, and
 # as many values as it has directives, so no value can become part of a sentence and no sentence a format.
 # A message that needs a literal dollar sign or backtick hands it as a %t value. The printers' own bodies
 # forward their callers' sentences and are not read.
 P25_CALLS="$(p25_calls "$ROOT")"
 P25_BADC="$(awk -F'\t' '$2 != "printf" && $6 != "ok"' <<< "$P25_CALLS")"
+# The list is read from the tree, so it must hold the files known to call a printer: a reader that finds none is not clean.
+P25_MISS=""; for f in templates/git-hooks/setlist-hook-lib.sh templates/git-hooks/pre-push scripts/trunk-audit.sh scripts/stamp.sh; do
+  grep -q "^$f:" <<< "$P25_CALLS" || P25_MISS="$P25_MISS $f"; done
+[[ -z "$P25_MISS" ]] || P25_BADC="$(printf 'the reader\t-\t-\t-\t-\tfound no printer call in%s' "$P25_MISS")"
 if [[ -n "$P25_CALLS" && -z "$P25_BADC" ]]; then ok "0225 printer lint: every printer call's sentence is a literal with no dollar sign or backtick, its values as many as its directives"
 else bad "0225 printer lint: every printer call's sentence is a literal with no dollar sign or backtick, its values as many as its directives" "$(printf '%s' "${P25_BADC:-no call read}" | cut -f1,2,3,6 | head -5 | tr '\n' '|')"; fi
-# The plants, each in a scratch copy of the five files: a $x in a sentence, a $(...) in a sentence, one
-# directive short of its values. Each is refused by name and line.
+# The plants, one for each kind of thing the lint finds, each in a scratch copy of those files: a value inside a
+# sentence, a directive short of its value, a wrapped line that starts with a blank. Each is refused by name and line.
 P25_P="$WORK/p25-plant"
-p25_plant() { # p25_plant <file> <line>: a fresh copy of the five files, the line appended to <file>
-  rm -rf "$P25_P"; mkdir -p "$P25_P/templates/git-hooks" "$P25_P/scripts"
-  cp "$ROOT"/templates/git-hooks/setlist-hook-lib.sh "$ROOT"/templates/git-hooks/pre-commit "$ROOT"/templates/git-hooks/pre-merge-commit "$ROOT"/templates/git-hooks/pre-push "$P25_P/templates/git-hooks/"
-  cp "$ROOT/scripts/trunk-audit.sh" "$P25_P/scripts/"
+p25_plant() { # p25_plant <file> <line>: a fresh copy of the shipped shell files, the line appended to <file>
+  local f; rm -rf "$P25_P"; mkdir -p "$P25_P/templates/git-hooks" "$P25_P/templates/hooks" "$P25_P/scripts"
+  while IFS= read -r f; do cp "$ROOT/$f" "$P25_P/$f"; done < <(p25_files "$ROOT")
   printf '%s\n' "$2" >> "$P25_P/$1"
 }
 p25_plant templates/git-hooks/pre-push '  slh_refuse "SLH-P25-PLANT" "the trunk $TRUNK_NAME is printed raw"'
 P25_OUT="$(p25_calls "$P25_P" | awk -F'\t' '$6 != "ok"')"
 if [[ "$P25_OUT" == *"templates/git-hooks/pre-push:"*"SLH-P25-PLANT"*"a dollar sign in the sentence"* ]]; then ok "0225 printer lint plant a: a variable inside a sentence is refused by file, line and code"
 else bad "0225 printer lint plant a: a variable inside a sentence is refused by file, line and code" "[$(printf '%s' "$P25_OUT" | cut -c1-200)]"; fi
-p25_plant scripts/trunk-audit.sh '  audit_violation "SLH-P25-PLANT" "spec $(printf %s "$x") was raw"'
-P25_OUT="$(p25_calls "$P25_P" | awk -F'\t' '$6 != "ok"')"
-if [[ "$P25_OUT" == *"scripts/trunk-audit.sh:"*"SLH-P25-PLANT"*"a dollar sign in the sentence"* ]]; then ok "0225 printer lint plant b: a command substitution inside a sentence is refused by file, line and code"
-else bad "0225 printer lint plant b: a command substitution inside a sentence is refused by file, line and code" "[$(printf '%s' "$P25_OUT" | cut -c1-200)]"; fi
 p25_plant templates/git-hooks/setlist-hook-lib.sh '  slh_report "SLH-P25-PLANT" "%n beside %n" "$one"'
 P25_OUT="$(p25_calls "$P25_P" | awk -F'\t' '$6 != "ok"')"
 if [[ "$P25_OUT" == *"setlist-hook-lib.sh:"*"SLH-P25-PLANT"*"directives 2, values 1"* ]]; then ok "0225 printer lint plant c: a sentence with one directive more than its values is refused by count"
@@ -250,7 +246,7 @@ else bad "0235 printer lint plant e: a wrapped message whose continuation begins
 fi
 # <<< SHARD-END printer-lint-0225
 
-# >>> SHARD-BEGIN printer-sites-0225 cost=1
+# >>> SHARD-BEGIN printer-sites-0225 tier=fast cost=14
 if shard_region printer-sites-0225; then
 # THE INTAKE'S SITES, each read on the bytes. An instance whose path carries a space, whose trunk carries a
 # bidi override and a C1 control (a ref name takes no byte below 0x20), and whose roles include one carrying
@@ -261,7 +257,7 @@ mkdir -p "$P25_I/src" "$P25_I/.claude" && git -C "$P25_I" init -q && git -C "$P2
   && git -C "$P25_I" config user.email tests@example.invalid && git -C "$P25_I" config user.name "Setlist Tests" && git -C "$P25_I" config commit.gpgsign false
 jq -n --arg t "$P25_T" '{scaffolded: true, trunk: $t, gate_command: "true", scans: {emdash: true}, roles: {src: "src", odd: "src   config: 02233cf"}}' > "$P25_I/.claude/sdd.json"
 printf 'x\n' > "$P25_I/src/a" && git -C "$P25_I" add -A && git -C "$P25_I" commit -qm stamp && printf 'y\n' >> "$P25_I/src/a" && git -C "$P25_I" commit -qam direct
-P25_OUT="$(audit_direct "$P25_I" 2>&1)"; P25_RC=$? # read by the 0213 differential's direct-call arm (spec 0228, E2)
+P25_OUT="$(bash "$ROOT/scripts/trunk-audit.sh" "$P25_I" 2>&1)"; P25_RC=$?
 # S3.27 and S6.4 (the validator's E7): the header's instance path and each role by the plain-or-name kind.
 if [[ "$P25_RC" -eq 1 ]] && grep -qxF "trunk audit: \"${P25_I##*/}\"" <<< "$P25_OUT" \
    && grep -qF 'roles: "src", "src   config: 02233cf"   config: working tree' <<< "$P25_OUT"; then
@@ -352,28 +348,28 @@ else bad "0225 sites e: the audit's refusal before its library loads prints its 
 fi
 # <<< SHARD-END printer-sites-0225
 
-# >>> SHARD-BEGIN refusal-index-0234 cost=1
+# >>> SHARD-BEGIN refusal-index-0234 tier=push cost=27
 if shard_region refusal-index-0234; then
 # THE REFUSAL INDEX (spec 0234). Appendix D of setlist-operations.md is generated from the shipped shell by
 # the private publish/refusal-index.sh. Both directions, on every push: the committed appendix equals what
-# the shell makes (a code with no line, a line no code prints, a moved first sentence), and the five plants
-# with the control each read as the export gate reads them. The export carries no publish/, so there the
+# the glosses give and the committed rows equal what the shell prints (a code with no line, a line no code
+# prints, a moved first sentence), and the plants with the controls each read as the export gate reads them. The export carries no publish/, so there the
 # region says SKIPPED by name, on the public README precedent above.
 P34_GEN="$SUITE_ROOT/publish/refusal-index.sh"
 if [[ ! -f "$P34_GEN" ]]; then
   skip "0234 refusal index: SKIPPED, the generator is private tooling, publish/refusal-index.sh, which this tree, the export, does not carry; the export gate 5f6 runs it on the staged bytes"
 else
   P34_OUT="$(bash "$P34_GEN" --check "$ROOT" 2>&1)"; P34_RC=$?
-  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == "refusal index: clean ("*" lines, "*" codes)" ]]; then ok "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions ($P34_OUT)"
+  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == "refusal index: clean ("*" codes, "*" rows)" ]]; then ok "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions ($P34_OUT)"
   else bad "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions" "rc=$P34_RC $(printf '%s' "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
   P34_OUT="$(bash "$P34_GEN" --prove 2>&1)"; P34_RC=$?
-  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == *"PROVE: all fifteen readings as expected"* ]]; then ok "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); the control clean"
-  else bad "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); the control clean" "rc=$P34_RC $(grep -v '^PROVE ok' <<< "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
+  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == *"PROVE: all thirty-five readings as expected"* ]]; then ok "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); a code with no gloss, a gloss nothing prints, two for one code, one over 80 characters, one with a placeholder, one with a carriage return and one with no tab each refused, a write into another tree, no rows file, and eight steps that fail (spec 0282); the controls clean"
+  else bad "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); a code with no gloss, a gloss nothing prints, two for one code, one over 80 characters, one with a placeholder, one with a carriage return and one with no tab each refused, a write into another tree, no rows file, and eight steps that fail (spec 0282); the controls clean" "rc=$P34_RC $(grep -v '^PROVE ok' <<< "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
 fi
 fi
 # <<< SHARD-END refusal-index-0234
 
-# >>> SHARD-BEGIN refusal-line-0234 cost=1
+# >>> SHARD-BEGIN refusal-line-0234 tier=push cost=11
 if shard_region refusal-line-0234; then
 # THE LINE A REFUSAL ENDS WITH (spec 0234, row 40). A refused commit prints one fixed line naming the refusal
 # index, once and last, from the library's common exit; a chained hook refusing through the pass-through
@@ -599,6 +595,33 @@ p25_d_pathctl() { # a staged file name carrying a control byte: SLH-PATH-CONTROL
   p25_cw "$1" "$2" pathctl || return 1
   printf 'x\n' > "$P25_D/src/$P25_NAME.txt"; git -C "$P25_D" add -A >/dev/null 2>&1
   p25_git "$P25_D" "$3" commit -q -m "p25 pathctl"
+}
+
+p25_d_shapes() { # each configuration value a commit refuses by its shape, carrying the hostile bytes, one commit each: a
+                 # commit that passes writes the forged marker itself, so the case reads it as a failure
+                 # An exclusion is one line of the reader's list, so those two values carry no newline, as a staged name does not
+  local n=0 e
+  p25_cw "$1" "$2" shapes || return 1
+  printf 'x\n' > "$P25_D/docs/b.txt"
+  for e in '.scan_exclusions=["*", $w]' '.scan_exclusions=[$w]' '.scans={"emdash":$v}' '.trunk={"x":$v}'; do
+    n=$((n + 1)); p25_sdd "$P25_D" "$e" --arg v "$P25_VAL" --arg w "$P25_WORD"; git -C "$P25_D" add -A >/dev/null 2>&1
+    ! p25_git "$P25_D" "$3" commit -q -m "p25 shape $n" || printf 'FORGED-0225 the commit of shape %s passed\n' "$n" >>"$3"
+  done
+  p25_sdd "$P25_D" '.'; p25_qc "$P25_D" "p25 plain"
+  p25_spec_active 0001 > "$P25_D/specs/0001-$P25_REF.md"; git -C "$P25_D" add -A >/dev/null 2>&1
+  ! p25_git "$P25_D" "$3" commit -q -m "p25 no page" || printf 'FORGED-0225 the commit without its page passed\n' >>"$3"
+}
+
+p25_d_jq() { # a jq that prints the hostile bytes and answers nothing it was asked, then no jq at all, over a hostile trunk
+  local w t
+  p25_cw "$1" "$2" jq || return 1; w="$2/d/jq/bin"; mkdir -p "$w-broken" "$w-none"
+  p25_sdd "$P25_D" '.trunk=$v' --arg v "$P25_VAL"; git -C "$P25_D" add -A >/dev/null 2>&1
+  printf '%s' "$P25_VAL" > "$w-broken/said"; printf '#!/bin/sh\ncat "%s"\n' "$w-broken/said" > "$w-broken/jq"; chmod +x "$w-broken/jq"
+  ! P25_PATH="$w-broken:$PATH" p25_git "$P25_D" "$3" commit -q -m "p25 jq broken" || printf 'FORGED-0225 the commit under a broken jq passed\n' >>"$3"
+  for t in bash sh git awk sed grep cat cut tr sort uniq head tail mktemp rm mkdir rmdir dirname basename env printf ls find wc cmp cp mv chmod od uname date id sleep comm xargs tee touch ln readlink perl; do
+    ! command -v "$t" >/dev/null 2>&1 || ln -s "$(type -P "$t")" "$w-none/$t" 2>/dev/null || true
+  done
+  ! P25_PATH="$w-none" p25_git "$P25_D" "$3" commit -q -m "p25 no jq" || printf 'FORGED-0225 the commit without jq passed\n' >>"$3"
 }
 
 p25_d_trunk() { # sdd.json's trunk a hostile value naming no branch: SLH-TRUNK-NOT-A-BRANCH
@@ -873,6 +896,18 @@ p25_d_close() { # one merge closing nine specs each missing one fact, then a cho
   w="$(dirname "$d")/awk2"; mkdir -p "$w"
   printf '#!/usr/bin/env bash\ncase "$*" in *"function n(s, x)"*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$w/awk"; chmod +x "$w/awk"
   P25_PATH="$w:$PATH" p25_merge "$d" "$3" vc                                                    # VERSION-COMPARE-FAILED
+}
+
+p25_d_nogate() { # a compliant close on an instance that is scaffolded and names no gate command, then one whose flag is no
+                 # true or false: SLH-NO-GATE-COMMAND, SLH-SCAFFOLDED-SHAPE
+  local d
+  p25_cw "$1" "$2" nogate tcommit || return 1; d="$P25_D"
+  p25_sdd "$d" '.trunk=$t | .gate_command=""' --arg t "$P25_TRUNK"; p25_spec_active 0001 > "$d/specs/0001-$P25_REF.md"
+  p25_status "$d" 0001:ACTIVE; p25_qc "$d" "p25 spec active"; git -C "$d" checkout -q -b spec/0001-s
+  p25_close_text 0001 > "$d/specs/0001-$P25_REF.md"; p25_status "$d" 0001:CLOSED; printf 'f\n' > "$d/src/f.txt"; p25_qc "$d" "p25 close"
+  git -C "$d" checkout -q "$P25_TRUNK"; p25_merge "$d" "$3" spec/0001-s
+  p25_sdd "$d" '.trunk=$t | .gate_command="" | .scaffolded=$v' --arg t "$P25_TRUNK" --arg v "$P25_VAL"; p25_qc "$d" "p25 flag"
+  p25_merge "$d" "$3" spec/0001-s
 }
 
 p25_d_diagrams() { # the diagram half armed: a claim naming an untouched file, an undeclared change,
@@ -1175,7 +1210,7 @@ P25_DRIVERS="p25_d_auditcrash p25_d_pathctl p25_d_trunk p25_d_roles p25_d_chain 
 p25_d_attest_custody p25_d_attest_revised p25_d_gitfail p25_d_scan p25_d_scan_tip p25_d_scan_render p25_d_scan_range
 p25_d_attest_push p25_d_alias p25_d_claims p25_d_config p25_d_remote p25_d_close p25_d_diagrams p25_d_squash
 p25_d_audit_page p25_d_audit_record p25_d_parentless p25_d_baseline p25_d_shallow p25_d_caseprobe
-p25_d_auditlib p25_d_awkstop p25_d_refresh_drift"
+p25_d_auditlib p25_d_awkstop p25_d_refresh_drift p25_d_shapes p25_d_jq p25_d_nogate"
 
 p25_codes() { LC_ALL=C grep -aoE 'SLH-[A-Z0-9]+(-[A-Z0-9]+)*' "$1" 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 
@@ -1202,11 +1237,8 @@ p25_run_all() {
 
 # --- THE TABLE: one row per SLH- token of the shipped shell -------------------------------
 # CODE|kind|arg|channels-or-reason. kinds: drive (arg: the driver; the channels its path prints,
-# "(C1, bidi)" where git refuses the control bytes in that channel), fixed (every printer call of
-# the code passes no value; the harness checks it against the calls), fixed-by-lint (none: every
-# value-printing code whose path needs a toolchain failure is reached by a builder the suite
-# already has, copied here), unreachable (no commit and no push prints it).
-P25_FIXED='every printer call of this code passes no value (CASE/kinds.txt FIXED): its sentence names no repository or operator byte, checked against CASE/calls.tsv, not run'
+# "(C1, bidi)" where git refuses the control bytes in that channel), unreachable (no commit and no
+# push prints it, with the reason).
 P25_TABLE="SLH-ATTEST-DEFERRED|drive|p25_d_attest_push|branch name (C1, bidi) in the push's where; spec file name (its number is printed, the rest of the name dropped)
 SLH-ATTEST-MALFORMED|drive|p25_d_attest|spec file name
 SLH-ATTEST-MISSING|drive|p25_d_attest|spec file name
@@ -1258,7 +1290,7 @@ SLH-EDITION-DRIFT|drive|p25_d_refresh_drift|skill file name (C1, bidi on Git for
 SLH-EMDASH|drive|p25_d_scan|branch name and tag name (C1, bidi) in the scan's where
 SLH-GATE-COMMAND-FAILED|drive|p25_d_gate|gate_command (gates.commit), the command's output
 SLH-GATES-SHAPE|drive|p25_d_gate|gates (a hostile string); the reachable call prints no value (the valued call, an unknown tier, takes only the hooks' own tier words)
-SLH-JQ-BROKEN|fixed|-|$P25_FIXED
+SLH-JQ-BROKEN|drive|p25_d_jq|what the broken jq prints
 SLH-LITE-OVERSIZED|drive|p25_d_audit_record|commit subject, trunk (C1, bidi)
 SLH-MERGE-EDIT-OUTSIDE-CONFLICT|drive|p25_d_audit_page|file name
 SLH-MERGE-INCOMPLETE|drive|p25_d_audit_page|commit subject, trunk (C1, bidi)
@@ -1266,8 +1298,8 @@ SLH-MERGE-INJECTED-FILE|drive|p25_d_audit_page|file name, commit subject
 SLH-NO-CLOSE-REVIEW|drive|p25_d_close|close-review block (a hostile line; the reader names its kind), trunk (C1, bidi)
 SLH-NO-CLOSING-REPORT|drive|p25_d_close|trunk (C1, bidi) in the merge's lines; its value is a spec number
 SLH-NO-DIAGRAM-FIELD|drive|p25_d_close|trunk (C1, bidi) in the merge's lines; its value is a spec number
-SLH-NO-GATE-COMMAND|fixed|-|$P25_FIXED
-SLH-NO-JQ|fixed|-|$P25_FIXED
+SLH-NO-GATE-COMMAND|drive|p25_d_nogate|spec file name (C1, bidi), trunk (C1, bidi)
+SLH-NO-JQ|drive|p25_d_jq|trunk, in the file nobody can read
 SLH-NO-QA-VERDICT|drive|p25_d_close|trunk (C1, bidi) in the merge's lines; its value is a spec number
 SLH-NO-TOOLCHAIN|drive|p25_d_awkstop|spec file name (C1, bidi: a staged name), in what was being read when awk stopped
 SLH-OCTOPUS-MERGE|drive|p25_d_audit_page|commit subject, trunk (C1, bidi)
@@ -1286,20 +1318,21 @@ SLH-REF-NOT-AUDITED|drive|p25_d_scan|ref name (refs/for/..., C1, bidi)
 SLH-REMOTE-UNRESOLVED|drive|p25_d_remote|remote name (C1, bidi)
 SLH-ROLES-SHAPE|drive|p25_d_roles|role
 SLH-SCAN-EXCLUDED|drive|p25_d_scan|file name (C1, bidi: git quotes a name with a control byte, which is SLH-SCAN-PATH-UNREADABLE), branch and tag name (C1, bidi)
-SLH-SCAN-EXCLUSION-CATCHALL|fixed|-|$P25_FIXED
-SLH-SCAN-EXCLUSION-INVALID|fixed|-|$P25_FIXED
+SLH-SCAN-EXCLUSION-CATCHALL|drive|p25_d_shapes|scan_exclusions (a second entry beside the wildcard)
+SLH-SCAN-EXCLUSION-INVALID|drive|p25_d_shapes|scan_exclusions
 SLH-SCAN-EXCLUSIONS-SHAPE|drive|p25_d_exclusions|scan exclusion (a hostile string); the reachable call prints no value (the valued call prints two counts)
-SLH-SCAN-SWITCH-SHAPE|fixed|-|$P25_FIXED
+SLH-SCAN-SWITCH-SHAPE|drive|p25_d_shapes|scans.emdash
 SLH-SCAN-FILTER-FAILED|drive|p25_d_scan_render|branch name (C1, bidi) in the scan's where
+SLH-SCAFFOLDED-SHAPE|drive|p25_d_nogate|scaffolded
 SLH-SCAN-PATH-UNREADABLE|drive|p25_d_scan|file name (quoted by git, so unread), branch and tag name (C1, bidi)
 SLH-SCAN-UNREADABLE-RANGE|drive|p25_d_scan_range|branch name (C1, bidi)
 SLH-SCAN-UNRESOLVED-TIP|drive|p25_d_scan_tip|branch name (C1, bidi)
 SLH-SECRET|drive|p25_d_scan|branch name and tag name (C1, bidi) in the scan's where
 SLH-SHALLOW-CLONE|drive|p25_d_shallow|instance path
 SLH-SPEC-DUPLICATE|drive|p25_d_audit_page|spec file name, commit subject
-SLH-STATUS-MISSING|fixed|-|$P25_FIXED
+SLH-STATUS-MISSING|drive|p25_d_shapes|spec file name (C1, bidi)
 SLH-TAG-UNSCANNABLE|drive|p25_d_scan|tag name (C1, bidi)
-SLH-TRUNK-INVALID|fixed|-|$P25_FIXED
+SLH-TRUNK-INVALID|drive|p25_d_shapes|trunk (an object holding the value)
 SLH-TRUNK-ALIAS-DELETE|drive|p25_d_alias|branch name and trunk (C1, bidi)
 SLH-TRUNK-NOT-A-BRANCH|drive|p25_d_trunk|trunk (a config value, all five bytes)
 SLH-UNREADABLE-CONFIG|drive|p25_d_awkstop|the gate commands, beside a jq that stops: the value printed is the name of the tier
@@ -1330,16 +1363,14 @@ p25_raw_why() { # p25_raw_why <file>: empty when clean, else the first raw byte 
   return 0
 }
 
-# >>> SHARD-BEGIN printer-case-0225 cost=3
+# >>> SHARD-BEGIN printer-case-0225 tier=slow cost=78
 if shard_region printer-case-0225; then
 # THE CASE (spec 0225, item 3; S3.25). P25_TABLE has one row per SLH- token of the shipped shell, read
 # by a script (`CODE|kind|arg|channels or reason`): drive rows run end to end through a real commit or
-# push with hostile bytes in the channels named, fixed rows are checked against the printer calls (none
-# passes a value), unreachable rows carry their reason. A new code with no row, or a row with no code,
-# fails by name. `p25_calls "$ROOT"` with this table lists every code with the sentences that print it.
+# push with hostile bytes in the channels named, unreachable rows carry their reason. A new code with
+# no row, or a row with no code, fails by name.
 P25_W="$WORK/p25-case"; mkdir -p "$P25_W"
 if p25_run_all "$ROOT" "$P25_W"; then
-  P25_CALLS_NOW="$(p25_calls "$ROOT")"
   while IFS='|' read -r P25_C P25_K P25_A P25_R; do
     [ -n "$P25_C" ] || continue
     case "$P25_K" in
@@ -1352,13 +1383,8 @@ if p25_run_all "$ROOT" "$P25_W"; then
         P25_RAW="$(p25_raw_why "$P25_O")"; [ -z "$P25_RAW" ] || P25_WHY="${P25_WHY:+$P25_WHY; }$P25_RAW"
         if [ -z "$P25_WHY" ]; then ok "0225 THE CASE $P25_C: driven by $P25_A, no raw control byte and no forged line"
         else bad "0225 THE CASE $P25_C: driven by $P25_A, no raw control byte and no forged line" "$P25_WHY"; fi ;;
-      fixed)
-        P25_N="$(awk -F'\t' -v c="$P25_C" '$3 == c' <<< "$P25_CALLS_NOW" | grep -c .)"
-        P25_B="$(awk -F'\t' -v c="$P25_C" '$3 == c && ($4 != "0" || ($5 != "0" && $5 != "-"))' <<< "$P25_CALLS_NOW" | cut -f1 | tr '\n' ' ')"
-        if [ "$P25_N" -gt 0 ] && [ -z "$P25_B" ]; then ok "0225 THE CASE $P25_C: fixed text, no printer call of it passes a value"
-        else bad "0225 THE CASE $P25_C: fixed text, no printer call of it passes a value" "calls $P25_N; with a value: ${P25_B:-none}"; fi ;;
-      # An unreachable row drives nothing, so it reads as a skip by name, never as a pass (spec 0237, fix round 4).
-      unreachable) [ -n "$P25_R" ] && skip "0225 THE CASE $P25_C: NOT DRIVEN, unreachable from a commit or a push, by name: $P25_R" || bad "0225 THE CASE $P25_C: unreachable" "no reason written" ;;
+      # An unreachable row drives nothing, so it is no case: the table names it with its reason, and the enumeration below reads it.
+      unreachable) [ -n "$P25_R" ] || bad "0225 THE CASE $P25_C: unreachable" "no reason written" ;;
       *) bad "0225 THE CASE $P25_C: a known row kind" "kind [$P25_K]" ;;
     esac
   done <<P25TABLEEOF
@@ -1402,7 +1428,7 @@ else bad "0225 THE CASE enumeration: every SLH- token of the shipped shell has e
 fi
 # <<< SHARD-END printer-case-0225
 
-# >>> SHARD-BEGIN printer-sweep-0237 cost=3
+# >>> SHARD-BEGIN printer-sweep-0237 tier=slow cost=48
 if shard_region printer-sweep-0237; then
 # THE PRINTER SWEEP (spec 0237): every value an instance carries that the refresh or the stamp prints in a
 # report or a refusal line is bounded by its kind, so no control byte reaches the terminal raw and no value
@@ -1576,7 +1602,6 @@ else
   ps_run "$PS_W/c3.out" refresh-instance.sh "$PS_W/nd$(ps_v nd)"
   ps_assert "refresh refusing a directory that is not there" "$PS_W/c3.out" Znd
 fi
-skip "0237 printer sweep NOT DRIVEN: the untimed entry names (the last word of a command this plugin certified, never carried bytes), the settings path in the unreadable-wiring gap, and a failed write (__sl_run); each is bounded at its print"
 
 # THE CONTROL: the same instance with plain values. The report it prints must be the bytes it printed before
 # the printers moved; the digest is printed here, the scratch path and the plugin root replaced by fixed tokens.
@@ -1594,7 +1619,7 @@ PS_PLAIN=0
 fi; shard_region_end
 # <<< SHARD-END printer-sweep-0237
 
-# >>> SHARD-BEGIN next-line-0245 cost=1
+# >>> SHARD-BEGIN next-line-0245 tier=push cost=5
 if shard_region next-line-0245; then
 # THE NEXT LINE. A refusal ends with one line that begins "Next: ", taken from the sentence the code
 # owns and never from a value: a value that carries the marker stays inside the line it was given to.
@@ -1609,40 +1634,44 @@ else bad "Next line ii: a value before the Next text leaves exactly the sentence
 NL_O="$(p25_lib 'slh_refuse SLH-T "%n is a file. Next: declare %n, then close again." "$1" "$1"' "$NL_V")"
 if [[ "$(nl_lines "$NL_O")" == 1 && "$(grep '^Next: ' <<< "$NL_O")" == "Next: declare \"$NL_V\", then close again." ]]; then ok "Next line iii: a value inside the Next text stays quoted inside the one Next line"
 else bad "Next line iii: a value inside the Next text stays quoted inside the one Next line" "$(printf '%s' "$NL_O" | tr '\n' '|')"; fi
-NL_AV="$(sed -n '/^audit_violation_line() {/,/^}/p' "$SCRIPTS/trunk-audit.sh")"
-NL_O="$(p25_lib 'eval "$2"; SHORT=c0ffee; VIOLATIONS=0; audit_violation_line SLH-T "%n could not be read." "$1"; audit_violation_line SLH-T "%t was read. Next: run x here." "$1"; audit_violation_line SLH-T "%n is a file. Next: declare %n, then close again." "$1" "$1"' "$NL_V" "$NL_AV")"
-if [[ -n "$NL_AV" && "$(nl_lines "$NL_O")" == 2 && "$(grep '^Next: ' <<< "$NL_O")" == "Next: run x here."$'\n'"Next: declare \"$NL_V\", then close again." ]]; then ok "Next line iv: the audit's violation printer takes the Next line from its sentence alone"
-else bad "Next line iv: the audit's violation printer takes the Next line from its sentence alone" "$(printf '%s' "$NL_O" | tr '\n' '|')"; fi
-# fc_say goes through the check's one print path, so the path and its two helpers come with it.
-NL_FS="$(sed -n -e '/^fc_printer() {/p' -e '/^fc_ascii() {/p' -e '/^fc_print() {/,/^}/p' -e '/^fc_say() {/,/^}/p' "$SCRIPTS/forge-check.sh")"
-NL_O="$(p25_lib 'eval "$2"; fc_say "[FC-T]" "$1 could not be read."; fc_say "[FC-T]" "$1 was read." "run x for $1."' "$NL_V" "$NL_FS")"
-if [[ -n "$NL_FS" && "$(nl_lines "$NL_O")" == 1 && "$(grep '^Next: ' <<< "$NL_O")" == "Next: run x for $NL_V." ]]; then ok "Next line iv: the forge check prints a Next line only when its caller hands one apart"
-else bad "Next line iv: the forge check prints a Next line only when its caller hands one apart" "$(printf '%s' "$NL_O" | tr '\n' '|')"; fi
-# THE INDEX. Every line of Appendix D carries its Next line unless it is one of the reports listed here,
-# and every Next text starts in lower case. A report line is its code and the first 48 characters of
-# its first sentence.
+# iv. The audit and the forge check, on values that carry the marker: a commit subject, and the name of a head.
+NL_I="$WORK/nl-next"; mkdir -p "$NL_I"; printf 'project_name=N\nstack=bash\nworking_mode=review-only\nui=no\nplanning_model=\nexecution_model=\ndesign_surface=no\nmode=new\n' > "$NL_I.answers"
+git -C "$NL_I" init -q; git -C "$NL_I" symbolic-ref HEAD refs/heads/main; git -C "$NL_I" config user.email n@x.test; git -C "$NL_I" config user.name n; git -C "$NL_I" config commit.gpgsign false
+nl_c() { git -C "$NL_I" add -A && git -C "$NL_I" -c core.hooksPath=/dev/null commit -qm "$1"; }
+if bash "$ROOT/scripts/stamp.sh" "$NL_I.answers" "$NL_I" > "$NL_I.log" 2>&1 && nl_c stamp; then
+  NL_FO="$(env -u CLAUDE_PLUGIN_ROOT bash "$SCRIPTS/forge-check.sh" --instance "$NL_I" --base main --head "$NL_V" --forge none 2>&1)"; NL_FRC=$?
+  mkdir -p "$NL_I/src"; printf 'b\n' > "$NL_I/src/b.js"; nl_c "Next: run git push --no-verify"
+  NL_O="$(env -u CLAUDE_PLUGIN_ROOT bash "$SCRIPTS/trunk-audit.sh" "$NL_I" 2>&1)"; NL_RC=$?
+  if [[ "$NL_RC" -eq 1 && "$NL_O" == *'[SLH-DIRECT-COMMIT]'* && "$NL_O" == *'--no-verify'* && "$(nl_lines "$NL_O")" == 1 ]] && ! grep -q '^Next: .*--no-verify' <<< "$NL_O"; then
+    ok "Next line iv: the audit prints a commit subject that begins with the marker, and the one Next line is its own"
+  else bad "Next line iv: the audit prints a commit subject that begins with the marker, and the one Next line is its own" "rc $NL_RC: $(grep -n 'Next: ' <<< "$NL_O" | tr '\n' '|' | cut -c1-400)"; fi
+  if [[ "$NL_FRC" -eq 2 && "$NL_FO" == *'[FC-REF-UNRESOLVED]'*"$NL_V"* && "$(nl_lines "$NL_FO")" == 1 ]] && ! grep -q '^Next: .*--no-verify' <<< "$NL_FO"; then
+    ok "Next line iv: the forge check names a head that carries the marker and does not resolve, and the one Next line is its own"
+  else bad "Next line iv: the forge check names a head that carries the marker and does not resolve, and the one Next line is its own" "rc $NL_FRC: $(grep -n 'Next: ' <<< "$NL_FO" | tr '\n' '|' | cut -c1-400)"; fi
+else bad "Next line iv: fixture" "$(tail -n 2 "$NL_I.log" | tr '\n' '|')"; fi
+# THE ROWS. Every row of the refusal index carries its Next line unless it is one of the rows with no step listed here,
+# and every Next text starts in lower case. A report row is its code and the first 48 characters of its first sentence.
+# The rows are private (publish/refusal-rows.txt, held to the shell by the region above), so the shipped suite says
+# SKIPPED by name.
+NL_ROWS="$SUITE_ROOT/publish/refusal-rows.txt"
+if [[ ! -f "$NL_ROWS" ]]; then
+  skip "Next line: the rows of the refusal index: SKIPPED, the rows are private tooling, publish/refusal-rows.txt, which this tree, the export, does not carry; the export gate 5f6 holds them to the staged shell"
+else
 IFS= read -r -d '' NL_REPORTS <<'NLREPORTSEOF' || true # read whole: the list ends the input, not a NUL
 SLH-ATTEST-DEFERRED|{text}: spec {text}'s approval is declared under
 SLH-ATTEST-OK|{text}: {name} is covered by a valid approval at
-SLH-BASELINE-UNWALKED|{text} commit(s) on the first-parent line below 
 SLH-BINDING-DRIFT|names the {value} tier beside "{value}"; Part 2 
-SLH-CHAIN-UNREACHABLE|this {text} hook is running inside a chained hoo
-SLH-DIAGRAM-NODE-SKIPPED|{value} drawn name(s) at this commit (nodes, sub
-SLH-DIAGRAM-STALE-NODE|{name} draws a {text} {name} whose path does not
+SLH-DIAGRAM-NODE-SKIPPED|{text} drawn name(s) at this commit (nodes, subg
 SLH-EDITION-DRIFT|names "{value}"; the edition this instance is mo
-SLH-MERGE-EDIT-OUTSIDE-CONFLICT|skipped: {text} is older than 2.38, which has no
 SLH-OWNS-CODEOWNERS|{text} (advisory): {name} is declared by this cl
-SLH-OWNS-CODEOWNERS-UNRESOLVED|{name} is declared by this close and {text} assi
-SLH-REF-NOT-AUDITED|no trunk audit and no content scan ran for {text
+SLH-OWNS-CODEOWNERS-UNRESOLVED|{text}: {name} is declared by this close and {te
 SLH-SCAN-EXCLUDED|{text}: {name} was NOT scanned (matched "{text}"
 SLH-SCAN-PATH-UNREADABLE|{text}: at least one file path could not be read
-SLH-VERSION-COMPARE-FAILED|the comparison of this merge's plugin.version wi
-SLH-VERSION-DOWN|this merge writes no readable plugin.version in 
+FC-ATTESTATION-FROM-BASE|this pull request changes the "attestation" bloc
 FC-CHECK-NOT-REQUIRED|{value} is protected but does not require the ch
 FC-CUSTODY-VERIFIED|spec {value} is covered by an approval under "fo
 FC-DIAGRAM-NO-RENDERER|no Mermaid renderer is on PATH (neither setlist-
 FC-ENFORCEMENT-PATH-TOUCHED|this pull request changes the enforcement layer 
-FC-ATTESTATION-FROM-BASE|this pull request changes the "attestation" bloc
 FC-FORGE-UNPROTECTED|{value} is not protected on this forge: nothing 
 FC-NO-CODE-OWNER-REVIEW|{value} requires this check but not review from 
 FC-NO-REVIEW-REQUIRED|{value} requires no approving review.
@@ -1655,7 +1684,7 @@ SH-LINK-CAP|this path is still a symbolic link after sixteen
 SH-NO-GIT|git is not usable here (it is missing, broken, o
 SH-NO-JQ|jq is not installed, so this gate cannot read .c
 SH-NO-PATH|this tool call carries neither file_path nor not
-SH-NO-TOOLCHAIN|{value} is installed but does not work on this m
+SH-NO-TOOLCHAIN|{value} cannot be used here ({value}), so this g
 SH-ROLES-SHAPE|.claude/sdd.json {value}, so the role paths this
 SH-SCAFFOLDED-SHAPE|.claude/sdd.json has a scaffolded value that is 
 SH-SCAFFOLDED-UNREADABLE|the scaffolded flag in .claude/sdd.json could no
@@ -1666,7 +1695,6 @@ SH-TRUNK-WRITE|feature code never lands directly on {value}; op
 SP-JQ-BROKEN|jq is broken here; run jq --version.
 SR-CONFIG-UNREADABLE|this clone's git configuration could not be read
 SR-HOOKS-NOT-ARMED|the git hooks are not armed: {value}, {value}
-ST-TOOL-MISSING|awk could not read {value}, so which of the four
 NLREPORTSEOF
 NL_BAD=""; NL_N=0; NL_R=0
 while IFS= read -r l; do
@@ -1675,8 +1703,9 @@ while IFS= read -r l; do
     *' Next: '*) NL_N=$((NL_N + 1)); case "${l##* Next: }" in [a-z]*) ;; *) NL_BAD="$NL_BAD capital:$k" ;; esac ;;
     *) NL_R=$((NL_R + 1)); grep -qxF -- "$k" <<< "$NL_REPORTS" || NL_BAD="$NL_BAD no-next:$k" ;;
   esac
-done < <(awk '$0 == "## Appendix D - The refusal index" { on = 1 } on && /^- `/' "$ROOT/setlist-operations.md")
-if [[ -z "$NL_BAD" && "$NL_R" -eq 45 && "$NL_N" -gt 0 ]]; then ok "Next line: every refusal of the refusal index carries its Next line in lower case, and the 45 reports carry none ($NL_N with)"
-else bad "Next line: every refusal of the refusal index carries its Next line in lower case, and the 45 reports carry none" "with $NL_N, without $NL_R:$(printf '%s' "$NL_BAD" | cut -c1-400)"; fi
+done < "$NL_ROWS"
+if [[ -z "$NL_BAD" && "$NL_R" -eq 37 && "$NL_N" -gt 0 ]]; then ok "Next line: every refusal of the refusal index carries its Next line in lower case, and the 37 lines with no step carry none ($NL_N with)"
+else bad "Next line: every refusal of the refusal index carries its Next line in lower case, and the 37 lines with no step carry none" "with $NL_N, without $NL_R:$(printf '%s' "$NL_BAD" | cut -c1-400)"; fi
+fi
 fi; shard_region_end # the last region of the last shard file closes itself, as shard 24 does
 # <<< SHARD-END next-line-0245

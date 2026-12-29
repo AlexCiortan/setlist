@@ -1,14 +1,14 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
-  "name": "setlist",
-  "displayName": "Setlist",
-  "description": "Spec-driven development for Claude Code: you direct, the agent builds. A structured interview locks the foundational decisions before any file is written, work proceeds one small spec at a time with an enforced out-of-scope list, git hooks gate commits, merges and pushes to the trunk, and every feature passes automated plus human QA. Nine /setlist commands (new, retrofit, upgrade, checkpoint, validate, gate, board, journal, remove), reference skills, and stamped instance templates. Scaffolding a new project may install your chosen stack's tooling; the plugin itself collects no data.",
-  "version": "2.21.0",
+  "name": "setlist-sdd",
+  "displayName": "Setlist SDD",
+  "description": "Spec-driven development for Claude Code: you direct, the agent builds. A structured interview locks the foundational decisions before any file is written, work proceeds one small spec at a time with an enforced out-of-scope list, git hooks gate commits, merges and pushes to the trunk, and every feature passes automated plus human QA. Ten /setlist-sdd commands (new, retrofit, upgrade, checkpoint, validate, gate, board, journal, test-audit, remove), reference skills, and stamped instance templates. Scaffolding a new project may install your chosen stack's tooling; the plugin itself collects no data.",
+  "version": "2.22.0",
   "author": {
     "name": "AlexCiortan",
-    "email": "alexciortan@gmail.com"
+    "email": "setlist@strongdefaults.com"
   },
-  "homepage": "https://getsetlist.pages.dev",
+  "homepage": "https://setlist.strongdefaults.com",
   "documentationUrl": "https://github.com/AlexCiortan/setlist#commands-and-skills",
   "supportUrl": "https://github.com/AlexCiortan/setlist/issues/new/choose",
   "repository": "https://github.com/AlexCiortan/setlist",

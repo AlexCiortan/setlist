@@ -1,10 +1,5 @@
 # Signing the approval, when the project declares one
 
-Read by `/setlist:checkpoint` where `.claude/sdd.json` carries an `attestation` block:
-before the ACTIVE flip, before a return from REVISED, after `SLH-ATTEST-STALE`, and
-before an `Owns:` append under declared attestation custody. The edition's Part 6 is the
-authority; on any conflict it wins.
-
 If `.claude/sdd.json` carries `"attestation": {"required": true}`, the same
 ACTIVE flip also writes and SIGNS an approval attestation, in the same commit:
 
@@ -26,16 +21,12 @@ Locally the hooks defer to the check by name while it is in the tree
 So the flip goes to the trunk through the pull request BEFORE the build starts
 on the branch, and the close's re-attestation is verified at the check again.
 
-This step belongs to a session where a HUMAN IS PRESENT, and that is the whole
-of what it is for. A signature proves only that a key was used; whether a
-person decided is a separate fact. If a headless run can reach the signing
-key it can produce this
-document over a spec edited after approval, and every check will pass while
-proving only that the run had the key. So: sign at the moment of approval, in an
-interactive session, and never as a step in an automated build.
+Sign at the moment of approval, in an interactive session where a HUMAN IS
+PRESENT, and never as a step in an automated build: a signature proves only
+that a key was used.
 
 Never re-sign to clear a refusal. `SLH-ATTEST-STALE` means the spec changed
-after it was approved, which is the thing the mechanism exists to make visible.
+after it was approved.
 The route back is the lifecycle: REVISED with Planner sign-off, then ACTIVE
 again, and the new attestation is written on that return like the hash is.
 While a spec is REVISED, `pre-commit` and `pre-push` refuse content under the
@@ -43,15 +34,10 @@ role paths (`SLH-ATTEST-REVISED`), whichever spec the work is for: commit the
 revision on its own, and the feature code after the return to ACTIVE. Work
 committed before the revision is pushed ahead of it, and the revision after.
 
-If the project declares no attestation block, none of this applies and nothing
-changes: undeclared means off, and off behaves exactly as it always has.
-
-If the script exits 3 (no sha256 tool on this machine), say so and leave the
-field blank rather than inventing a value; the hook will report the check as
-UNVERIFIED, which is the truthful state.
+If the script exits 3, a tool is missing (sha256, or `ssh-keygen` where a key
+signs): say which, do not flip, and never invent a value.
 
 ## `Owns:` appends under attestation custody
 
-Under declared attestation custody an `Owns:` append drifts the hash; that is the
-mechanism working, and the re-attestation happens at your next invocation, where the
-human already is.
+Under declared attestation custody an `Owns:` append drifts the hash; re-attest at
+your next invocation, where the human already is.

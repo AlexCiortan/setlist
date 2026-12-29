@@ -7,7 +7,44 @@ edition, it says so.
 The plugin version counter restarted at 1.0.0 when the plugin was renamed to
 `setlist`. Releases numbered 1.6.0 through 1.8.0 named in the edition's
 changelog belong to the pre-rename plugin, so a Setlist version below those
-numbers is not a downgrade.
+numbers is not a downgrade. The rename to `setlist-sdd` in 2.22.0 restarts
+nothing.
+
+## 2.22.0
+
+Edition v1.30, the stopped-run edition. The plugin is renamed `setlist-sdd`; the entries below this one keep the old command prefix. A stamp or an upgrade that was stopped is finished by the same command run again, tests get a map at every close, and four things that used to pass are now refused or reported.
+
+Upgrading: take it if you run any Setlist release. Your install carries the old name, and once the marketplace is updated `claude plugin update` no longer finds it. Run `claude plugin marketplace update setlist`, then `claude plugin install setlist-sdd@setlist`, and restart the session. Then run `/setlist-sdd:upgrade` in each repository and in each clone. It edits none of your own files without asking.
+
+Every `/setlist:` command has the same name after the new prefix, `/setlist-sdd:`. Until a repository is upgraded, its hooks still name the old commands in their next steps. In a team, a clone that is upgraded first prints the new prefix to people whose plugin is still the old one: they install the renamed plugin first.
+
+Four things can meet you after the upgrade:
+
+- An approved spec with a second line that begins `Spec-hash:` above its Closing report reads as drifted once and, with attestation on, is refused (`SLH-ATTEST-STALE`). Approve it again with `/setlist-sdd:checkpoint`.
+- A `scaffolded` in `.claude/sdd.json` that is neither true nor false is refused at a close, and by the forge check, where no gate is recorded (`SLH-SCAFFOLDED-SHAPE`). The upgrade's report names it. Set it to true or false, without quotes; under the forge check, in a pull request that changes that file alone.
+- A secret inside a Python tuple of names, or in a form of Go list that 2.21.0 did not read, is refused where it passed.
+- A line of `.claude/stamp-answers.txt` that is not `key=value` with a key the stamp reads is refused by its number, where its answer used to fall to the default.
+
+What changed:
+
+- **The install id is now `setlist-sdd@setlist`,** and every command begins `/setlist-sdd:`. The upgrade reads your `CLAUDE.md`, `AGENTS.md`, `RUNBOOK.md`, `specs/TEMPLATE.md`, `.gitignore`, `CODEOWNERS`, settings and skills, lists each old command name there by file and line, and rewrites them only with your yes. The marketplace, the repository, the file names and the `setlist forge check` keep their names.
+- **A stopped stamp, grow, forge add or upgrade is finished by the same command run again.** Use the same answers, plugin and directory. While the note of a stopped run, `.claude/setlist-run.json`, stands, another stamp, another upgrade and `/setlist-sdd:remove` are refused by name.
+- **A test map at the close, and two golden rules about tests.** The spec template gives each criterion but Human acceptance a test level, and the Closing report ends in a row for each test that moved and the break it catches. The checkpoint runs `scripts/test-map.sh`, which names what the map misses before the merge and refuses nothing. The upgrade offers the two rules for your `CLAUDE.md`; decline them if you like. Name your tests under `test_files` in `.claude/sdd.json` if the built-in rule does not recognise them.
+- **A test audit for a project that already has tests.** `/setlist-sdd:test-audit` reads them, about 100 to a run, and each run writes one spec proposing what stays, merges, is replaced or goes. It changes no test itself. The upgrade offers it, and `/setlist-sdd:validate` reports it until a spec records it, a declined audit included.
+- **Validate names the settings file that turns the session hooks off.** Where `"disableAllHooks": true` is in force from a settings file none of the four hooks runs and none can say so. Validate and the upgrade's report now name the file (`ST-SESSION-HOOKS-OFF`).
+- **The Stop hook records the model that served the session,** in one line in the git directory, on Claude Code 2.1.345 or later. Validate quotes it.
+- **The remove asks only over a plan that lists what it takes.** `/setlist-sdd:remove` checks its plan by count and by name before it asks, and refuses one that differs (`ST-PLAN-MISMATCH`). A file it could not read stays, named, and so does a file or a setting that changes while it waits for your answer, with what that file runs. It takes the Stop hook's record too, except in a linked worktree.
+- **The stamp reads an answers file strictly, and a tag never stands for the trunk.** A tag named like the trunk no longer passes the forge check or stands down the merge gate.
+- The forge check runs the trunk's own audit where a pull request took it out of a trunk that is recorded as the forge check alone and carries more than that. Where a scaffolded trunk has no push gate, a pull request of `.claude/sdd.json` alone can add one.
+- The commit hooks refuse when git gives them nothing back for the top of the repository, the staged list, the staged content or, where a merge or a squash lands, the current branch, where they used to pass.
+- **The secret scan reads more ways of writing a secret:** a list or a tuple of names, and a call's value in backticks or after a tab.
+- **A refusal names the cause it met,** a missing tool apart from a broken one, and a report that refuses nothing ends in a next step where there is one. Where `awk`, `sed`, `tr` or `grep` cannot be used, the git hooks say that nothing was checked, where they spoke of a spec's close on any commit. Where the scope hook cannot use its settings it says that it cannot check the write, or what it cannot tell, where it said that the check would pass or that it refused a write it lets through.
+- **Each refusal code has a one-line meaning.** Appendix D of `setlist-operations.md` says in one line what each code means, where it used to repeat a message once for each Next line the code prints; it is about a seventh of its former size, and so is that part of the copy in your repository. `/setlist-sdd:retrofit --observe` and the comparison `/setlist-sdd:upgrade` prints before it replaces anything now show that line beside each code, where they showed the bare code.
+- **A command that reads Part 2 or Part 6 of the protocol now gives the session all of the section it asked for.** On Claude Code 2.1.358 a session is shown 2 KB of any command output over about 30,000 characters, and a path to the rest. Part 6 of the framework document (`setlist.md`) was already longer than that in 2.15.0, and Part 2 has grown past it since then. So a session told to read either received its first 2 KB: `/setlist-sdd:validate`, checking your Claude Code version against the table in Part 2, was shown none of the rows. `part.sh`, the script that prints the document for a session, now prints one section by its title (`--section`), and the skills that read Part 2 or Part 6 ask for the section they use. The upgrade reads the changelog one edition at a time.
+- The edition's model table was read again on 2026-12-24 with Claude Code 2.1.358. There `opus` and `sonnet` still served the 5.5 models; the vendor's pages give 5.6 from 2.1.354. On 2026-12-27 both served 5.6 on the same build. Name the full model to be sure of the one you get. Where an instance recorded a 5.5 model at its stamp, Validate may show two names for a phase, the recorded one and the one served now. That is a report, and there is nothing to fix.
+- The documentation site moved to setlist.strongdefaults.com, and the contact address moved with it.
+
+The Known-limitations list as it stands in this release: 18 design boundaries, 0 open limitations, 0 upstream conditions, as at 2.21.0. None was added. None could go: each of the 18 still bounds a capability that ships. The page now says first, for each, whether it affects you and what to do.
 
 ## 2.21.0
 

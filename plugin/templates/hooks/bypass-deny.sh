@@ -1,76 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# SETLIST BYPASS DENY: PreToolUse on matcher "Bash", stamped into the instance.
-#
-# ONE QUESTION: does this command disarm the git hooks for its own run? A
-# command that spells a bypass of the git-hook boundary (an assignment of
-# SETLIST_SKIP_HOOKS=1 or SETLIST_SKIP_TRUNK_AUDIT=1 at assignment position,
-# --no-verify or a spelling git reads as it in a git command, or
-# -c core.hooksPath in a git command) is denied with permissionDecision "deny".
-# Every other command draws no output at all.
-#
-# WHY A HOOK OF ITS OWN. The Bash advisory gates are parsers whose verdicts the
-# model is measured not to see. This rule
-# is the exception, because a DENY reason is delivered and read, which the
-# control of the advisory probe itself has shown on every run. It lives apart
-# from the commit gate, at a NEW path, so an upgraded
-# instance settings entry for the old gate can never silently start to mean
-# something else.
-#
-# WHAT MAKES IT MINIMAL, three checks a later reader can run:
-#   1. one question: no git invocation, and no read of the instance config,
-#      its status record, a spec or a ref
-#   2. one verdict shape: a deny, or nothing and exit 0; no advisory path, and
-#      the only codes are CM-BYPASS-SPELLED and CM-HOOKSPATH-MOVED
-#   3. one reader, bounded and pinned: BYPASS_LEX_AWK, and the
-#      suite pins its SHA-256, so a new spelling breaks the pin and becomes a
-#      visible decision rather than a drift. Each change to it is made by
-#      decision, moving the pin in the same edit, to remove a false denial or
-#      close a spelling.
-# The suite asserts all three, in region bypass-deny-0143.
-#
-# THE MEASURED LEXER RULES are why this is a lexer rather than a substring
-# test, each there so a false denial on shipped bytes cannot come back: the
-# assignment-position test (a commit message merely quoting the escape), the
-# value-operand test (git log --grep "--no-verify"), a bare -- after the
-# subcommand ends option reading, the log and grep family value-taking short
-# options, and a heredoc body read by cat, tee or git is data. Each keeps the
-# deny it had wherever it does not apply. For the heredoc rule
-# the owner is the command word after a
-# short prefix walk; cat<<EOF glued to its owner is a heredoc too; and a body is
-# judged when a later segment of the same pipeline on the opener line
-# (segments joined by | or |&) has bash, sh or zsh as its command word, found by
-# the same walk, or behind a walked wrapper (env, command, nohup, exec, sudo, nice
-# or time) read by that wrapper own option grammar (sudo -E bash, env -Sbash,
-# sudo -Hu root bash), or is sudo -s or -i with no command. An
-# owner body piped to a reader that cannot run a shell (tee, cat, grep) is data.
-# An owner only the walk or the glued rule finds has its body skipped only on a
-# PLAIN opener line (no pipe, no parenthesis, brace or backtick, and no eval,
-# source, . or interpreter as a command word), and judged on any other.
-# For an owner read without the walk (cat, tee or git first, spaced), the rule is
-# that and no wider, so an interpreter the walk does not reach is not seen:
-# behind a wrapper spelled by its path (/usr/bin/env bash), by a reader the walk
-# does not name (dash, or awk with system()), in a brace group piped on, after
-# a redirection such as 2>&1 before the pipe, or down a pipe carried past the
-# newline.
-#
-# NO TOOLCHAIN CODE. Without a working jq or awk this
-# hook cannot read the command, and a deny it cannot attribute to a command
-# would deny every Bash call, the one that repairs the tool included. So it
-# says nothing. That is a gap, not a fallback: the spellings this rule governs
-# are exactly the ones that disarm the git hooks, so on a degraded toolchain the
-# rule is simply absent.
-#
-# This is the only carrier of the rule, so a disarming command draws one
-# denial, not two with the same code.
-#
-# Disable with a one-line edit: remove the entry of this hook from
-# .claude/settings.json.
 
 set -u
 
-# The code in a deny reason is its LAST bracketed token of the form
-# [A-Z][A-Z0-9-]*, extracted by parameter expansion rather than sed.
 
 adv_code_of() { # adv_code_of <reason> -> sets ADV_CODE
   local rest="$1" cand
@@ -85,43 +17,27 @@ adv_code_of() { # adv_code_of <reason> -> sets ADV_CODE
   done
 }
 
-# The payload is read by the shell, not by cat.
 IFS= read -r -d '' INPUT || true
 if [[ -z "$INPUT" ]]; then
   # fail-open-ok: no payload means no command to read, and this hook has no
-  # question to ask of an empty one (decision 1).
   exit 0
 fi
-# THE JQ LINE ENDING. A native jq on Windows ends every line in CRLF,
-# and Git Bash drops a CR only at the very end of a command substitution, so
-# every line of a jq list but the last kept one ("src\r") and each verdict read
-# from a list failed open. jq -b (jq 1.7 and later) writes LF there. The probe
-# reads a two-line list, so a jq that ends lines in CR is found on any platform;
-# one that also refuses -b fails the output probe of this file and is refused by name.
 case "$(printf '["x","y"]' | command jq -r '.[]' 2>/dev/null)" in *$'\r'*) jq() { command jq -b "$@"; } ;; esac
 if [[ "$(printf '{"probe":"x"}' | jq -r '.probe' 2>/dev/null)" != "x" ]]; then
   # fail-open-ok: jq is absent or broken (the probe compares OUTPUT, so a jq
-  # that exits 0 printing nothing is broken too); without it the command cannot
-  # be read and a deny could not be attributed to it (decision 1).
   exit 0
 fi
 _probe="$(printf 'x\n' | awk '{ print }' 2>/dev/null)" || _probe=""
 if [[ "$_probe" != "x" ]]; then
   # fail-open-ok: awk is absent or broken, so the lexer cannot run; this hook
-  # says nothing rather than deny commands it has not read (decision 1).
   exit 0
 fi
 if ! CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)"; then
   # fail-open-ok: a payload jq cannot parse carries no command this hook can
-  # read (decision 1).
   exit 0
 fi
 
-# THE ONE DENY. The command is lexed ONCE, into segments and words the way the
-# shell would hand them to git, and nothing else is done to the text. A word is
-# the act; a message is one word.
 deny_hard() { # deny_hard <reason> [<next>]  ->  permissionDecision "deny", the one rule that vetoes
-  # The Next text, given apart from the reason, is its own line under it.
   local r="$1"
   [ -z "${2:-}" ] || r="$r"$'\n'"Next: $2"
   adv_code_of "$1"
@@ -131,13 +47,8 @@ deny_hard() { # deny_hard <reason> [<next>]  ->  permissionDecision "deny", the 
     "$(printf '%s' "$ADV_CODE" | jq -Rs .)" \
     "$(printf '%s' "$r" | jq -Rs .)"
   # fail-open-ok: this exit 0 delivers a DENY, not an allow: the harness reads
-  # the JSON permissionDecision, and a hook that exits non-zero would be an
-  # error the harness reports rather than a verdict it enforces.
   exit 0
 }
-# The lexer, in awk so the same bytes run under bash 3.2 and BWK awk. PINNED:
-# the suite hashes this assignment block, from its opening line to its closing
-# quote, and refuses any change to it.
 BYPASS_LEX_AWK='
 function flush() { if (inw) { W[++nw] = w }; w = ""; inw = 0 }
 # THE COMMAND WORD (spec 0159, DE18 F9 of the 2.9.0 leg). The owner test used to read W[1], so
@@ -473,5 +384,4 @@ A message that merely quotes the spelling is not denied." "run the command witho
 fi
 
 # fail-open-ok: no disarming spelling was read. This hook asks one question and
-# has no other verdict to give, so it says nothing.
 exit 0

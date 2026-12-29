@@ -24,7 +24,7 @@ d27_six() { # d27_six <instance> -> "this" for each of the six that carries this
   printf '%s' "${o# }"
 }
 
-# >>> SHARD-BEGIN delivery-0227 cost=8
+# >>> SHARD-BEGIN delivery-0227 tier=slow cost=85
 if shard_region delivery-0227; then
 D27="$WORK/d27"; mkdir -p "$D27"
 # THE PRINTER UNDER THE CALLER'S LOCALE (spec 0227, E6 as ruled). slh_line sits above the library's

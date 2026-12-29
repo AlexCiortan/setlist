@@ -1,86 +1,7 @@
 #!/usr/bin/env bash
-# The model binding, re-probed: which model does each phase of `opusplan` serve
-# on this machine, now? The harness can substitute a blocked planning model in
-# silence, so the binding is re-read rather than trusted.
-#
-# Usage: model-probe.sh [--claude <bin>] [--plugin-dir <dir>]... [--setting-sources <list>]
-#        model-probe.sh --which [--claude <bin>]
-#        model-probe.sh --best [the options of the first form]
-#
-# THE BINARY, in order: --claude when given; else the executable of the Claude
-# Code session that runs this probe (CLAUDE_PID, which the session sets in the
-# commands it starts, taken only when that process is an ancestor of this one,
-# and only when its --version reads as Claude Code); else CLAUDE_CODE_EXECPATH
-# under the same version check; else `claude` on PATH. Each route is passed over,
-# with no error of its own, when its tool is absent, slow or unreadable. The first line printed
-# names the binary, the route that chose it and its version.
-#
-# --which prints that first line and exits 0: the binary found by the same route and the line
-# printed by the same statements, asking the binary for --version alone, so no session starts,
-# no scratch directory is made and no network is called. Where no binary is found it answers as
-# the probe answers there, with the same code and Next line and the same exit status.
-#
-# --best: one session on the alias best in place of the two phases; it names the model served and
-# whether it is the opus family; exit 0 on any served model, 2 on none.
-#
-# THE PLUGIN TREE AND THE SETTING SOURCES: --plugin-dir and --setting-sources
-# are handed to both sessions, so a session started from a plugin directory or
-# a limited set of setting sources probes with the same ones. A --plugin-dir
-# copy replaces an installed plugin of the same name for the session, unless
-# managed settings lock that plugin (the plugin loading reference of the vendor).
-# With no --setting-sources, a list the calling session was started with is
-# read from its command line and handed on only when it is user, project and
-# local alone, comma-joined; otherwise none is passed.
-#
-# Why this exists. `/setlist:new` and `/setlist:retrofit` verify `opusplan` by a
-# live probe at bootstrap. They record the served ids (below), and validate
-# compares them with a later run. From the build in row H10 of the edition
-# compatibility table a managed allowlist can pin exact versions
-# (`availableModelsMatch: "exact"`) or deny one (`deniedModels`), and the
-# harness does not REFUSE a blocked planning model: it substitutes, the plan
-# phase falling to the newest permitted Opus or staying on Sonnet when every
-# Opus is excluded. An instance stamped months earlier then plans on a model its
-# bindings never named, and nothing says so. So the refusal is the job of this
-# script: it runs both phases and names a phase served off its tier.
-#
-# What it runs: two short headless sessions, `claude -p --model opusplan` with
-# and without `--permission-mode plan` (plan mode is what makes `opusplan` serve
-# its planning model), each asked for one word, from a fresh scratch directory
-# so no instance hook or project setting enters the probe. Managed settings
-# still apply, and those are where an allowlist lives (both keys are read from
-# managed settings only); user settings apply unless the setting sources leave
-# them out. The sessions spend a little of the user quota; the second line of
-# output says so before either runs.
-#
-# THE SERVED MODEL is the one `modelUsage` entry whose output tokens equal the
-# `usage.output_tokens` of the result, never the first key: the harness lists an
-# auxiliary Haiku it uses for its own housekeeping, and it sorts first. A
-# reading that cannot be taken (no usage block, no unique match) is no name,
-# never a guess.
-#
-# THE TIER is judged by family and the version is printed, not judged: Part 2
-# of the edition names the alias, not the version, so an exact allowlist that
-# keeps the planning phase on an older Opus holds the tier and is a line, not a
-# finding.
-#
-# THE MACHINE LINES, so the served ids can be recorded and
-# compared later: beside the human line of each phase the probe
-# prints `served planning <id>` or `served execution <id>` (`served best <id>` under --best), which /setlist:new and
-# /setlist:retrofit write into the answers and the stamp records in
-# .claude/sdd.json as "models"; /setlist:validate compares them with the live run.
-#
-# Exit codes:
-#   0  both phases served a model of the family of their tier (each printed).
-#   1  a phase was served off its tier: [MP-PLAN-OFF-TIER] or [MP-EXEC-OFF-TIER].
-#   2  no reading: [MP-PROBE-UNAVAILABLE] (the probe did not run, errored, or
-#      named no unique served model) or [MP-FAMILY-UNREADABLE] (the served id
-#      names no model family, as the deployment name of a gateway can). Never
-#      a pass: a check that could not look has not seen the tier hold.
 
 set -u
 
-# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
-# the refusal prints fixed text with its code and its Next line, and no value.
 __say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
 # shellcheck disable=SC2034  # read by the library guard
 SLH_READERS_ONLY=$$
@@ -120,7 +41,6 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$MP_BEST$MP_WHICH" != 11 ]] || die "[MP-USAGE] --best and --which do not go together: --which starts no session." "run the probe again with --which alone to name the binary, or with --best alone to read the model best serves."
 
-# A ROUTE NEVER WAITS: a reading that does not answer within its limit reads as nothing.
 mp_limited() { # mp_limited <seconds> <command...>: its output, or nothing when it does not finish in time
   local s="$1" c t; shift
   "$@" 2>/dev/null & c=$!
@@ -162,8 +82,6 @@ if [[ -z "$CLAUDE_BIN" && -n "${CLAUDE_PID:-}" ]]; then
       CLAUDE_BIN="$__exe"; MP_ROUTE="the calling session"
       if [[ -z "$MP_SOURCES" ]]; then
         __args="$(mp_limited 3 ps -o args= -p "$CLAUDE_PID")"
-        # The list is held before mp_sources_ok runs: its own match overwrites BASH_REMATCH, and a
-        # read after it forwards the last part of the list, or nothing, in place of the list.
         if [[ "$__args" =~ (^|[[:space:]])--setting-sources[=[:space:]]([^[:space:]]+) ]]; then
           __list="${BASH_REMATCH[2]}"
           mp_sources_ok "$__list" && MP_SOURCES="$__list"
@@ -185,8 +103,6 @@ if [[ "$MP_WHICH" -eq 0 ]] && ! command -v jq >/dev/null 2>&1; then
   printf '[MP-PROBE-UNAVAILABLE] jq is not on PATH, so no result can be read.\nNext: install jq (brew install jq or apt-get install jq), then re-run this probe.\n'
   exit 2
 fi
-# NO BINARY FOUND: one answer, for the probe and for --which alike, through the printer.
-# Without the library the same refusal prints as fixed text, without the name.
 if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
   if [ "$(type -t slh_say)" = function ]; then
     slh_say 1 "model-probe.sh" "[MP-PROBE-UNAVAILABLE] the claude binary %p is not on PATH, so neither phase could be probed. Next: put claude on PATH, or pass its path with --claude, then re-run this probe." "$CLAUDE_BIN"
@@ -209,7 +125,6 @@ if [ "$(type -t slh_line)" = function ]; then
 else
   printf 'model-probe: the binary is not named here (the hook library of the plugin tree did not load).\n'
 fi
-# --which ends here: the first line is its whole answer, and no session has started.
 [[ "$MP_WHICH" -eq 0 ]] || exit 0
 if [[ "$MP_BEST" -eq 1 ]]; then printf 'model-probe: running one short headless session on the alias best; it spends a little of your quota.\n'
 else printf 'model-probe: running two short headless sessions (the plan and execution phases of opusplan); they spend a little of your quota.\n'; fi
@@ -268,9 +183,6 @@ probe_phase() { # <label> <expected family> <code> [claude args...]; no code: ju
   fi
   cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null)"
   printf '%s: %s%s\n' "$label" "$(mp_shown "$id")" "$(mp_shown "${cost:+ (cost $cost USD)}")"
-  # The machine line: one per phase read, so a caller records the
-  # served id without parsing the line above; the bootstrap writes it into the
-  # answers as planning_model or execution_model.
   printf 'served %s %s\n' "$([[ "$label" == plan ]] && printf planning || printf '%s' "$label")" "$(mp_shown "$id")"
   fam="$(family_of "$id")"
   if [[ -z "$code" ]]; then

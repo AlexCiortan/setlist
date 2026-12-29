@@ -13,10 +13,8 @@ reports; never edits source files and never closes a spec.
    (`npx --no-install playwright install --dry-run chromium` reports it present, or a
    trivial launch succeeds). If either is missing, STOP and report the exact
    install command (`npm i -D playwright` / `npx playwright install chromium`)
-   as a finding; never install software yourself. A QA run on missing tooling
-   produces false PARTIALs, which are worse than a delayed run.
-1. Build and serve the PRODUCTION bundle. Never test the dev server: build-only
-   issues (service workers, asset paths) hide behind it.
+   as a finding; never install software yourself.
+1. Build and serve the PRODUCTION bundle. Never test the dev server.
 2. Write a throwaway per-spec driver script from the spec's acceptance criteria,
    taken verbatim. Run it at the spec's declared viewports.
 3. One fresh browser context per scenario: a fresh context is a true first-run
@@ -31,7 +29,8 @@ reports; never edits source files and never closes a spec.
    file dialogs) is a PARTIAL with the reason, leaning on unit coverage, never a
    claimed PASS.
 6. Print the finished output for pasting into the spec's Closing report, in two
-   parts. First the machine-readable verdict block the gates parse:
+   parts. First the machine-readable verdict block, which the gates parse where
+   the instance keeps no `.claude/status.json`:
 
    ```qa-pass-1
    1: PASS
@@ -39,21 +38,15 @@ reports; never edits source files and never closes a spec.
    ```
 
    one `<criterion>: PASS|PARTIAL|FAIL` line each, criterion a bare identifier
-   with no spaces, and nothing else inside the fence: a non-verdict line there is
-   refused rather than skipped. Then the per-criterion report with evidence,
-   pasted verbatim below it, inside a four-backtick fence, for the human. A QA pass that is not in the repo did
-   not happen.
+   with no spaces, and nothing else inside the fence: where the gates parse it, a
+   non-verdict line is refused rather than skipped. Then the per-criterion report with evidence,
+   pasted verbatim below it, inside a four-backtick fence, for the human.
 
 ## Gotchas (field-observed)
 
-- Stale service workers on PWA previews serve the PREVIOUS build. A preview
-  that looks unchanged after a deploy is the commonest false FAIL here, and the
-  commonest false PASS: a fixed bug can still reproduce, and a broken build can
-  still look fine. Hard-reload with the service worker unregistered, or run
-  the pass in a fresh context, before believing any result that contradicts the
-  diff.
-- Write the hollow-check guard about COVERAGE, not selectors. "The selector
-  matched" proves the element exists, not that the criterion holds: a card
-  reading "Synced just now" off a local count matched every assertion while
-  hiding total server-side divergence. State what the check would have to see to
+- Stale service workers on PWA previews serve the PREVIOUS build, so a fixed
+  bug can still reproduce and a broken build can still pass. Hard-reload with
+  the service worker unregistered before believing a result.
+- "The selector matched" proves the element exists, not that the criterion
+  holds. State what the check would have to see to
   be WRONG, and check that instead.

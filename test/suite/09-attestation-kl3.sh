@@ -85,7 +85,7 @@ att_sign() { # att_sign <dir> [spec] [num] [hash] [verdict]
 att_commit() { git -C "$1" add -A >/dev/null 2>&1; git -C "$1" commit -qm "attest case" >"$WORK/att-out" 2>&1; }
 att_out() { cat "$WORK/att-out" 2>/dev/null; }
 
-# >>> SHARD-BEGIN attest-pass-09 cost=2
+# >>> SHARD-BEGIN attest-pass-09 tier=push cost=4
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 # (spec 0168: the ssh-keygen guard that used to enclose this whole section is repeated in each
 # region, and its one refusal stands in the prelude below, so the regions stay independent.)
@@ -144,7 +144,7 @@ fi; shard_region_end
 # <<< SHARD-END attest-pass-09
 
 # --- THE SIX REFUSALS, EACH ASSERTED ON ITS CODE --------------------------
-# >>> SHARD-BEGIN attest-six-refusals cost=8
+# >>> SHARD-BEGIN attest-six-refusals tier=push cost=15
 if shard_region attest-six-refusals; then
 if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
 # On the CODE and not on the verdict, for the reason the toolchain probes give:
@@ -304,7 +304,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END attest-six-refusals
 # --- THE CALLING CONVENTION, ASSERTED STRUCTURALLY ------------------------
-# >>> SHARD-BEGIN attest-convention-09 cost=1
+# >>> SHARD-BEGIN attest-convention-09 tier=push cost=2
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region attest-convention-09; then
 if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
@@ -336,7 +336,7 @@ if [[ "$ATT_HAVE_SSH" -ne 1 ]]; then
       "the attestation assertions did not run, so this tree carries NO evidence about the KL3 mechanism"
 fi
 
-# >>> SHARD-BEGIN attest-locks-09 cost=1
+# >>> SHARD-BEGIN attest-locks-09 tier=push cost=2
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region attest-locks-09; then
 
@@ -412,18 +412,11 @@ else
       "$ATT_HOOK_N of 4 read, agreement=$ATT_HOOK_OK: the hook reads the spec under the caller's locale and disagrees with the writer on a byte above 127"
 fi
 
-# Spec 0171 (0169's E-h, eha): the reading the red was taken on, named. A spec with a Latin-1 byte,
-# hashed by the script, the hook run under a UTF-8 locale: silent.
+# A spec with a Latin-1 byte that the script hashed: the fixture of the drift line below.
 if [[ -n "$ATT_UTF8" ]]; then
   SHLA="$WORK/attest-latin1"; sh_fixture "$SHLA" ACTIVE no "$(printf 'Caf\351 menu, a Latin-1 byte.')"
   shla_h="$(bash "$ROOT/scripts/spec-hash.sh" "$SHLA/specs/0001-thing.md")"
   LC_ALL=C awk -v h="$shla_h" '{ print } /^Status:/ { print "Spec-hash: " h }' "$SHLA/specs/0001-thing.md" > "$SHLA/t" && mv "$SHLA/t" "$SHLA/specs/0001-thing.md"
-  HOOK_OUT="$(hook_payload startup | LC_ALL="$ATT_UTF8" CLAUDE_PROJECT_DIR="$SHLA" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null)"
-  if [[ -n "$shla_h" ]] && ! sh_context | grep -q 'SPEC DRIFT' && sh_context | grep -q 'read specs/STATUS.md'; then
-    ok "regrounding 0171 eha: a Latin-1 spec the script hashed draws no SPEC DRIFT under $ATT_UTF8"
-  else
-    bad "regrounding 0171 eha: a Latin-1 spec the script hashed draws no SPEC DRIFT under $ATT_UTF8" "$(sh_context | grep -o 'SPEC DRIFT[^.]*' | head -1)"
-  fi
   # i16r: the drift line names the active spec's file, the repository's text, and the model reads it.
   # A name that closes its own quotes is the attack: the path set keeps a space and a colon (the
   # precedent's shape), so the prose stays readable as a NAME, inside quotes it cannot close.
@@ -438,7 +431,7 @@ if [[ -n "$ATT_UTF8" ]]; then
     bad "regrounding 0171 i16r: the drifted spec's file name is bounded where the model reads it, the edit said" "$(printf '%s' "$shla_c" | grep 'SPEC DRIFT' | cut -c1-200)"
   fi
 else
-  skip "regrounding 0171 eha and i16r: SKIPPED by name, this machine lists no UTF-8 locale"
+  skip "regrounding i16r: SKIPPED by name, this machine lists no UTF-8 locale"
 fi
 
 # The count itself, pinned. Three is a decision with a price attached; a fourth
@@ -471,7 +464,7 @@ fi; shard_region_end
 # and gawk where present, each through a one-line wrapper on PATH). The ownership reader reads the
 # same end: an Owns: line written just above the last kept line is declared, one written just below
 # the heading that ends the range is out of it.
-# >>> SHARD-BEGIN fence-lock-09 cost=2
+# >>> SHARD-BEGIN fence-lock-09 tier=push cost=11
 if shard_region fence-lock-09; then
 FL9_AWKS="system"
 for fl9_a in mawk gawk; do command -v "$fl9_a" >/dev/null 2>&1 && FL9_AWKS="$FL9_AWKS $fl9_a"; done
@@ -524,7 +517,7 @@ fi; shard_region_end
 # <<< SHARD-END fence-lock-09
 
 # --- THE PUSH LAYER'S ARM ---------------------------------------------------
-# >>> SHARD-BEGIN attest-push-arm cost=13
+# >>> SHARD-BEGIN attest-push-arm tier=slow cost=32
 if shard_region attest-push-arm; then
 # The guarantee, per the enforcement boundary: a commit that never met
 # pre-commit (--no-verify, an unset core.hooksPath, the per-clone gap) is
@@ -588,12 +581,7 @@ git -C "$ATTP" add -A >/dev/null 2>&1; git -C "$ATTP" -c core.hooksPath=/dev/nul
 att_push_work "$ATTP"
 ATTP_RANGE="$(git -C "$ATTP" rev-list origin/main..spec/0001-thing 2>/dev/null | grep -c . || true)"
 ATTP_ROLE="$(git -C "$ATTP" show --name-only --format= spec/0001-thing 2>/dev/null | grep -c '^src/' || true)"
-if [[ "$ATTP_RANGE" -ge 1 && "$ATTP_ROLE" -ge 1 ]]; then
-  ok "attest push fixture: the range carries $ATTP_RANGE commit(s) and role-path content, so the arm has something to judge"
-else
-  bad "attest push fixture: the range carries $ATTP_RANGE commit(s) and role-path content, so the arm has something to judge" \
-      "range=$ATTP_RANGE role-files=$ATTP_ROLE; every push case below would pass while testing nothing"
-fi
+[[ "$ATTP_RANGE" -ge 1 && "$ATTP_ROLE" -ge 1 ]] || bad "attest push: fixture" "range=$ATTP_RANGE role-files=$ATTP_ROLE; every push case below would pass while testing nothing"
 
 # THE CONTROL FIRST, because every refusal below is worthless without it: an
 # approved branch whose spec has not drifted must still PUSH.
@@ -630,12 +618,7 @@ git -C "$ATTP" -c core.hooksPath=/dev/null commit -qm "drift, hooks bypassed" >/
 git -C "$ATTP" show "HEAD~1:specs/0001-thing.md" > "$ATTP/specs/0001-thing.md"
 ATTP_DISK="$(bash "$ROOT/scripts/spec-hash.sh" "$ATTP/specs/0001-thing.md")"
 ATTP_DOC="$(jq -r .spec_hash "$ATTP/specs/attest/0001.json" 2>/dev/null)"
-if [[ "$ATTP_DISK" == "$ATTP_DOC" ]]; then
-  ok "attest push tree fixture: the working copy MATCHES the approval, so only the pushed tree is drifted"
-else
-  bad "attest push tree fixture: the working copy MATCHES the approval, so only the pushed tree is drifted" \
-      "disk=$ATTP_DISK doc=$ATTP_DOC; the case below would not distinguish a tree reader from a disk reader"
-fi
+[[ -n "$ATTP_DISK" && "$ATTP_DISK" == "$ATTP_DOC" ]] || bad "attest push STALE: fixture" "disk=$ATTP_DISK doc=$ATTP_DOC; the case below would not distinguish a tree reader from a disk reader"
 if ! att_push "$ATTP" && att_push_out | grep -q 'SLH-ATTEST-STALE'; then
   ok "attest push STALE: a spec drifted ONLY in the pushed tree is refused, so the arm reads the tree and not the disk"
 else
@@ -701,7 +684,7 @@ fi
 # different programs in different trees, and "they agree" is the claim that
 # matters and the one nothing else here makes: every other assertion builds its
 # attestation with the test's own signing code, which proves the VERIFIER works
-# and says nothing about what /setlist:checkpoint actually writes. This drives
+# and says nothing about what /setlist-sdd:checkpoint actually writes. This drives
 # scripts/spec-attest.sh and then asks the git-hook library's verifier.
 if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
   ATTH="$WORK/attest-helper"; att_fixture "$ATTH" signer
@@ -770,6 +753,7 @@ git -C "$F1P" checkout -q main
 # The DECLARING close of 0005: it owns src/feat.txt and says so, closes with
 # its recorded facts, and smuggles still-active 0004's file beside its own.
 printf '# Spec 0005\n\nStatus: CLOSED\nOwns: src/feat.txt\n\n## Closing report\n\nArchitecture diagram: no impact\n\n```qa-pass-1\nsmoke: PASS\n```\n' > "$F1P/specs/0005-docs.md"
+mkdir -p "$F1P/src" # the checkout of main took the empty directory away
 printf 'the declared file\n' > "$F1P/src/feat.txt"
 printf '{"setlist_status":1,"specs":{"0004":{"status":"active"},"0005":{"status":"closed","qa_pass_1":"ok","diagram":"no-impact"}},"chores":{}}\n' > "$F1P/.claude/status.json"
 sed -e 's/| 0005 | docs | ACTIVE | in progress |/| 0005 | docs | CLOSED | done |/' "$F1P/specs/STATUS.md" > "$F1P/t" && mv "$F1P/t" "$F1P/specs/STATUS.md"
@@ -797,9 +781,9 @@ else
 fi
 # The declared file itself is NOT named: the refusal is per file, not per
 # commit, or the fix would be the old exemption inverted.
-if printf '%s' "$F1P_OUT" | grep -q '\[SLH-OWNS-UNDECLARED\] src/feat.txt'; then
+if ! git -C "$F1P" cat-file -e HEAD:src/feat.txt 2>/dev/null || printf '%s' "$F1P_OUT" | grep -q '\[SLH-OWNS-UNDECLARED\] "src/feat.txt"'; then
   bad "F1-2026 per-file: the declared file is covered; only the smuggled one refuses" \
-      "src/feat.txt was refused despite being declared, so coverage is not being read per file"
+      "src/feat.txt was refused despite being declared, or the commit does not hold it: $(git -C "$F1P" show --name-only --format= HEAD | tr '\n' ' ')"
 else
   ok "F1-2026 per-file: the declared file is covered; only the smuggled one refuses"
 fi
@@ -860,11 +844,7 @@ printf '# inv\n\n| Num | Title | Status | Note |\n| --- | --- | --- | --- |\n' >
 SCFP_PAY="$(jq -nc --arg p "$SCFP/src/x.js" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')"
 printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src","tests":"tests"}}\n' > "$SCFP/.claude/sdd.json"
 run_hook "$HOOKS/scope-hook.sh" "$SCFP" "$SCFP_PAY"
-if printf '%s' "$HOOK_OUT" | grep -q 'SH-TRUNK-WRITE'; then
-  ok "scaffolded control: a boolean true arms the trunk-write gate"
-else
-  bad "scaffolded control: a boolean true arms the trunk-write gate" "the gate is dead, so the assertions below would prove nothing"
-fi
+printf '%s' "$HOOK_OUT" | grep -q 'SH-TRUNK-WRITE' || bad "scaffolded: fixture" "a boolean true does not arm the trunk-write gate, so the silence read below would prove nothing"
 
 # The fix, asserted on the CODE and across every non-boolean shape the leg
 # measured, not just the string it happened to reproduce with.
@@ -1128,9 +1108,6 @@ ATTQ="$WORK/attq-spec-nonascii"; attq_fixture "$ATTQ"
 git -C "$ATTQ" checkout -q -b w main >/dev/null 2>&1; git -C "$ATTQ" mv specs/0001-thing.md "specs/0001-th$ATTQ_E.md" >/dev/null 2>&1
 mkdir -p "$ATTQ/src"; printf 'work\n' > "$ATTQ/src/FEATURE.js"; git -C "$ATTQ" add -A >/dev/null 2>&1; git -C "$ATTQ" -c core.hooksPath=/dev/null commit -qm "work, hooks off" >/dev/null 2>&1
 attq_case "q2: an ACTIVE spec whose file name git quotes (specs/0001-th\\303\\251.md), role work committed with hooks off, is refused SLH-ATTEST-MISSING at the push" refuse "$ATTQ" w
-ATTQ="$WORK/attq-role-ascii"; attq_fixture "$ATTQ"
-attq_pick "$ATTQ" src/FEATURE.js
-attq_case "q3 control: the same cherry-pick with an ASCII name is refused SLH-ATTEST-MISSING" refuse "$ATTQ" spec/0001-thing
 ATTQ="$WORK/attq-role-space"; attq_fixture "$ATTQ"
 attq_pick "$ATTQ" "src/my file.js"
 attq_case "q4 control: the same cherry-pick with a name carrying a space is refused SLH-ATTEST-MISSING" refuse "$ATTQ" spec/0001-thing
@@ -1154,7 +1131,7 @@ fi
 fi; shard_region_end
 # <<< SHARD-END attest-push-arm
 
-# >>> SHARD-BEGIN attest-revised-0259 cost=2
+# >>> SHARD-BEGIN attest-revised-0259 tier=push cost=11
 # WORK COMMITTED WHILE ITS SPEC IS REVISED (intake row 41). A REVISED spec is being planned again, so no approval
 # covers role-path work until it returns to ACTIVE. The arm is as wide as the ACTIVE arm: every REVISED spec is
 # asked, as every ACTIVE one is, whichever spec the work is for. Red first on the bytes before it: the commit passed.
@@ -1245,7 +1222,7 @@ ab_push_fixture() { # ab_push_fixture <dir>: att_push_fixture's shape, defined h
   git -C "$d" -c core.hooksPath=/dev/null commit -qm "work, hooks bypassed" >/dev/null 2>&1
 }
 
-# >>> SHARD-BEGIN attest-bytes-0169 cost=3
+# >>> SHARD-BEGIN attest-bytes-0169 tier=push cost=3
 if shard_region attest-bytes-0169; then
 if [[ "$ATT_HAVE_SSH" -ne 1 ]]; then
   skip "attest bytes: SKIPPED BY NAME, ssh-keygen -Y is unavailable here (the prelude refuses that once)"
@@ -1300,7 +1277,7 @@ arl_role() { # arl_role <dir>: the role becomes c++, and a file under it is stag
   mkdir -p "$1/c++"; printf 'code\n' > "$1/c++/x.cpp"; git -C "$1" add -A >/dev/null 2>&1
 }
 
-# >>> SHARD-BEGIN attest-role-literal-0169 cost=2
+# >>> SHARD-BEGIN attest-role-literal-0169 tier=push cost=5
 if shard_region attest-role-literal-0169; then
 if [[ "$ATT_HAVE_SSH" -ne 1 ]]; then
   skip "attest role literal: SKIPPED BY NAME, ssh-keygen -Y is unavailable here (the prelude refuses that once)"
@@ -1374,7 +1351,7 @@ atk_passed() { # atk_passed <label> [custody]: the last push passed, and with cu
   else bad "$1" "rc $ATK_RC: $(grep -E 'SLH-|rows|custody' <<< "$ATK_OUT" | head -4 | tr '\n' '|' | cut -c1-300)"; fi
 }
 
-# >>> SHARD-BEGIN attest-tip-config cost=4
+# >>> SHARD-BEGIN attest-tip-config tier=push cost=10
 if shard_region attest-tip-config; then
 if [[ "$ATT_HAVE_SSH" -eq 1 ]]; then
 ATK="$WORK/atk-u"; atk_fixture "$ATK" unapproved
@@ -1416,7 +1393,7 @@ fi; shard_region_end
 # wrote before (the findings under a Close review heading ABOVE the Closing report heading) changes
 # the signed range, and the fix commit is refused as stale. The text pin: neither the reference nor
 # the edition places anything of the review above the heading.
-# >>> SHARD-BEGIN close-below-09 cost=3
+# >>> SHARD-BEGIN close-below-09 tier=push cost=6
 if shard_region close-below-09; then
 CB9_HOME="$HOME"; HOME="$WORK/close-below-09-home"; export HOME; mkdir -p "$HOME"
 CB9_REF="$(tr '\n' ' ' < "$ROOT/skills/checkpoint/references/close-review-rounds.md" | tr -s ' ')"

@@ -24,7 +24,7 @@ user job, the one-sentence pitch.]
 4. One spec at a time; no parallel agents on coupled writes.
 5. Ask, don't assume: mid-build ambiguities are parked in specs/STATUS.md under
    "Open questions for the Planner", never improvised.
-6. The FULL test suite passes at every gate, not just the active spec's tests.
+6. The full test suite passes at every gate, not just the active spec's tests.
 7. The living diagrams never lie about {{TRUNK}}: the L2 container view in
    steering/structure.md, and anything under docs/diagrams/ once it exists.
 8. Never feature code directly on {{TRUNK}}; every spec builds on its own branch.
@@ -52,21 +52,32 @@ user job, the one-sentence pitch.]
     options or a plan, and nothing is built until the human says go.
 13. Delegate the mechanical, never the deciding: a checkpoint's survey and gate
     runs, a gate's leg checks, the health check, QA Pass 1 and the verify run go
-    to a subagent on the delegated tier (`haiku`); planning, the close
-    review and every decision that closes a spec stay with you. Planning is never
+    to a subagent on the delegated tier (`haiku`). The close review runs in the
+    `close-reviewer` agent, on its own model, never on that tier. Planning and
+    every decision that closes a spec stay with you. Planning is never
     forked, phase 2 for each repository of a system included: a fork spends the
     parent session's model on a copy of the parent's context. Give each
     delegated phase a journal line: the phase, the model it resolved to, its
     tokens, and its cost where the harness reports one. Where no subagent can
     be started, run the phase yourself, once; its journal line names the model
     that ran it.
+14. Tests earn their place: each test protects one acceptance criterion or one
+    defect, and the spec's test map names the break it catches. Test what a
+    user or caller can see; no test of wording, layout, counts or private
+    internals unless that is the contract. Use real collaborators before mocks.
+    There is no coverage target and no count target.
+15. Red first: write a new behaviour's test before its code, watch it fail, and
+    quote the failing line in the test map. A bug fix starts with a test that
+    reproduces the bug. Never weaken, skip or delete a failing test to get
+    green: a change to an older test needs the spec's backing or an answered
+    question, and is listed under Deviations.
 
 [PHASE 2 SLOT: project-specific golden rules: scope discipline for this product,
 the core data-model rule, legal/safety/privacy constraints.]
 
 ## The read budget
 
-Re-grounding cost is the dominant cost of this workflow. Load at session start:
+Load at session start:
 
 - Every session: this file (auto-loaded), then specs/STATUS.md, then the active
   spec. Nothing else by default.
@@ -74,7 +85,6 @@ Re-grounding cost is the dominant cost of this workflow. Load at session start:
   as Owner docs.
 - Planner, additionally: the DECISIONS.md index table; full ADR entries only on
   demand.
-- Everything else is reference material that STATUS.md and the spec point into.
 - After a compaction event, and in any multi-hour build, re-read specs/STATUS.md
   and the active spec before continuing.
 

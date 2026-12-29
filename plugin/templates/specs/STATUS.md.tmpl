@@ -17,8 +17,7 @@ change it records.
 
 States: DRAFT, QUEUED, ACTIVE, REVISED, BUILT, PARKED, CLOSED. BUILT is complete on its
 branch with the close pending; PARKED is deliberately paused and unmerged, and a PARKED row
-states its reason and its revisit trigger in the note. Neither is on the trunk, so a
-planning precondition reads this column rather than assuming close order follows spec order.
+states its reason and its revisit trigger in the note. Neither is on the trunk.
 
 | Spec | Title | Status | Note (one line) |
 |---|---|---|---|
@@ -27,12 +26,10 @@ planning precondition reads this column rather than assuming close order follows
 
 (none)
 
-Completed chores collapse to one archive line each, in this form (Part 5b). `DONE` is the
-first token after the colon because that is what the git hooks read: a chore branch that
-touches a role path may only merge when the same commit records its completion here.
-The example uses `CHORE-NNN` on purpose: the rule requires DIGITS, so this line is a shape
-you copy rather than a record the hooks would count. An example that counts as a real record
-would ship every new instance a pre-satisfied one.
+Completed chores collapse to one archive line each, in this form, with digits for NNN. `DONE`
+is the first token after the colon. A chore branch that touches a role path merges only when the
+same commit also marks the chore `done` in `.claude/status.json`, which is what the git hooks
+read; the checkpoint skill writes both.
 
     - CHORE-NNN: DONE 2026-08-02. Renamed the duplicate helper in src/parse.js.
 

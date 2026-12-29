@@ -1,36 +1,7 @@
 #!/usr/bin/env bash
-# Setlist Part extractor. Prints one Part (or Appendix) of the bundled edition by
-# heading range, so commands load only the protocol text they bind instead of
-# the full edition (design: the input reduction of the two-phase bootstrap).
-#
-# Usage:
-#   part.sh <part-id> [edition-file]     print that Part
-#   part.sh --list [edition-file]        list every extractable id and heading
-#
-# Part ids are heading-anchored, not title-anchored: "8b" matches the heading
-# line "## Part 8b - <any title>", "appendix-c" matches "## Appendix C - <any
-# title>". Titles may change between editions; the anchors survive. The ids the
-# plugin commands bind: 2, 6, 7, 8, 8b, 8c, appendix-c.
-#
-# A Part runs from its "## " heading to the next "## " heading OUTSIDE fenced
-# code blocks. Fence-awareness is required: Appendix C embeds the spec
-# template inside a ```markdown fence, and the "## " lines inside the template must
-# not terminate the range.
-#
-# The edition is THREE files at the plugin root (one directory above this
-# script), read in this order: setlist.md (the core, Parts 1 to
-# 6), setlist-operations.md (Parts 7 to 10 and Appendices A to D) and
-# setlist-changelog.md (the Changelog); the edition version lives inside each.
-# With no file argument an id is resolved across the three, each file read ON
-# ITS OWN: a Part never runs across a file boundary, so the opening lines of a file
-# (its Edition header and the sentence naming its companions) never join the
-# last Part of the previous file. A missing file fails loudly, by name. An explicit
-# second argument names ONE file (used by tests).
 
 set -euo pipefail
 
-# THE ONE PRINTER: the head of the hook library in the plugin tree this script ships in. When it is absent
-# the refusal prints fixed text with its code and its Next line, and no value.
 __say_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../templates/git-hooks" 2>/dev/null && pwd || :)/setlist-hook-lib.sh" # fail-open-ok: a plugin tree without templates/git-hooks leaves this path unresolved, and the test below falls back to the fixed refusal
 # shellcheck disable=SC2034  # read by the library guard
 SLH_READERS_ONLY=$$
@@ -42,8 +13,17 @@ die() { # die <message> [<next>]: the message, then the Next text, when given, o
   exit 1
 }
 
-[[ $# -ge 1 ]] || die "[ST-USAGE] usage: part.sh <part-id>|--list [edition-file]" "run the same command with --list to see the ids it takes."
+[[ $# -ge 1 ]] || die "[ST-USAGE] usage: part.sh <part-id> [--section <title>] [edition-file], or part.sh --list [edition-file]" "run the same command with --list to see the ids it takes."
 TARGET="$1"
+SECTION=""
+if [[ "${2:-}" == "--section" ]]; then
+  [[ -n "${3:-}" ]] || die "[ST-USAGE] --section needs the title of a section." "run the same command with a title part.sh --list prints, quoted, after --section."
+  [[ $# -le 4 && ( $# -lt 4 || -f "$4" ) ]] || die "[ST-USAGE] --section takes one title, and what follows it is no edition file." "run the same command again with the whole title quoted, so that its words stay together, and after it the path of an existing edition file if you name one."
+  [[ "$1" != --list && "$1" != lifecycle-states ]] || die "[ST-USAGE] --section goes with the id of a Part." "run the same command with an id part.sh --list prints in place of $1."
+  SECTION="$3"; set -- "$1" ${4+"$4"}
+else
+  for a in "$@"; do [[ "$a" != --section ]] || die "[ST-USAGE] --section stands right after the id of the Part." "run part.sh again with the id first, then --section and the quoted title, then the edition file if you name one."; done
+fi
 EDITION="${2:-}"
 
 EDITIONS=()
@@ -59,11 +39,6 @@ else
   EDITIONS=("$EDITION")
 fi
 
-# One awk program serves both modes. It walks the edition tracking fence state;
-# every unfenced "## Part <id>" or "## Appendix <letter>" heading is an
-# extractable unit. --list prints "id<TAB>heading" per unit; extract prints
-# from the matching heading up to (not including) the next unfenced "## "
-# heading and signals the match count through the exit status.
 run_awk() {  # run_awk <mode> <target> <file>: one file, never the three joined
   awk -v mode="$1" -v target="$2" '
     function heading_id(line,   parts, id) {
@@ -91,24 +66,47 @@ run_awk() {  # run_awk <mode> <target> <file>: one file, never the three joined
 }
 list_all() { local f; for f in "${EDITIONS[@]}"; do run_awk list "" "$f"; done; }
 
+section_awk() { # section_awk <mode>
+  LC_ALL=C awk -v mode="$1" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+    NR == 1 { want = tolower(trim($0)); next }
+    { text = 0; run = 0; level = 0 }
+    match($0, /^```+/) {
+      run = RLENGTH
+      if (!open) { open = run; text = 1 }
+      else if (run >= open && substr($0, run + 1) ~ /^[ \t\r]*$/) { open = 0; text = 1 }
+    }
+    !open && !text && match($0, /^#+[ \t]/) { level = RLENGTH - 1 }
+    level == 2 {
+      split($0, word, /[ \t]+/); id = ""; in_part = ($0 ~ /^## (Part|Appendix) /)
+      if (in_part) { id = tolower(word[3]); sub(/[^0-9a-z].*$/, "", id); if (word[2] == "Appendix") id = "appendix-" id }
+      if (in_part && mode == "list") printf "%s\t%s\n", id, $0
+    }
+    level == 3 || level == 4 {
+      if (in_part && mode == "list") printf "%s\t%s\n", id, $0
+      if (in_part && mode == "titles") print
+    }
+    level && printing && level <= printing { printing = 0 }
+    in_part && (level == 3 || level == 4) && mode == "print" && tolower(trim(substr($0, level + 1))) == want {
+      found++; if (!printing) printing = level
+    }
+    printing { print }
+    END { if (mode == "print") exit (found == 1 ? 0 : (found ? 4 : 3)) }
+  '
+}
+
 if [[ "$TARGET" == "--list" ]]; then
-  list_all
+  LIST=""
+  for f in "${EDITIONS[@]}"; do
+    out="$({ printf '\n'; cat "$f"; } | section_awk list)" || die "[ST-EDITION-UNREADABLE] the sections could not be read in $f" "run echo x | awk 1 here; a working awk prints x."
+    [[ -n "$out" || "$f" == "${ROOT:-}/setlist-changelog.md" ]] || die "[ST-EDITION-UNREADABLE] no Part was read in $f" "name an edition file that holds Parts, or none for the plugin's own; if you named none, run echo x | awk 1 here, and where that prints x, reinstall the Setlist plugin the way it was installed."
+    LIST="$LIST${out:+$out$'\n'}"
+  done
+  printf '%s' "$LIST"
   exit 0
 fi
 
-# The canonical spec-lifecycle enumeration, extracted rather than restated.
-#
 # This is what makes the lifecycle lockstep REAL rather than a convention. The
-# pre-commit hook enumerates the lifecycle vocabulary literally, so a state the
-# protocol gains and the hook does not is a transition the hook silently fails
-# to notice. Binding the hook to the edition by grepping prose would be the same
-# defect one layer up (a check reporting a result it did not earn), so the
-# edition carries a marked, fenced block and THIS is the mechanism that reads
-# it, the same extractor that already builds specs/TEMPLATE.md of every instance
-# from Appendix C.
-#
-# Prints one state per line. Emptiness is an ERROR, not an empty list: a caller
-# that got zero states would compare against nothing and pass.
 if [[ "$TARGET" == "lifecycle-states" ]]; then
   STATES="$(awk '
     /<!-- SDD-LIFECYCLE-STATES:BEGIN -->/ { inblock = 1; next }
@@ -120,9 +118,8 @@ if [[ "$TARGET" == "lifecycle-states" ]]; then
   exit 0
 fi
 
-# Each file is asked on its own; the id must match exactly one heading across
-# the three, so the found count is summed rather than taken from any one file.
-ID="$(printf '%s' "$TARGET" | tr '[:upper:]' '[:lower:]')"
+ID="$(printf '%s' "$TARGET" | LC_ALL=C tr '[:upper:]' '[:lower:]')" && [[ -n "$ID" || -z "${TARGET//$'\n'/}" ]] \
+  || die "[ST-TOOL-MISSING] tr is missing or failed, so the id asked for could not be read." "run echo A | tr A a here (it prints a), mend or reinstall tr, then run the same command again."
 [[ "$ID" != *$'\n'* ]] || die "[ST-ARG-NOT-FOUND] no Part matches that id: it holds a line break, which no Part id holds." "run the same command with one of the ids part.sh --list prints."
 FOUND=0; OUTPUT=""; STATUS=3
 for f in "${EDITIONS[@]}"; do
@@ -140,10 +137,27 @@ done
 [[ "$FOUND" -gt 1 ]] && STATUS=4
 
 case $STATUS in
-  0) printf '%s\n' "$OUTPUT" ;;
+  0)
+    [[ -n "$SECTION" ]] || { printf '%s\n' "$OUTPUT"; exit 0; }
+    rc=3
+    if [[ "$SECTION" != *$'\n'* ]]; then
+      rc=0; out="$(printf '%s\n%s\n' "$SECTION" "$OUTPUT" | section_awk print)" || rc=$?
+    fi
+    case $rc in
+      0) printf '%s\n' "$out"; exit 0 ;;
+      3) ;;
+      4) die "[ST-SECTION-AMBIGUOUS] more than one section of Part $ID has the title \"$SECTION\"." "run part.sh $ID with no --section, and read the section you want in the Part." ;;
+      *) die "[ST-EDITION-UNREADABLE] the sections could not be read in Part $ID" "run echo x | awk 1 here; a working awk prints x." ;;
+    esac
+    TITLES="$(printf '\n%s\n' "$OUTPUT" | section_awk titles)" || die "[ST-EDITION-UNREADABLE] the sections could not be read in Part $ID" "run echo x | awk 1 here; a working awk prints x."
+    [[ -n "$TITLES" ]] || die "[ST-SECTION-NOT-FOUND] Part $ID has no sections." "run part.sh $ID with no --section to read it."
+    [ "$(type -t slh_say_items)" = function ] || die "[ST-SECTION-NOT-FOUND] no section of that Part has that title." "run the same command with a title part.sh --list prints."
+    slh_say 2 "part.sh" "[ST-SECTION-NOT-FOUND] no section of Part %t has the title \"%t\"; its sections:" "$ID" "$SECTION"
+    slh_say_items 2 "  " "$TITLES"
+    printf '%s\n' "Next: run the same command with one of the titles listed above, without its hashes and quoted." >&2
+    exit 1
+    ;;
   3)
-    # A LIST: the head through the printer, then one bounded line per id, then the Next line. With no library
-    # loaded, die prints its fixed text and exits 1, the status of this branch.
     [ "$(type -t slh_say_items)" = function ] || die "[ST-ARG-NOT-FOUND] no Part matches that id." "run the same command with one of the ids the edition lists."
     __names="${EDITIONS[*]##*/}"; [[ "${#EDITIONS[@]}" -ne 1 ]] || __names="$EDITION"
     slh_say 2 "part.sh" "[ST-ARG-NOT-FOUND] no Part matches id \"%t\" in %t; available ids:" "$TARGET" "$__names"

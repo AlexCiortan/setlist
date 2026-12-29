@@ -1,15 +1,6 @@
 # shellcheck shell=bash
-# stamp-forge.sh: the forge check alone, SOURCED by stamp.sh when the answers say profile=forge, after the
-# answers file, the plugin version and both libraries are read and jq is probed. Not a program of its own.
-#
-# What it writes into an existing git repository, and nothing else: the workflow, the check, the library the
-# check sources, .claude/sdd.json recording the trunk, "profile": "forge" and the plugin version, and the stamp
-# record. No git setting is written and nothing is armed: no local hook of this plugin runs. The collision rule
-# is that of mode=new over these five paths: any of them present refuses the whole add before any write, an
-# existing .claude/sdd.json above all (an instance is never stamped down to the check alone). The add also
-# refuses a repository that already carries more than those five files of this plugin (the reading of the delivery
-# library, setlist_forge_carries_more), since every later reader reads the forge set as the five and no more.
 
+[[ "${BASH_SOURCE[0]}" != "$0" ]] || { printf '%s\n' "stamp-forge.sh: [ST-USAGE] this file is read by stamp.sh and is not run alone. Nothing has been written." "Next: run /setlist-sdd:new, which runs stamp.sh." >&2; exit 2; }
 FORGE_FILES=(".github/workflows/setlist-forge-check.yml:templates/root/.github/workflows/setlist-forge-check.yml"
   ".claude/hooks/forge-check.sh:scripts/forge-check.sh"
   ".githooks/setlist-hook-lib.sh:templates/git-hooks/setlist-hook-lib.sh")
@@ -21,13 +12,9 @@ git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   && [[ "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" -ef "$TARGET" ]] \
   || die "[ST-FORGE-NOT-A-REPOSITORY] profile=forge adds the forge check to an existing repository, and $TARGET_SHOWN is not the top of one. Nothing has been written." "run the stamp again with the top of the repository's working tree as its target."
 
-# NO COMMIT, NO TRUNK: asked before the trunk, whose two refusals would otherwise each name the other as the remedy.
 git -C "$TARGET" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1 || [[ -n "$(git -C "$TARGET" for-each-ref --count=1 2>/dev/null)" ]] \
   || die "[ST-FORGE-NOT-A-REPOSITORY] profile=forge adds the forge check in a pull request onto the trunk, and $TARGET_SHOWN has no commit yet, so it has no trunk. Nothing has been written." "make the first commit on the branch pull requests will merge onto, then run the stamp again on a branch of it."
 
-# THE TRUNK. An answer must be a branch git takes and one this clone has, locally or as the branch of that name
-# on origin. With no answer: the default branch of origin; with no such default, the branch HEAD names only when
-# it is the only local branch, so a feature branch is never recorded as the trunk.
 FT="$TRUNK_ANSWER"
 if [[ -n "$FT" ]]; then
   git check-ref-format --branch "$FT" >/dev/null 2>&1 \
@@ -35,10 +22,6 @@ if [[ -n "$FT" ]]; then
   setlist_ref_there "$TARGET" "refs/heads/$FT" || setlist_ref_there "$TARGET" "refs/remotes/origin/$FT" \
     || die "[ST-ANSWER-INVALID] answers: trunk '$(setlist_shown text "$FT")' is neither a local branch of this clone nor origin's branch of that name, so the check would guard a branch that is not here. Nothing has been written." "set trunk in .claude/stamp-answers.txt to the branch pull requests merge onto, spelled as git branch -a shows it here, then run the stamp again."
   FT_FROM="answered"
-  # THE BRANCH IS RECORDED AS GIT SPELLS IT, as the full stamp records it: on a filesystem that folds case a loose
-  # ref answers for trunk=Main where the branch is main, and the check would then read every pull request into main
-  # as not a trunk pull request. The names are the local branches and the branches of origin, the full ref name with
-  # its prefix stripped. An exact name is kept; else one name in another case is recorded; two or more are refused.
   branch_twins "$FT" refs/heads/ refs/remotes/origin/; FT_TWINS="$TWINS"
   if [[ -n "$FT_TWINS" ]]; then
     if [[ "$(printf '%s\n' "$FT_TWINS" | wc -l | tr -d ' ')" -eq 1 ]]; then
@@ -60,45 +43,34 @@ else
     || die "[ST-ANSWER-INVALID] answers: the trunk read from this clone ('$(setlist_shown text "$FT")') is not a name git takes for a branch. Nothing has been written." "set trunk= in .claude/stamp-answers.txt to the branch pull requests merge onto, then run the stamp again."
 fi
 
-# Collisions, before any write.
 FC_COLL=""
 for __e in "${FORGE_FILES[@]}" "$FORGE_CFG:" "$FORGE_REC:"; do
   __d="${__e%%:*}"
-  [[ -e "$TARGET/$__d" || -L "$TARGET/$__d" ]] && FC_COLL="$FC_COLL $__d"
+  [[ -e "$TARGET/$__d" || -L "$TARGET/$__d" ]] && ! run_ours "$__d" && FC_COLL="$FC_COLL $__d"
 done
 if [[ "$FC_COLL" == " .claude/sdd.json" && ! -e "$TARGET/.githooks/pre-push" && ! -e "$TARGET/.claude/hooks/trunk-audit.sh" ]]; then
-  # The config alone, with no stamped file beside it, is what /setlist:remove leaves.
-  die "[ST-TARGET-NOT-EMPTY] refusing to add the forge check: .claude/sdd.json already exists and nothing else of a stamp is here, which is what /setlist:remove leaves. Added over it, the pull request would be judged under that config and refused. Nothing has been written." "delete .claude/sdd.json in a pull request of its own and merge it, then run the add on a branch of the trunk and open the pull request that adds the check."
+  die "[ST-TARGET-NOT-EMPTY] refusing to add the forge check: .claude/sdd.json already exists and nothing else of a stamp is here, which is what /setlist-sdd:remove leaves. Added over it, the pull request would be judged under that config and refused. Nothing has been written." "delete .claude/sdd.json in a pull request of its own and merge it, then run the add on a branch of the trunk and open the pull request that adds the check."
 fi
 FC_INST=""; [[ "$FC_COLL " != *" .claude/sdd.json "* ]] || FC_INST=" A repository that has .claude/sdd.json is an instance, and an instance is not stamped down to the check alone."
-[[ -z "$FC_COLL" ]] || die "[ST-TARGET-NOT-EMPTY] refusing to add the forge check: these paths already exist:$FC_COLL.$FC_INST Nothing has been written." "where an add that was stopped left them (git status lists them as untracked), delete them and run the stamp again; else move the named paths aside, or keep the instance and run /setlist:upgrade in it."
-# THE FORGE SET AND NOTHING MORE, read on the target as every later reader reads it: a hooks path of .githooks, or
-# a pre-push hook or a trunk audit already there, would make the check, the refresh and the remove read more than
-# the forge set from the first day. This release does not add the check beside them.
+[[ -z "$FC_COLL" ]] || die "[ST-TARGET-NOT-EMPTY] refusing to add the forge check: these paths already exist:$FC_COLL.$FC_INST Nothing has been written." "where an add that was stopped left them (git status lists them as untracked), delete them and run the stamp again; else move the named paths aside, or keep the instance and run /setlist-sdd:upgrade in it."
 FC_MORE="$(setlist_forge_carries_more "$TARGET")" || FC_MORE=""
-# That reader asks the own config of the clone, as the refresh and the grow do of an instance that stands. The add
-# asks the value git uses here, wherever it is set: an include, the worktree file, the global file or the environment.
+[[ "$SETLIST_RUN_OURS" -eq 0 ]] || FC_MORE="" # what an add of this note that was stopped wrote is its own
 if [[ "$FC_MORE" != *"core.hooksPath is set to .githooks"* ]] && setlist_runs_githooks "$TARGET"; then FC_MORE="${FC_MORE:+$FC_MORE; }core.hooksPath reads .githooks here, set outside the clone's own config"; fi
 if [[ -n "$FC_MORE" ]]; then
-  # The Next line answers each reading the reason gives, so following it ends somewhere other than this refusal.
   FC_NEXT=""
-  [[ "$FC_MORE" != *"stamp-record.json"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }a stamp record here means a stamp of this plugin is in place: run /setlist:upgrade there, or delete .claude/stamp-record.json in a pull request of its own where no stamp is in use"
+  [[ "$FC_MORE" != *"stamp-record.json"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }a stamp record here means a stamp of this plugin is in place: run /setlist-sdd:upgrade there, or delete .claude/stamp-record.json in a pull request of its own where no stamp is in use"
   [[ "$FC_MORE" != *"core.hooksPath is set to .githooks"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }move the hooks this repository keeps in .githooks to a directory of their own and point core.hooksPath at it, or unset it where .githooks holds none of them (git config --unset core.hooksPath)"
   [[ "$FC_MORE" != *"set outside the clone's own config"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }git config --show-origin --get core.hooksPath names where the value is set: change or unset it there, or give this clone its own (git config core.hooksPath, and the directory its hooks are in)"
   [[ "$FC_MORE" != *".githooks/pre-push is present"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }move .githooks/pre-push and the hooks beside it to a directory of their own and point core.hooksPath there"
-  [[ "$FC_MORE" != *"trunk-audit.sh is present"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }.claude/hooks/trunk-audit.sh has no .claude/sdd.json beside it, so it is no instance /setlist:upgrade refreshes: move it to a directory of its own where this repository keeps it as its own audit, or delete it in a pull request of its own where nothing runs it"
+  [[ "$FC_MORE" != *"trunk-audit.sh is present"* ]] || FC_NEXT="${FC_NEXT:+$FC_NEXT; }.claude/hooks/trunk-audit.sh has no .claude/sdd.json beside it, so it is no instance /setlist-sdd:upgrade refreshes: move it to a directory of its own where this repository keeps it as its own audit, or delete it in a pull request of its own where nothing runs it"
   die "[ST-FORGE-CARRIES-MORE] refusing to add the forge check: $FC_MORE. The forge check alone is added only where core.hooksPath is not .githooks, .githooks holds no pre-push hook and .claude/hooks holds no trunk audit, since every later reader reads the forge set as the five files and no more. Nothing has been written." "for what was found: ${FC_NEXT}; then run the stamp again where the add is still wanted."
 fi
 setlist_hook_set_profile forge
 
-# The directories this add creates, recorded so the remove takes them out again.
 FC_DIRS=""
 for __d in .github .github/workflows .claude .claude/hooks .githooks; do
-  [[ -e "$TARGET/$__d" || -L "$TARGET/$__d" ]] || FC_DIRS="$FC_DIRS$__d"$'\n'
+  { [[ -e "$TARGET/$__d" || -L "$TARGET/$__d" ]] && [[ $'\n'"$SETLIST_RUN_DIRS" != *$'\n'"$__d"$'\n'* ]] && ! setlist_run_fresh "$TARGET" "$__d"; } || FC_DIRS="$FC_DIRS$__d"$'\n'
 done
-# THE WRITE PRE-FLIGHT OF THE STAMP, over every destination and every parent on its way, before the first directory
-# is made: a link on the way, a file where a directory goes, or a directory that refuses a write is named, and
-# nothing is made or written. Then the own reading of the hook set, as the full stamp asks it.
 FC_WRITES=()
 for __e in "${FORGE_FILES[@]}" "$FORGE_CFG:" "$FORGE_REC:"; do FC_WRITES+=("${__e%%:*}"); done
 PF_HITS="$(setlist_write_preflight "$TARGET" "${FC_WRITES[@]}")" || true # fail-open-ok: the hits are the answer, read on the next lines
@@ -111,10 +83,10 @@ if [[ -n "$PF_HITS" ]]; then
   # shellcheck disable=SC2034  # read by the way out of stamp.sh, which sources this file
   STAMP_SAID=1; exit 1
 fi
-# AN ADD THAT FAILS LEAVES NOTHING IT MADE. The collision rule above proved all five paths absent, so each file is
-# written beside its place and renamed in, the record last, and a failure takes out the files this run renamed in
-# and the directories it made. What could not be taken out is named. A retry then starts as the first run did.
-FC_WRITTEN=(); FC_TMP_FILE=""; FC_UNDONE=""
+RUN_ABSENT=""; for __p in "${FC_WRITES[@]}"; do { [[ -e "$TARGET/$__p" || -L "$TARGET/$__p" ]] && ! run_ours "$__p"; } || RUN_ABSENT="$RUN_ABSENT$__p"$'\n'; done
+[[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays stamp.sh "$TARGET" "$SETLIST_RUN_PID" "${FC_WRITES[@]}"
+setlist_run_put stamp.sh "$TARGET" "$MODE" "$RUN_ANSWERS_BLOB" "$STAMP_DATE" "$RUN_ABSENT" "$FC_DIRS" || { STAMP_SAID=1; exit 1; }
+FC_WRITTEN=(); FC_TMP_FILE=""; FC_UNDONE=""; FC_NOTE=1
 fc_undo() { # fc_undo -> FC_UNDONE, the sentence that says what is left
   local p left=""
   [[ -z "$FC_TMP_FILE" ]] || {
@@ -124,7 +96,10 @@ fc_undo() { # fc_undo -> FC_UNDONE, the sentence that says what is left
     rm -f -- "$TARGET/$p" 2>/dev/null || true # fail-open-ok: the next test reads whether it still stands, and it is named then
     [[ ! -e "$TARGET/$p" && ! -L "$TARGET/$p" ]] || left="$left $p"
   done
-  # the deepest directory first; one that holds a file of somebody else stays
+  if [[ "${FC_NOTE:-0}" -eq 1 ]]; then
+    rm -f -- "$TARGET/$SETLIST_RUN_NOTE" 2>/dev/null || true # fail-open-ok: the next test reads whether it still stands, and it is named then
+    [[ ! -e "$TARGET/$SETLIST_RUN_NOTE" ]] || left="$left $SETLIST_RUN_NOTE"
+  fi
   for p in .github/workflows .github .claude/hooks .claude .githooks; do
     [[ $'\n'"$FC_DIRS" != *$'\n'"$p"$'\n'* ]] || rmdir "$TARGET/$p" 2>/dev/null || true # fail-open-ok: it holds a file of somebody else
   done
@@ -145,7 +120,6 @@ jq -n --arg t "$FT" --arg v "$PLUGIN_VERSION" '{trunk: $t, profile: "forge", plu
   && mv -f -- "$FC_TMP_FILE" "$TARGET/$FORGE_CFG" \
   || { fc_undo; die "[ST-WRITE-FAILED] could not write $FORGE_CFG with jq. $FC_UNDONE" "check that jq runs (jq --version) and .claude/ is writable, then run the stamp again."; }
 FC_TMP_FILE=""; FC_WRITTEN+=("$FORGE_CFG")
-# The version is recorded over the forge set, read back as the full stamp reads its six.
 FC_NOT="$(setlist_hook_set_not_this "$ROOT" "$TARGET")"
 [[ -z "$FC_NOT" ]] || { fc_undo; die "[ST-WRITE-FAILED] the check or its library at the target is not this plugin's bytes after the copy ($(setlist_shown text "$FC_NOT")). $FC_UNDONE" "check the disk the repository is on, then run the stamp again."; }
 
@@ -163,6 +137,8 @@ jq -n --arg v "$PLUGIN_VERSION" --arg files "$FC_REC_FILES" --arg dirs "$FC_DIRS
   && mv -f -- "$FC_TMP_FILE" "$TARGET/$FORGE_REC" \
   || { fc_undo; die "[ST-WRITE-FAILED] could not write $FORGE_REC. $FC_UNDONE" "check that jq runs (jq --version) and .claude/ is writable, then run the stamp again."; }
 FC_TMP_FILE=""; FC_WRITTEN+=("$FORGE_REC")
+setlist_run_done stamp.sh "$TARGET" || { STAMP_SAID=1; exit 1; }
+[[ "$SETLIST_RUN_OURS" -eq 0 ]] || slh_say 1 stamp.sh "finished what a /setlist-sdd:%t that was stopped had begun: the files it wrote are named in %p with the rest." "$MODE" "$FORGE_REC"
 
 echo "stamp.sh: added the forge check alone: wrote $((${#FC_WRITTEN[@]} - 1)) files and the record that names them (profile=forge, trunk=$(setlist_shown text "$FT") ($(setlist_shown text "$FT_FROM")), plugin=$(setlist_shown text "$PLUGIN_VERSION")):"
 for __p in "${FC_WRITTEN[@]}"; do printf '  %s\n' "$(setlist_shown path "$__p")"; done
@@ -174,8 +150,8 @@ echo "stamp.sh: it asks no spec question. On each pull request it scans the comm
 echo "parses the Mermaid blocks under docs/diagrams/ and reports how the trunk is protected."
 echo "stamp.sh: a secret-shaped test fixture is excused under \"scan_exclusions\" in .claude/sdd.json."
 echo "stamp.sh: commit these files on a branch and open a pull request, which is judged under the config it adds."
-echo "stamp.sh: /setlist:remove takes the check out again."
-echo "stamp.sh: to grow this repository to solo later, run /setlist:retrofit with profile=solo on a branch of the trunk (Part 8b),"
+echo "stamp.sh: /setlist-sdd:remove takes the check out again."
+echo "stamp.sh: to grow this repository to solo later, run /setlist-sdd:retrofit with profile=solo on a branch of the trunk (Part 8b),"
 echo "and merge that pull request before any other."
 # shellcheck disable=SC2034  # read by the exit trap of stamp.sh, which sources this file
 STAMP_SAID=1

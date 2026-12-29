@@ -9,7 +9,7 @@
 # Both directions, plus the refusal that matters most: a check that cannot
 # find its own tool must NOT exit 0.
 # =============================================================================
-# >>> SHARD-BEGIN prepush-suite-audits-07 cost=6
+# >>> SHARD-BEGIN prepush-suite-audits-07 tier=push cost=19
 # A prelude block moved into a measured region (spec 0168, item 2): independent both ways, measured.
 if shard_region prepush-suite-audits-07; then
 
@@ -129,7 +129,7 @@ expect_script "pre-push i: a feature branch pushed to a NON-EMPTY remote is an o
 # clean branch pushed from a clone whose main held unpushed direct work was refused for work it did not
 # carry, the shape the empty-remote arm and PP-13 already refuse to read. A push whose lines name no
 # trunk now says so and stands on the scan and the approval walk (n1); a push of the trunk from the same
-# clone (n2) and a call by hand with no lines (n3) still audit it and refuse.
+# clone (n2) still audits it and refuses, as a call by hand with no lines does (b, above).
 PPN="$WORK/prepush-notrunk"; audit_fixture "$PPN" clean
 PPN_C="$(git -C "$PPN" rev-parse main)"
 git init --bare -q "$WORK/notrunk-n.git"
@@ -145,8 +145,6 @@ run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPN' && CLAUDE_PLUGIN_ROOT='$
 expect_script "pre-push n1: a branch pushed while the local trunk holds unpushed direct work is not judged by that trunk, and the push says the trunk audit runs when the trunk is pushed" 0 "no pushed ref is the trunk" "the trunk audit runs when the trunk is pushed"
 run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPN' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' origin_n '$WORK/notrunk-n.git' <<< 'refs/heads/main $PPN_M refs/heads/main $PPN_C'"
 expect_script "pre-push n2 (control): the trunk pushed from the same clone is audited and refused" 1 "SLH-DIRECT-COMMIT"
-run_script env -u CLAUDE_PLUGIN_ROOT bash -c "cd '$PPN' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$PP' < /dev/null"
-expect_script "pre-push n3 (control): a call by hand with no ref lines still audits the local trunk and refuses" 1 "SLH-DIRECT-COMMIT"
 
 # DE14, the review-ref namespace (F4 of the 2.7.0 leg, fix round 1). The hook
 # matches refs/heads/* and refs/tags/* and nothing else, so a push to Gerrit's
@@ -224,83 +222,8 @@ else
   ok "appendix C structure: no Closing-report field label begins with the block terminator"
 fi
 
-# The public README edition invariant and its publish gate, moved here from shard
-# 05 in spec 0144 when that shard left with commit-gate.sh; neither reads a gate.
-# =============================================================================
-# THE PUBLIC README NAMES EXACTLY ONE EDITION (found in external review)
-#
-# publish/README.public.md line 12 said "edition v1.6" while four other lines in
-# the same file said v1.7, so a publish would have named the shipping edition
-# wrong in its opening paragraph. The staged export passed anyway, and THAT is
-# the finding: publish-setlist.sh checked the README CONTAINS "edition v1.7" and
-# never checked for the absence of a prior one, while CLAUDE.md describes the
-# script as refusing "if publish/README.public.md still names a prior edition
-# version". The description claimed more than the check did.
-#
-# Same class as the lifecycle-list drift this branch already caught: a fix that
-# covered every copy somebody thought of. Two assertions, because they fail for
-# different reasons: the INVARIANT (the file names one edition) runs on every
-# commit and would have caught the defect the day it was written, and the GATE
-# (the publish script refuses a stale one) is what stops it reaching a publish.
-# =============================================================================
-PUBR="$SUITE_ROOT/publish/README.public.md"
-if [[ ! -f "$PUBR" ]]; then
-  skip "public README edition: SKIPPED, publish/ is absent (expected in the public repo, which does not carry the publish tooling)"
-else
-  ED_V="$(grep -oE '^\*\*Edition v[0-9]+\.[0-9]+' "$ROOT/setlist.md" | head -n1 | grep -oE 'v[0-9]+\.[0-9]+' || true)"
-  assert_true "public README edition: the edition version was resolved from setlist.md" \
-    "the Edition header could not be parsed, so the comparison below would compare against nothing" \
-    test -n "$ED_V"
-  # THE CLAIM LIVES ON ONE LINE, and the invariant is anchored there (narrowed
-  # 2026-08-29 by owner ruling; the gate in publish-setlist.sh carries the full
-  # reasoning and the cost). The self-description is the document's statement
-  # about which edition users are getting; a provenance citation elsewhere
-  # ("since v1.7") is a statement about when a claim was first made, and the
-  # old whole-file rule could not tell those apart.
-  PUB_SELF="$(grep -n 'The current edition of the framework document is' "$PUBR" | head -n1 || true)"
-  PUB_SELF_EDS="$(printf '%s\n' "$PUB_SELF" | sed -E 's/v[0-9]+\.[0-9]+\.[0-9]+/ /g' | grep -oE 'v[0-9]+\.[0-9]+' | sort -u || true)"
-  PUB_SELF_STALE="$(printf '%s\n' "$PUB_SELF_EDS" | grep -v '^$' | grep -vx "$ED_V" || true)"
-  if [[ -n "$PUB_SELF" && -z "$PUB_SELF_STALE" && -n "$PUB_SELF_EDS" ]]; then
-    ok "public README edition: the self-description names $ED_V and no other edition"
-  else
-    bad "public README edition: the self-description names $ED_V and no other edition" \
-        "line=[${PUB_SELF:-<absent>}] stale=[$(printf '%s' "$PUB_SELF_STALE" | tr '\n' ' ')]; an absent line is a failure, not a pass, because a check that cannot find its subject has not checked it"
-  fi
-
-  # THE SECOND CHECK, weaker and stated as such: every OTHER two-component
-  # version must sit in a provenance construction. A bare stale version
-  # anywhere in the file still fails, so the narrowing bought the ratified
-  # boundary sentence and not a general exemption. Two-component versions only,
-  # and never part of a three-component one, so a plugin version like v1.1.0 is
-  # not mistaken for an edition.
-  PUB_EDS="$(sed -E 's/v[0-9]+\.[0-9]+\.[0-9]+/ /g' "$PUBR" | sed -E 's/(since|in) v[0-9]+\.[0-9]+/ /g' | grep -oE 'v[0-9]+\.[0-9]+' | sort -u || true)"
-  PUB_STALE="$(printf '%s\n' "$PUB_EDS" | grep -v '^$' | grep -vx "$ED_V" || true)"
-  if [[ -z "$PUB_STALE" ]]; then
-    ok "public README edition: no BARE stale edition version outside a provenance citation"
-  else
-    bad "public README edition: no BARE stale edition version outside a provenance citation" \
-        "it also names: $(printf '%s' "$PUB_STALE" | tr '\n' ' ')"
-  fi
-
-  # THE NARROWING IS NOT A HOLE, asserted rather than promised: a stale edition
-  # planted BARE in the file must still fail the second check. Without this the
-  # narrowing above is a claim about what the gate still catches, made by the
-  # person who narrowed it.
-  PUBN="$WORK/pub-narrow.md"; sed -e 's/$/ /' "$PUBR" > "$PUBN"
-  printf 'This project has been on edition v0.9 for a while.\n' >> "$PUBN"
-  PUBN_EDS="$(sed -E 's/v[0-9]+\.[0-9]+\.[0-9]+/ /g' "$PUBN" | sed -E 's/(since|in) v[0-9]+\.[0-9]+/ /g' | grep -oE 'v[0-9]+\.[0-9]+' | sort -u || true)"
-  if printf '%s\n' "$PUBN_EDS" | grep -qx 'v0.9'; then
-    ok "public README edition control: a BARE stale version planted in the file is still caught after the narrowing"
-  else
-    bad "public README edition control: a BARE stale version planted in the file is still caught after the narrowing" \
-        "the narrowing let a bare stale edition through, which is a hole and not a scoping decision"
-  fi
-fi
-
-# The GATE itself, extracted verbatim from publish-setlist.sh and driven against
-# a seeded stale README. Extracted rather than reimplemented, for the reason the
-# CI scope check gives: a copy drifts, and then the test asserts things about a
-# gate that is no longer the one running.
+# THE PUBLIC README NAMES ONE EDITION. The gate is taken as it stands in the publish script and run on the README
+# that ships and on seeded ones: a copy of it would drift, and the cases would speak of a gate nobody runs.
 PUBSH="$SUITE_ROOT/publish/publish-setlist.sh"
 if [[ ! -f "$PUBSH" ]]; then
   skip "public README gate: SKIPPED, publish/ is absent (expected in the public repo)"
@@ -317,6 +240,13 @@ else
     # exercise only the absent-subject refusal and say nothing about the rule.
     SELF='The current edition of the framework document is setlist.md (edition v9.9).'
 
+    # The README that ships, with the edition the document's own header names.
+    ED_V="$(grep -oE '^\*\*Edition v[0-9]+\.[0-9]+' "$ROOT/setlist.md" | head -n1 | grep -oE 'v[0-9]+\.[0-9]+' || true)"
+    if [[ -n "$ED_V" ]] && PG_OUT="$( ( SCRIPT_DIR="$SUITE_ROOT/publish" EDITION_V="$ED_V" bash "$PG/gate.sh" ) 2>&1 )"; then
+      ok "public README gate: the README that ships names the current edition and no other"
+    else
+      bad "public README gate: the README that ships names the current edition and no other" "edition [$ED_V]: ${PG_OUT:-}"
+    fi
     # Clean: only the current edition. Must PASS.
     printf '%s\nSetlist, the current one.\n' "$SELF" > "$PG/README.public.md"
     if ( SCRIPT_DIR="$PG" EDITION_V="v9.9" bash "$PG/gate.sh" ) >/dev/null 2>&1; then
@@ -374,7 +304,7 @@ fi
 fi
 # <<< SHARD-END prepush-suite-audits-07
 
-# >>> SHARD-BEGIN audit-tally-callers cost=3
+# >>> SHARD-BEGIN audit-tally-callers tier=push cost=15
 if shard_region audit-tally-callers; then
 # A CALLER THAT READS THE AUDIT'S EXIT STATUS. Every audit prints one line counting what it audited before it
 # ends at 0 or 1, so an exit of 0 or 1 without that line is an audit that stopped reading, and each caller reads
@@ -428,7 +358,7 @@ else bad "0241 row 33: pre-push refuses a push whose audit ended at 0 without it
 fi; shard_region_end
 # <<< SHARD-END audit-tally-callers
 
-# >>> SHARD-BEGIN next-line-tails-0246 cost=3
+# >>> SHARD-BEGIN next-line-tails-0246 tier=push cost=26
 if shard_region next-line-tails-0246; then
 # A REFUSAL ENDS ON ITS NEXT LINE. Each case reaches one refusal of the git hooks, the trunk audit or the forge
 # check and reads the last line it printed: for a git hook the last line before the fixed line naming the refusal
@@ -487,7 +417,7 @@ NL_CTL_SAID="commit $NL_CTL_COMMIT, push $NL_CTL_PUSH"
 nl_copy s1; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"; nl_docs
 nl_run "$NL_I" "" git commit -qm "docs: a note"
 nl_expect "0246 round 1, S1: pre-commit without its library refuses and ends on the Next line naming the upgrade" 1 \
-  "Next: run /setlist:upgrade in this worktree to deliver the hook library, then commit again." "$NL_CTL_COMMIT"
+  "Next: run /setlist-sdd:upgrade in this worktree to deliver the hook library, then commit again." "$NL_CTL_COMMIT"
 
 # S2: a commit refused for a secret-shaped string
 NL_SHAPED="api_key = \"$(sx_join AKIA QQQQZZZZ 1234567890 abcd)\""
@@ -506,7 +436,7 @@ nl_merge s3ctl notes.md n; nl_run "$NL_I" "" bash .githooks/pre-merge-commit; NL
 nl_merge s3 notes.md n; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"
 nl_run "$NL_I" "" bash .githooks/pre-merge-commit
 nl_expect "0246 round 1, S3: pre-merge-commit without its library refuses and ends on the Next line naming the upgrade" 1 \
-  "Next: run git merge --abort, then /setlist:upgrade in this worktree, which delivers the hook library, then merge again." "$NL_CTL_MERGE"
+  "Next: run git merge --abort, then /setlist-sdd:upgrade in this worktree, which delivers the hook library, then merge again." "$NL_CTL_MERGE"
 nl_merge s4 notes.md "$NL_SHAPED"
 nl_run "$NL_I" "" bash .githooks/pre-merge-commit
 nl_expect "0246 round 1, S4: a merge refused for a secret ends on the Next line, and each coded refusal carries its own" 1 \
@@ -516,13 +446,13 @@ nl_expect "0246 round 1, S4: a merge refused for a secret ends on the Next line,
 nl_copy s5; mv "$NL_I/.claude/hooks/trunk-audit.sh" "$NL_I/audit.aside"
 nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
 nl_expect "0246 round 1, S5: pre-push without the trunk audit refuses and ends on the Next line naming the upgrade" 1 \
-  "Next: run /setlist:upgrade in this worktree to deliver .claude/hooks/trunk-audit.sh, then push again." "$NL_CTL_PUSH"
+  "Next: run /setlist-sdd:upgrade in this worktree to deliver .claude/hooks/trunk-audit.sh, then push again." "$NL_CTL_PUSH"
 
 # S6: pre-push cannot find its library
 nl_copy s6; mv "$NL_I/.githooks/setlist-hook-lib.sh" "$NL_I/lib.aside"
 nl_run "$NL_I" "" bash .githooks/pre-push origin "$NL/r.git"
 nl_expect "0246 round 1, S6: pre-push without its library refuses and ends on the Next line naming the upgrade" 1 \
-  "Next: run /setlist:upgrade in this worktree to deliver the hook library, then push again." "$NL_CTL_PUSH"
+  "Next: run /setlist-sdd:upgrade in this worktree to deliver the hook library, then push again." "$NL_CTL_PUSH"
 
 # S7: a push of the trunk whose tip removed .claude/sdd.json, with the checkout carrying none
 nl_copy s7; git -C "$NL_I" rm -q .claude/sdd.json; git -C "$NL_I" commit -qm "drop the config" --no-verify
@@ -643,7 +573,7 @@ nl_run "$NL/base" "" bash "$SCRIPTS/trunk-audit.sh" "$NL/base"; NL_C=$NL_RC
 nl_run "$NL/base" "" bash "$NL/f17/scripts/trunk-audit.sh" "$NL/base"
 NL_CTL_SAID="the fault applied: $NL_F (0 is yes); the shipped audit on the same instance exited $NL_C"
 nl_expect "0246 round 1, S17: by an injected fault (the template-fence reader is empty), the audit ends on the Next line naming the reinstall" 2 \
-  "Next: run /setlist:upgrade in this worktree to reinstall the trunk audit, then run it again." "$((NL_F + NL_C))"
+  "Next: run /setlist-sdd:upgrade in this worktree to reinstall the trunk audit, then run it again." "$((NL_F + NL_C))"
 NL_CTL_SAID=""
 
 # S18: the forge check's could-not-run exits, on a pull request of one docs commit onto a clean trunk; stderr alone
@@ -669,12 +599,12 @@ nl_fc "0246 round 1, S18: the forge check on a directory that is not a git repos
 mkdir -p "$NL/fc-alone/scripts" "$NL/fc-alone/templates/git-hooks"; cp "$SCRIPTS/forge-check.sh" "$NL/fc-alone/scripts/"
 cp "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$NL/fc-alone/templates/git-hooks/"
 nl_fc "0246 round 1, S18: the forge check that cannot find trunk-audit.sh ends on the Next line naming the upgrade" \
-  "run /setlist:upgrade in the instance to deliver .claude/hooks/trunk-audit.sh, then re-run the check." "$NL_CTL_FC" \
+  "run /setlist-sdd:upgrade in the instance to deliver .claude/hooks/trunk-audit.sh, then re-run the check." "$NL_CTL_FC" \
   bash "$NL/fc-alone/scripts/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
 # a copy of the check beside the audit, with no library beside them or in the instance
 mkdir -p "$NL/fc-nolib/scripts"; cp "$SCRIPTS/forge-check.sh" "$SCRIPTS/trunk-audit.sh" "$NL/fc-nolib/scripts/"
 nl_fc "0246 round 1, S18: the forge check that cannot find the hook library ends on the Next line naming the upgrade" \
-  "run /setlist:upgrade in the instance to deliver .githooks/setlist-hook-lib.sh, then re-run the check." "$NL_CTL_FC" \
+  "run /setlist-sdd:upgrade in the instance to deliver .githooks/setlist-hook-lib.sh, then re-run the check." "$NL_CTL_FC" \
   bash "$NL/fc-nolib/scripts/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
 nl_run "$NL" "" PATH="$NL/badtr:$PATH" bash "$SCRIPTS/forge-check.sh" --instance "$NL_F18" --base main --head docs/x --forge none
 NL_C=1; grep -qF '[SLH-NO-TOOLCHAIN]' <<< "$NL_OUT" && NL_C=0
