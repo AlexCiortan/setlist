@@ -42,6 +42,10 @@ When the dry run exits 4, a file or a setting could not be read, and the
 removal would not finish: it is named under "could not be read". Say so, and
 that the same command run again once the tool named works finishes it.
 
+When the dry run exits 5, the stamp record does not name every file Setlist
+delivered here. Say that the files listed as delivered by Setlist would stay,
+and that the engineer reads and deletes those by hand after the removal.
+
 ## 2. Ask first
 
 Ask once: "Remove these files from this repository?" Only an explicit yes goes
@@ -72,6 +76,9 @@ Say how to read its exit in the terminal:
 - 4: applied, with a step that failed, a file it could not read, or a file that
   changed after the plan was printed and so was left, each named. The record,
   `.claude/stamp-record.json`, is kept, so the same command run again finishes.
+- 5: applied, and not complete: files Setlist delivered stay, because the
+  record did not name them. The last line counts them. Read each one listed as
+  delivered by Setlist and delete those not wanted.
 
 ## What it leaves
 

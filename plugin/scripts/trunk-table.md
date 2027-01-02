@@ -56,18 +56,19 @@ brings without declaring it passes the walk; a close that declares `Owns:` is ju
 
 ## A. The push
 
-domain A  esc=skip,none  gov=CK,TP,RM,RU,RMU,NO  stdin=lines,empty  ; entry: every push
+domain A  esc=skip,none  gov=CK,TP,RM,RU,RMU,NO  stdin=lines,empty,unread  ; entry: every push
 
 | row | when | decision | codes | boundary |
 |---|---|---|---|---|
 | A1 | esc=skip | SETLIST_SKIP_HOOKS=1: nothing runs, the skip announced on stderr | - | escape (documented) |
-| A2 | esc=none gov=NO | not a framework instance's work: exit 0 in silence (no tip, no checkout and no held remote tip of a pushed branch carries .claude/sdd.json) | - | boundary: checkout-switch |
+| A2 | esc=none gov=NO stdin=lines,empty | not a framework instance's work: exit 0 in silence (no tip, no checkout and no held remote tip of a pushed branch carries .claude/sdd.json) | - | boundary: checkout-switch |
 | A3 | esc=none gov=RM stdin=lines | refuse each such ref: the push takes a branch out of governance | SLH-CONFIG-REMOVED | no |
 | A4 | esc=none gov=RU stdin=lines | refuse each such ref until the branch is fetched, --force included | SLH-CONFIG-UNREAD | no |
 | A5 | esc=none gov=RMU stdin=lines | both refusals, each ref by its own code | SLH-CONFIG-REMOVED SLH-CONFIG-UNREAD | no |
 | A6 | esc=none gov=CK stdin=empty | a call by hand: scan nothing, audit the LOCAL trunk under the checkout's file, frame by F with floor=none; a call that names a remote which cannot be reached is refused as E5 (SLH-REMOTE-UNRESOLVED) | by the audit | no |
 | A7 | esc=none gov=CK,TP stdin=lines | per ref: B, C, D; then E. Under TP the push's readers read the first governed tip's file | - | no |
 | A8 | esc=none gov=TP,RM,RU,RMU stdin=empty | impossible: TP, RM and RU are read from ref lines | - | - |
+| A9 | esc=none stdin=unread | refuse the whole push, before the scan and whatever `gov` is (a missing audit script or hook library is refused first, by its own code): a line with a word on it does not end in an id, a ref and an id, as after most line breaks in the local side the push was given | SLH-PUSH-LINE-UNREAD | no |
 
 ## B. Each pushed ref: the content scan and the approval walk
 
@@ -122,7 +123,7 @@ domain E  refused=yes,no  skipaudit=yes,no  audits=some,none  emptyunaudited=yes
 | E3 | refused=no skipaudit=no audits=some | run each audit D chose; refuse on a violation (exit 1) or an audit that could not run (exit 2) | by the audit | no |
 | E4 | refused=no skipaudit=no audits=none emptyunaudited=yes | exit 0: an empty remote, no declared trunk pushed, each branch named by D5 | - | boundary: empty remote |
 | E5 | refused=no skipaudit=no audits=none emptyunaudited=no reach=unreachable | refuse: which branch is the remote's trunk could not be read | SLH-REMOTE-UNRESOLVED | no |
-| E6 | refused=no skipaudit=no audits=none emptyunaudited=no reach=other | exit 0 with the line "no pushed ref is the trunk <name>; the trunk audit runs when the trunk is pushed, and on the forge's pull request" | - | boundary: the audit at the trunk's push and the forge |
+| E6 | refused=no skipaudit=no audits=none emptyunaudited=no reach=other | exit 0 with the line "no pushed ref is the trunk <name>; the trunk audit runs when the trunk is pushed, and on the forge's pull request"; where a B1 line deletes a branch the remote holds under the trunk's upstream name (its recorded name with no upstream there) or as the remote's own trunk, with "this push deletes the trunk <name> on the remote" instead | - | boundary: the audit at the trunk's push and the forge |
 
 ## F. Each audit: where the walk starts
 

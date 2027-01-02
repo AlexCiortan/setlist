@@ -1,10 +1,43 @@
-**Edition v1.30 (the stopped-run edition)**
+**Edition v1.31 (the one-run edition)**
 
 This is the third of the edition's three files, the Changelog and, at its end, the per-edition
 upgrade deltas; `setlist.md` holds the core (Parts 1 to 6) and `setlist-operations.md` Parts 7
 to 10 and Appendices A to D.
 
 ## Changelog
+
+- **v1.31 (the one-run edition).** This delta list is authoritative for `/setlist-sdd:upgrade`. The
+  counters stay separate: this edition ships as plugin 2.23.0. v1.31 moves because one run at a time
+  works in a directory (Part 8c). The stamp, the grow, the forge add and the upgrade take
+  `.claude/setlist-run.json` before they read what they act on, and `/setlist-sdd:remove` takes it once
+  confirmed. While the run it names is alive every other one is refused (`ST-RUN-ALIVE`, new in
+  Appendix D). A run on another host or in another container, or from before this Linux machine was
+  restarted, cannot be read, and counts as alive until its note is ten minutes old. A run that ended before its first write holds nobody, and a stopped
+  remove holds nobody and is finished by running it again, or by hand where it was killed at its very
+  end; Part 8c says what can stay. Beside a first stamp that has not written the configuration yet, an
+  upgrade or a remove is refused as no instance. What v1.30 says of a stopped stamp or upgrade stands, and the run
+  that finishes one keeps a hook you put at the name of a pass-through. A hook of Setlist's own that you changed since
+  is refused by name, or replaced with a backup beside it. A stamp or a forge add refuses its other changed files
+  before it writes, and a forge add sets its keys in your `.claude/sdd.json`.
+  Part 6 also names the forms of a list and of a call in which the secret scan reads a key, more than
+  v1.30 read, and says that a random value in any other form passes with nothing said. A commit or a
+  push that carries a key in one of the added forms is refused where it passed, but for a push of a
+  list with no keyword on a line written in a merge commit itself (Part 6). The other
+  way, a `var` list with no space before its `=`, whose last value is no quoted string, was refused and
+  now passes. Part 6 says too that a push which deletes the trunk passes, and names the trunk it deletes
+  where it would have said that no pushed ref is the trunk; and that a push is refused when a line git
+  hands it has a word on it and does not end in an id, a ref and an id (`SLH-PUSH-LINE-UNREAD`, new in
+  Appendix D).
+
+  Part 2's bindings do not change. The table gains a fifth fact, what zero data retention means for the
+  planning tier, and the model-ladder skill points at it. The readings are dated 2026-12-31, on Claude
+  Code 2.1.358, one machine and one account: `opus`, `best` and the plan phase of `opusplan` served
+  `claude-opus-5-6`; `sonnet` and the execution phase served `claude-sonnet-5-6`; `haiku` served
+  `claude-haiku-5-5`. `fable` was not asked, because such a request can bill to usage credits, and keeps
+  its reading of 2026-12-24. The readings these replace were taken on the same build: on 2026-12-24
+  `opus` and `sonnet` served `claude-opus-5-5` and `claude-sonnet-5-5`, with the 5.6 models served by
+  full name, and on 2026-12-27 the two aliases served 5.6. Row H1 gains the plugin's rename as it was
+  measured from the public marketplace, at user scope and at project scope.
 
 - **v1.30 (the stopped-run edition).** This delta list is authoritative for `/setlist-sdd:upgrade`. The
   counters stay separate: this edition ships as plugin 2.22.0. v1.30 moves because a stamp, a grow, a
@@ -2004,3 +2037,16 @@ Changelog above stays the authoritative list of what each edition changed.
   reads the existing tests and writes a spec, and `/setlist-sdd:validate` reports it until a committed spec
   records one; the migration chore closes without it. The edition's three files are replaced as in
   every upgrade. The refresh records `plugin.version` 2.22.0.
+- **The v1.31 delta: one run at a time (new in v1.31).** The refresh's apply takes the note
+  `.claude/setlist-run.json` before it reads the instance, and refuses while another stamp, grow, forge
+  add, upgrade or remove is alive in the same directory (`ST-RUN-ALIVE`): wait for that run, then run
+  the same command again. The report takes no note and only says that a run is under way. A plugin
+  before 2.23.0 takes no such note before it reads, so in one directory let an older plugin's run end
+  before this one starts. A note that a stopped run of 2.22.0 left is refused `ST-RUN-STOPPED` with its
+  way out, as in v1.30. The run that finishes a stopped one keeps a hook you put at the name
+  of a pass-through; a forge add refuses by name a file of its own you changed since, and
+  merges its keys into what you put in `.claude/sdd.json`. `/setlist-sdd:remove` ends at 5 where the
+  record leaves out a file whose bytes
+  show that Setlist delivered it, and lists those it leaves. No stamped settings entry changes and no
+  file of the instance's own is migrated. The edition's three files are replaced as in every upgrade.
+  The refresh records `plugin.version` 2.23.0.

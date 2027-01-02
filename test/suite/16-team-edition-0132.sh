@@ -482,6 +482,7 @@ for FC_W in "$FCD/.claude/hooks:instance" "$WORK/fc-which-plugin/scripts:plugin"
   printf '#!/usr/bin/env bash\nprintf "ran-the-%s-audit\\naudited 1 commits on main: 1 clean, 0 chore merges (unverifiable), 0 violations\\n"\n' "${FC_W##*:}" > "${FC_W%:*}/trunk-audit.sh"
 done
 FC_W1="$(CLAUDE_PLUGIN_ROOT="$WORK/fc-which-plugin" bash "$FCD/.claude/hooks/forge-check.sh" --instance "$FCD" --base main --head spec/0001-thing --forge none 2>&1 | grep -oE 'ran-the-[a-z]*-audit' | sort -u)"
+# No remote and no ref line, where git gives both: a call by hand, which audits the local trunk, so which audit ran shows.
 FC_W2="$(cd "$FCD" && CLAUDE_PLUGIN_ROOT="$WORK/fc-which-plugin" bash .githooks/pre-push 2>&1 < /dev/null | grep -oE 'ran-the-[a-z]*-audit' | sort -u)"
 if [[ "$FC_W1" == ran-the-plugin-audit && "$FC_W2" == "$FC_W1" ]]; then
   ok "forge check and pre-push run the same audit, the installed plugin's before the instance's copy"
@@ -1741,7 +1742,7 @@ ar_kl11_case() { # ar_kl11_case <hook> <payload-json> <label>
     bad "KL11 $3: under a silent sed the deny carries its code in setlistAdvisory.code, read back equal to the reason's bracket" "verdict=$verdict code=[$code] reason-bracket=[$want]: sed extracted the code through 2.5.0 and a silent sed emptied the field (the 2.5.0 leg's F12)"
   fi
 }
-ar_kl11_case scope-hook  "$(jq -nc --arg p "$AR2/src/x.js" '{tool_name:"Write",tool_input:{file_path:$p}}')" "scope hook"
+ar_kl11_case scope-hook  "$(write_payload "$AR2/src/x.js" "$AR2")" "scope hook"
 
 
 fi; shard_region_end
@@ -1909,10 +1910,11 @@ sh_fixture() {
 }
 # sh_run <dir> <payload> [PATH] -> SH_OUT
 sh_run() {
+  hook_full "$1" "$2"
   if [[ -n "${3:-}" ]]; then
-    SH_OUT="$(printf '%s' "$2" | PATH="$3" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/stop-hook.sh" 2>"$WORK/sh-run.err")"
+    SH_OUT="$(printf '%s' "$HOOK_IN" | PATH="$3" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/stop-hook.sh" 2>"$WORK/sh-run.err")"
   else
-    SH_OUT="$(printf '%s' "$2" | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/stop-hook.sh" 2>"$WORK/sh-run.err")"
+    SH_OUT="$(printf '%s' "$HOOK_IN" | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/stop-hook.sh" 2>"$WORK/sh-run.err")"
   fi
   SH_RC=$?
 }

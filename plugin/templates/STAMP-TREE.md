@@ -99,6 +99,8 @@ this clone's own config, once (a re-run keeps the first reading while the settin
 stands as stamped): for each, a key
 `setlist-stamp.hooksPathSet` or `setlist-stamp.mergeFfSet` holding `true` or `false`,
 and beside it, where there was a value, `setlist-stamp.hooksPath` or `setlist-stamp.mergeFf`.
+A stamp that chains another hook layer also keeps that layer's name in `setlist-stamp.hooksChain`,
+from just before it arms until it has finished, for the run that finishes a stopped one.
 `scripts/unstamp.sh` restores the two from these keys and removes them. In the
 `/setlist-sdd:new` path the stamp runs before there is a repository, and `/scaffold`
 records the same keys before it arms the hooks. In a clone without the keys,
@@ -132,10 +134,12 @@ not, because git skips a non-executable hook silently.
   instance stamped before 2.16.0 has none, and unstamp then removes a file only
   where its bytes are those a released stamp delivered at that path
   (`scripts/setlist-released-blobs.txt`).
-- `.claude/setlist-run.json`, while a stamp, a grow, a forge add or an upgrade runs: put down
-  before the first write and taken up after the last, named in the exclude file of the clone, so
-  a stamp that completes leaves none. A run that stopped or failed leaves it, and the same command
-  run again finishes from it (Part 8c of `setlist-operations.md`).
+- `.claude/setlist-run.json`, while a stamp, a grow, a forge add, an upgrade or a remove runs: made
+  before the run reads what it acts on (a remove: once it is confirmed), so a second one is refused
+  while the first is alive, and taken up at the end, so a stamp that completes leaves none. The
+  exclude file of the clone names it once a stamp or an upgrade writes. A stamp or an
+  upgrade that was stopped after its first write leaves it, and the same command run again finishes
+  from it (Part 8c of `setlist-operations.md`).
 
 ## Not stamped (phase 2, the model with the human)
 

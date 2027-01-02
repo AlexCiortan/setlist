@@ -238,7 +238,21 @@ A broken dynamic library, a wrong-architecture binary and an out-of-memory kill 
 
 setlist_git_works || die "[ST-TOOL-MISSING] git is missing or not working here: it named no id for an empty input." "run git --version to see the failure, install or reinstall git, then run the same command again."
 
-setlist_probe_left refresh-instance.sh "$INSTANCE" "$([[ "$APPLY" == yes ]] || printf report)"
+RF_GROW_WORD=""; [[ "$GROW" == no ]] || RF_GROW_WORD=" grow" # a stopped grow is run again as a grow
+RF_NOTE_READ=""; SETLIST_RUN_OURS=0
+if [[ "$APPLY" == yes ]]; then
+  trap '__rc=$?; trap "" INT TERM HUP; setlist_run_drop refresh-instance.sh "$INSTANCE"; [[ "$__rc" -ne 0 ]] || __rc=1; exit "$__rc"' EXIT
+  trap 'trap "" INT TERM HUP; exit 130' INT; trap 'trap "" INT TERM HUP; exit 143' TERM; trap 'trap "" INT TERM HUP; exit 129' HUP
+  setlist_run_claim refresh-instance.sh "$INSTANCE" "upgrade$RF_GROW_WORD" "" || exit 1
+  RF_NOTE_READ=1
+else
+  setlist_probe_left refresh-instance.sh "$INSTANCE" report
+  if setlist_run_parse "$INSTANCE/$SETLIST_RUN_NOTE"; then
+    __rc=0; setlist_run_state "$INSTANCE/$SETLIST_RUN_NOTE" || __rc=$?
+    [[ "$__rc" -eq 1 ]] || { RF_NOTE_READ=1; slh_say 1 refresh-instance.sh "a run of /setlist-sdd:%t is under way here, or may be (process %t on host %t), so what is read below may change under it: run this report again once it has ended." "$SETLIST_RUN_CMD" "$SETLIST_RUN_PID" "$SETLIST_RUN_HOST"; }
+    [[ "$__rc" -ne 2 || "$SETLIST_RUN_AGE" -ge 0 ]] || slh_say 1 refresh-instance.sh "its note is dated ahead of the clock here, so its age does not tell: where you know that run was stopped, give the note an old date, as the user who owns it (touch -t 200001010000 .claude/setlist-run.json), and run this report again."
+  fi
+fi
 
 jq -e . "$SDD" >/dev/null 2>&1 \
   || die "[ST-CONFIG-UNREADABLE] refusing to refresh: $SDD_SHOWN does not parse as JSON, so the recorded plugin version cannot be read." "run jq . .claude/sdd.json to find the syntax error, fix it, then run /setlist-sdd:upgrade again."
@@ -278,7 +292,7 @@ PROFILE_NOW="$(setlist_profile "$SDD")" \
   || die "[ST-PROFILE-UNKNOWN] refusing to refresh: .claude/sdd.json records \"profile\" as $PROFILE_NOW, which this plugin does not know (it knows solo and forge; absent is the full set of files). Nothing was written." "set \"profile\" in .claude/sdd.json back to the value the instance was stamped with (git log -p -- .claude/sdd.json shows it): \"forge\" for the forge check alone, which arms nothing, or \"solo\"; or remove the key for the full set, which arms the git hooks; then run /setlist-sdd:upgrade again."
 PROFILE="$PROFILE_NOW"
 [[ "$GROW" == no ]] || PROFILE="$(setlist_profile_grown "$PROFILE_NOW")"
-PROFILE_WRITE=""; RF_GROW_WORD=""; [[ "$GROW" == no ]] || RF_GROW_WORD=" grow" # a stopped grow is run again as a grow
+PROFILE_WRITE=""
 if [[ "$PROFILE" != "$PROFILE_NOW" ]]; then
   if [[ "$PROFILE" == full ]]; then PROFILE_WRITE="-"; else PROFILE_WRITE="$PROFILE"; fi
 fi
@@ -361,14 +375,19 @@ rf_late() {
   rf_src_of "$1"; cmp -s "$RF_S" "$INSTANCE/$1"
 }
 rf_probe_rec() { local h; h="$(setlist_replace_probe "$INSTANCE" .claude/stamp-record.json)"; [[ -z "$h" ]] || { setlist_preflight_refusal refresh-instance.sh "nothing has been changed." "run /setlist-sdd:upgrade$RF_GROW_WORD again" "$h"$'\n'; exit 1; }; }
-rf_note_read() { [[ -n "${RF_NOTE_READ:-}" ]] || { setlist_run_read refresh-instance.sh "$INSTANCE" "upgrade$RF_GROW_WORD" "" asked || exit 1; RF_NOTE_READ=1; }; }
+rf_note_read() { [[ -n "$RF_NOTE_READ" ]] || { setlist_run_read refresh-instance.sh "$INSTANCE" "upgrade$RF_GROW_WORD" "" || exit 1; RF_NOTE_READ=1; }; }
 rf_ours() { [[ "$SETLIST_RUN_OURS" -eq 1 && $'\n'"$SETLIST_RUN_ABSENT" == *$'\n'"$1"$'\n'* ]]; }
+rf_left() {
+  local at="$INSTANCE/.githooks/$1"
+  [[ -e "$at" || -L "$at" ]] && ! { rf_ours ".githooks/$1" && [[ -f "$at" && ! -L "$at" ]] && cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$at"; }
+}
 rf_note() {
   local p a=""
   rf_note_read
-  [[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays refresh-instance.sh "$INSTANCE" "$SETLIST_RUN_PID" "$@" .claude/sdd.json .claude/stamp-record.json .github/CODEOWNERS .github/workflows/setlist-forge-check.yml
+  [[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays refresh-instance.sh "$INSTANCE" "$SETLIST_RUN_PIDS" "$@" .claude/sdd.json .claude/stamp-record.json .github/CODEOWNERS .github/workflows/setlist-forge-check.yml
   for p in "$@"; do case "$p" in .githooks/*) { [[ -e "$INSTANCE/$p" || -L "$INSTANCE/$p" ]] && ! rf_ours "$p"; } || a="$a$p"$'\n' ;; esac; done
   setlist_run_put refresh-instance.sh "$INSTANCE" "upgrade$RF_GROW_WORD" "" "" "$a" "" || exit 1
+  trap - EXIT INT TERM HUP
 }
 rf_note_done() { setlist_run_done refresh-instance.sh "$INSTANCE" || exit 1; }
 rf_cfg_unread() { die "[ST-CONFIG-UNREADABLE] git or jq did not read whether $SDD_SHOWN still holds the bytes .claude/stamp-record.json names, so the config and the record are left as they were.$1" "run git hash-object .claude/sdd.json and jq . .claude/stamp-record.json to see which fails, then run /setlist-sdd:upgrade again."; }
@@ -404,7 +423,8 @@ uncommitted_note() {
   while [[ "$i" -lt "${#SLH_Z[@]}" ]]; do
     e="${SLH_Z[$i]}"; i=$((i + 1)); [[ -n "$e" ]] || continue
     case "${e:0:2}" in *[RC]*) i=$((i + 1)) ;; esac # a rename or a copy carries its old name in the next field
-    p="${e:3}"; n=$((n + 1))
+    p="${e:3}"; case "${p#"$pre"}" in "$SETLIST_RUN_NOTE"|"$SETLIST_RUN_NOTE".new.*) continue ;; esac # the claim of this run
+    n=$((n + 1))
     if [[ -n "$pre" && "$pre" == "$p"* ]]; then p=./; else p="${p#"$pre"}"; fi # no file of the instance is tracked
     [[ "$n" -gt 10 ]] || names="$names, $(setlist_shown path "$p")"; [[ "$p" != ./ ]] || names="$names (the whole instance)"
     for e in "${RF_PAIRS[@]}" ".claude/sdd.json:" ".claude/stamp-record.json:"; do
@@ -712,7 +732,7 @@ if [[ "$CHAIN_MODE" -eq 0 && -z "$FOREIGN_HOOKSPATH" && -z "$GITHOOKS_SKIP_NOTE"
      && CHAIN_VALUE="$(jq -r '.hooks_chain // empty | strings' "$SDD" 2>/dev/null)" && [[ -n "$CHAIN_VALUE" ]] \
      && CHAIN_DIR="$(setlist_chain_dir_of "$INSTANCE" "$CHAIN_VALUE")" && [[ -n "$CHAIN_DIR" ]] && setlist_chainable "$INSTANCE" "$CHAIN_DIR"; then
     CHAIN_MODE=1; CHAIN_NAMES="$(setlist_chain_passthrough_names "$CHAIN_DIR" | tr '\n' ' ')"
-    FOREIGN_HOOKSPATH_SHOWN="$(LC_ALL=C; slh_bound name "$CHAIN_VALUE")"
+    FOREIGN_HOOKSPATH_SHOWN="$(LC_ALL=C; slh_bound name "${CHAIN_VALUE/#\$GIT_DIR/.git}")"
     FOREIGN_HOOK_NAMES_SHOWN="$(setlist_foreign_names_shown "$CHAIN_DIR" 2>/dev/null || true)" # fail-open-ok: display only
   else CHAIN_VALUE=""; CHAIN_DIR=""; fi
 fi
@@ -1759,7 +1779,7 @@ if [[ -z "$SET_FOREIGN" && -d "$GITHOOKS_SRC" ]]; then
 fi
 if [[ -z "$GITHOOKS_SKIP_NOTE" && -d "$GITHOOKS_SRC" && "$CHAIN_MODE" -eq 1 ]]; then
   rf_note_read
-  for h in $CHAIN_NAMES; do { [[ -e "$INSTANCE/.githooks/$h" || -L "$INSTANCE/.githooks/$h" ]] && ! rf_ours ".githooks/$h"; } || RF_WRITES+=(".githooks/$h"); done
+  for h in $CHAIN_NAMES; do rf_left "$h" || RF_WRITES+=(".githooks/$h"); done
 fi
 RF_WRITES+=(".claude/sdd.json.refresh.$$")
 RF_N=0; RF_WROTE_N=0; RF_WROTE=""
@@ -1894,13 +1914,14 @@ if [[ -n "$GITHOOKS_SKIP_NOTE" ]]; then
 elif [[ -d "$GITHOOKS_SRC" ]]; then
   if [[ "$CHAIN_MODE" -eq 1 ]]; then
     for h in $CHAIN_NAMES; do
-      if [[ -e "$INSTANCE/.githooks/$h" || -L "$INSTANCE/.githooks/$h" ]] && ! rf_ours ".githooks/$h"; then
+      __f="$INSTANCE/.githooks/$h"; __l=0; ! rf_left "$h" || __l=1
+      [[ "$__l" -eq 1 ]] || cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$__f" || setlist_cp_new "$GITHOOKS_SRC/setlist-chain-passthrough" "$__f" || { [[ -e "$__f" || -L "$__f" ]] && __l=1; } \
+        || deliver "installing the chain pass-through .githooks/$h" setlist_cp_new "$GITHOOKS_SRC/setlist-chain-passthrough" "$__f"
+      if [[ "$__l" -eq 1 ]]; then
         cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$INSTANCE/.githooks/$h" \
           || printf 'refresh-instance.sh: .githooks/%s already exists and is not the chain pass-through; it was left as is, so the chained layer%ss %s hook runs only if that file runs it.\n' "$h" "'" "$h"
         continue
       fi
-      cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$INSTANCE/.githooks/$h" \
-        || deliver "installing the chain pass-through .githooks/$h" setlist_cp_new "$GITHOOKS_SRC/setlist-chain-passthrough" "$INSTANCE/.githooks/$h"
       chmod +x "$INSTANCE/.githooks/$h" 2>/dev/null || true # fail-open-ok: the test on the next line dies unless the file is executable
       [[ -x "$INSTANCE/.githooks/$h" ]] || die "[ST-HOOK-NOT-EXECUTABLE] wrote the chain pass-through .githooks/$h but it is not executable; git would skip it in silence." "run chmod +x .githooks/$h in the instance, then run /setlist-sdd:upgrade$RF_GROW_WORD again."
     done

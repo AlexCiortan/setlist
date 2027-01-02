@@ -25,7 +25,7 @@ A git hook can refuse what git hands it. It cannot refuse what never reaches it:
 - **git allows one `core.hooksPath`, so Setlist runs another hook manager's hooks through its own rather than beside them.** Affects you if the repository uses husky, lefthook or pre-commit. Commit `.claude/sdd.json` and the `.githooks/` pass-throughs with the migration, and run `/setlist-sdd:upgrade` when a session opens with `[SR-HOOKS-NOT-ARMED]` after a dependency install.
   - The other layer is chained: its location is recorded as `hooks_chain`, and every Setlist hook runs that layer's hook of the same name. In `pre-commit` and `pre-merge-commit` it runs before Setlist's checks, and in the other hooks after them.
   - A manager that sets `core.hooksPath` back on install switches Setlist off until the refresh runs again. husky's `prepare` script does this on `npm install`.
-  - A clone where the manager was never installed runs Setlist's hooks and reports the chained layer as missing. The stamp and the upgrade refuse to arm over a configured directory that is absent or unreadable, or a `.githooks/` that already holds a hook that is not Setlist's.
+  - A clone where the manager was never installed runs Setlist's hooks and reports the chained layer as missing. The stamp and the upgrade refuse to arm over a configured directory that is absent or unreadable, or, where git does not run `.githooks/` yet, over a `.githooks/` that already holds an executable hook that is not Setlist's.
   - `SETLIST_ADOPT_HOOKSPATH=1` displaces the other layer and chains nothing.
 
 <a id="fast-forward"></a>
@@ -45,14 +45,15 @@ A git hook can refuse what git hands it. It cannot refuse what never reaches it:
 
 <a id="review-ref-namespace"></a>
 - **The push-time hooks read only the branch and tag namespaces, so a push to a review-ref namespace is ungoverned by them.** Affects you if you push to Gerrit's `refs/for/<branch>` or a similar namespace. Require the forge check where your forge is GitHub, or push the trunk directly so the audit reads it.
-  - `pre-push` reads `refs/heads/*` and `refs/tags/*`, and reports by name any other ref it skipped.
+  - `pre-push` reads `refs/heads/*` and `refs/tags/*`, and reports by name any other ref it skipped, except one the push deletes.
 
 <a id="scan-scoping"></a>
 <a id="scan-best-effort"></a>
 - **Secret and style scanning is best-effort early warning, not a guarantee.** Affects everyone who commits: the scan catches accidents and will miss things. Treat any secret that reached a commit as COMPROMISED and rotate it, whatever the hooks reported.
   - It reads how random a value is and not what it says, so `password = "correct-horse-battery-staple"` passes.
+  - It reads a random value on a secret-named key in the forms of assignment, list and call that Part 6 names. Any other form passes with nothing said, so a real key there is not seen unless it has a provider's own shape: a list with a plain `=` and a comma after its last value, a pair in brackets (`["API_KEY", "..."]`, `{"API_KEY", "..."}`), a name and a value both in back quotes, a name in back quotes before a `=`, a name that is not a call's first argument, a value inside a call of its own (`String("...")`), a sign before the quote in a call (`Set("API_KEY", @"...")`), and a list that could be JavaScript and whose last value is no quoted string (`token, user = "...", name;`).
   - It cannot tell vendored code, quoted text or test fixtures from your own writing, and splitting the commit does not help. Declare repo-relative globs in `scan_exclusions`, for example `["vendor/**", "test/fixtures/**"]`. Every skip is printed with its glob, and `*.*` excludes every path with an extension.
-  - git fires no commit hook for `git cherry-pick`, `git rebase` or `git am`, so what they bring is scanned at push. A merge commit's own change to a path marked binary or `-diff` in the attributes is not read there.
+  - git fires no commit hook for `git cherry-pick`, `git rebase` or `git am`, so what they bring is scanned at push. A merge commit's own change to a path marked binary or `-diff` in the attributes is not read there. Nor, on a line written in the merge commit itself, is a list of names with no keyword before it, but for its last name with the first value, where no round bracket stands round the names and no bracket round the values.
   - The em-dash scan runs only where `scans.emdash` is true. A new stamp leaves it off unless you answer yes. An upgrade from before 2.17.0 keeps it on; set the key to false to stop it.
 
 <a id="checkout-switch"></a>
@@ -158,8 +159,8 @@ A git hook can refuse what git hands it. It cannot refuse what never reaches it:
 
 ### Open limitations (0)
 
-None stands at 2.22.0.
+None stands at 2.23.0.
 
 ### Upstream conditions (0)
 
-None stands at 2.22.0.
+None stands at 2.23.0.

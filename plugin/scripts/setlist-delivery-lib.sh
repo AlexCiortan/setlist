@@ -507,6 +507,14 @@ KNOWN_SETLIST_HOOK_BLOBS="
   e19e99c234d40d9b388ca2fa64af4a42b80c807e
   e2aa871cd530c8c2f7389f5b8166f86d52910ae9
   e3faaca5005215550ea2ab605bae6b479b959a8d
+  3930a5095a2edc6219924668bdfdcbdc5dfd64dc
+  d7ee423734582b69a98909dcaaada472dc267b2f
+  b34247af4c9fb94e7ad0446c2948c435306c6678
+  c83971934dc38cf91214f4c884e6f4940511e66e
+  b342c724502a126ab9557bfa3363b4995fef3d90
+  d4cb8a5b8ccc3f92d7a0cf94a829f367f573b0b0
+  475c3a185223594abfbf3ede3b44a3345ac6ba70
+  9213d5fd0f1dd4bf8ebf86b44ce40a8a2580a9eb
 "
 
 setlist_stop_say() { # setlist_stop_say <status> <last command> <signal or empty>
@@ -743,8 +751,8 @@ setlist_write_probe() { # setlist_write_probe <base> <rel-dir> <name> <root> <no
   done
   if [[ -n "$d" && ! -e "$d/$name" && ! -L "$d/$name" ]]; then
     if err="$( { set -C; : > "$d/$name"; } 2>&1 )" && [[ -f "$d/$name" ]]; then
-      rm -f -- "$d/$name" 2>/dev/null || true # fail-open-ok: the next line reads whether it is gone
-      [[ ! -e "$d/$name" ]] || { printf '%s|%s' "${d#"$base"/}/$name" "the empty file this check made there could not be removed"; return 1; }
+      [[ -s "$d/$name" ]] || rm -f -- "${d:?}/${name:?}" 2>/dev/null || true # fail-open-ok: the next line reads whether it is gone
+      [[ ! -e "$d/$name" || -s "$d/$name" ]] || { printf '%s|%s' "${d#"$base"/}/$name" "the empty file this check made there could not be removed"; return 1; }
     else
       err="${err##*: }"; printf '%s|%s' "${d#"$base"/}/$name" "${err:-the file was not created}"
     fi
@@ -1209,6 +1217,7 @@ setlist_stage_copy() {
 
 setlist_cp_new() { # setlist_cp_new <src> <dest>: the copy takes its name once it is whole, so a run again never finds a piece there
   local t; t="$(setlist_stage_copy "$1" "$2")" || return 1
+  if [[ -e "$2" || -L "$2" ]]; then rm -f -- "$t"; return 1; fi # its callers found nothing there, so this came meanwhile
   mv -f -- "$t" "$2" || { rm -f -- "$t"; return 1; }
 }
 
@@ -1220,68 +1229,272 @@ setlist_keep_line_ends() {
   rm -f "$2.eol"; return 1
 }
 
-SETLIST_RUN_NOTE=".claude/setlist-run.json"
+SETLIST_RUN_NOTE=".claude/setlist-run.json"; SETLIST_RUN_HELD=""; SETLIST_RUN_HALF=""; SETLIST_RUN_WROTE=""; SETLIST_RUN_BEGUN=""; SETLIST_RUN_WAS=""; SETLIST_RUN_PIDS=""; SETLIST_RUN_MADE=()
 setlist_run_where() { (CDPATH='' cd -- "$1" >/dev/null 2>&1 && pwd -P); }
+setlist_run_boot() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; } # fail-open-ok: macOS and Git Bash name no boot, and the start times are compared alone
+setlist_run_born() {
+  local s b=""; local -a f=()
+  if [[ -r "/proc/$$/stat" ]]; then
+    s="$(cat "/proc/$1/stat" 2>/dev/null)" && [[ -n "$s" ]] || return 1
+    read -r -a f <<< "${s##*) }"; [[ "${f[0]-}" != [ZX] ]] || return 2
+    [[ "${f[19]-}" =~ ^[0-9]+$ ]] || return 1
+    b="$(setlist_run_boot)"
+    printf '%s %s' "${f[19]}" "$b"
+  else
+    s="$(TZ=UTC0 LC_ALL=C ps -o stat=,lstart= -p "$1" 2>/dev/null)" && [[ -n "$s" ]] || return 1
+    read -r -a f <<< "$s"; [[ "${f[0]-}" != Z* ]] || return 2
+    [[ "${#f[@]}" -gt 1 ]] || return 1
+    printf '%s' "${f[*]:1}"
+  fi
+}
+setlist_run_born_same() {
+  local t d
+  [[ "$1" != "$2" ]] || return 0
+  [[ "$1" =~ ^[0-9]+\ $ && "$2" =~ ^[0-9]+\ $ ]] || return 1
+  t="$(getconf CLK_TCK 2>/dev/null)" || t=""; [[ "$t" =~ ^[0-9]+$ ]] || t=100
+  d=$(( ${1% } - ${2% } )); [[ "${d#-}" -le $((t * 2)) ]]
+}
+setlist_run_host() { local h; h="$(uname -n 2>/dev/null)" && [[ -n "$h" ]] || h=unknown; printf '%s' "$h"; } # a host nobody named is read by the age of the note
+setlist_run_ns() { readlink /proc/self/ns/pid 2>/dev/null || true; } # fail-open-ok: only Linux has one; a container numbers its own processes
+setlist_run_lives() {
+  local b e s=0
+  [[ "$3" != unknown && "$3" == "$(setlist_run_host)" && "$4" == "$(setlist_run_ns)" ]] || return 2
+  [[ ! "$2" =~ ^[0-9]+\ (.*)$ || "${BASH_REMATCH[1]}" == "$(setlist_run_boot)" ]] || return 2
+  b="$(setlist_run_born "$1")" || s=$?
+  if [[ "$s" -eq 0 ]]; then
+    [[ -n "$2" ]] || return 2
+    setlist_run_born_same "$b" "$2" || return 1
+    return 0
+  fi
+  [[ "$s" -ne 2 ]] || return 1 # it ended, and nobody has collected it yet
+  e="$( (LC_ALL=C; kill -0 "$1") 2>&1)" || { [[ "$e" != *"No such process"* ]] || return 1; }
+  return 2
+}
+setlist_run_age() {
+  local a b; a="$(date +%s 2>/dev/null)" && b="$(date -r "$1" +%s 2>/dev/null)" || a=""
+  [[ "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]] || { a=0; b=0; }
+  printf '%s' $(( (a - b) / 60 ))
+}
+# shellcheck disable=SC2034  # the SETLIST_RUN_ values are read by the writers that source this library
+setlist_run_parse() {
+  local r
+  SETLIST_RUN_TEXT="$([[ -f "$1" && ! -L "$1" ]] && cat -- "$1" 2>/dev/null)" || return 1
+  r="$(jq -r 'select(.run == 1 and ([.command, .where, .plugin_version, .key, .date] | all(type == "string"))
+      and ([.pid, .made // 0] | all(type == "number")) and ([.absent, .dirs] | all(type == "array" and all(.[]; type == "string")))
+      and ([.born // "", .host // "", .ns // "", .pids // ""] | all(type == "string" and (contains("\n") | not))))
+    | .command, .where, .plugin_version, .key, .date, .pid, .born // "", .host // "", .ns // "", .pids // "", .claim == true, .made // 0,
+      "@absent", .absent[], "@dirs", .dirs[], "@end"' <<< "$SETLIST_RUN_TEXT" 2>/dev/null)" || return 1
+  [[ "$r" == *$'\n@end' && "${r%$'\n@end'}" != *$'\n@end'* ]] || return 1
+  { IFS= read -r SETLIST_RUN_CMD; IFS= read -r SETLIST_RUN_WHERE; read -r SETLIST_RUN_VER; read -r SETLIST_RUN_WITH; read -r SETLIST_RUN_DATE; read -r SETLIST_RUN_PID
+    IFS= read -r SETLIST_RUN_BORN; IFS= read -r SETLIST_RUN_HOST; IFS= read -r SETLIST_RUN_NS; IFS= read -r SETLIST_RUN_PIDS; read -r SETLIST_RUN_CLAIM; read -r SETLIST_RUN_UP; } <<< "$r"
+  [[ "$SETLIST_RUN_UP" =~ ^[0-9][0-9]?$ ]] || SETLIST_RUN_UP=0
+  r="${r#*$'\n@absent\n'}"; SETLIST_RUN_ABSENT="${r%%@dirs$'\n'*}"; r="${r#*@dirs$'\n'}"; SETLIST_RUN_DIRS="${r%@end}"
+}
+setlist_run_state() {
+  local s=0
+  SETLIST_RUN_AGE="$(setlist_run_age "$1")"
+  [[ -n "$SETLIST_RUN_HOST" ]] || return 1 # an older plugin wrote it, and it is judged as that plugin judged it
+  setlist_run_lives "$SETLIST_RUN_PID" "$SETLIST_RUN_BORN" "$SETLIST_RUN_HOST" "$SETLIST_RUN_NS" || s=$?
+  [[ "$s" -ne 2 || "$SETLIST_RUN_AGE" -lt 10 ]] || s=1
+  return "$s"
+}
+# setlist_run_mine <file> -> 0 when it holds, byte for byte, the claim or the note this very run wrote
+setlist_run_mine() {
+  local w; w="$(cat -- "$1" 2>/dev/null)" && [[ -n "$w" ]] && [[ "$w" == "$SETLIST_RUN_WROTE" || "$w" == "$SETLIST_RUN_BEGUN" ]]
+}
+setlist_run_past() {
+  ( if setlist_run_parse "$1"; then s=0; setlist_run_state "$1" || s=$?; [[ "$s" -eq 1 ]]; else a=10; [[ -s "$1" ]] || a=1; [[ "$(setlist_run_age "$1")" -ge "$a" ]]; fi )
+}
+setlist_run_busy() {
+  local s=0 why="that process is alive"
+  setlist_run_state "$2/$SETLIST_RUN_NOTE" || s=$?
+  [[ "$s" -ne 1 ]] || return 1
+  if [[ "$s" -eq 2 && "$SETLIST_RUN_AGE" -lt 0 ]]; then
+    slh_say 2 "$1" "[ST-RUN-ALIVE] .claude/setlist-run.json names a run of /setlist-sdd:%t here, process %t on host %t. Whether it is alive cannot be read from here, and the note is dated ahead of the clock here, so its age does not tell either. Nothing has been written. Next: wait for that run to end, then run this command again; where you know that it was stopped, give the note an old date first, as the user who owns it (touch -t 200001010000 .claude/setlist-run.json)." \
+      "$SETLIST_RUN_CMD" "$SETLIST_RUN_PID" "$SETLIST_RUN_HOST" || true # fail-open-ok: the refusal stands where its line could not be printed
+    return 0
+  fi
+  [[ "$SETLIST_RUN_AGE" -ge 0 ]] || SETLIST_RUN_AGE=0
+  [[ "$s" -eq 0 ]] || why="whether it is alive cannot be read from here, so its note counts until it is 10 minutes old"
+  slh_say 2 "$1" "[ST-RUN-ALIVE] .claude/setlist-run.json names a run of /setlist-sdd:%t here, process %t on host %t, and is %t minutes old: %t. Nothing has been written. Next: wait for that run to end, then run this command again; where that run was stopped, /setlist-sdd:%t run again finishes it." \
+    "$SETLIST_RUN_CMD" "$SETLIST_RUN_PID" "$SETLIST_RUN_HOST" "$SETLIST_RUN_AGE" "$why" "$SETLIST_RUN_CMD" || true # fail-open-ok: the refusal stands where its line could not be printed
+  return 0
+}
 # shellcheck disable=SC2034  # the SETLIST_RUN_ values are read by the writers that source this library
 setlist_run_read() {
-  local who="$1" t="$2" n="$2/$SETLIST_RUN_NOTE" r c w v k
-  SETLIST_RUN_OURS=0; SETLIST_RUN_PID=""; SETLIST_RUN_ABSENT=""; SETLIST_RUN_DIRS=""; SETLIST_RUN_DATE=""
-  [[ -e "$n" || -L "$n" ]] || { [[ -n "${5:-}" ]] || setlist_probe_left "$who" "$t"; return 0; }
-  r="$([[ -f "$n" && ! -L "$n" ]] && jq -r 'select(.run == 1 and ([.command, .where, .plugin_version, .key, .date] | all(type == "string"))
-      and (.pid | type) == "number" and ([.absent, .dirs] | all(type == "array" and all(.[]; type == "string"))))
-    | .command, .where, .plugin_version, .key, .date, .pid, "@absent", .absent[], "@dirs", .dirs[], "@end"' "$n" 2>/dev/null)" || r=""
-  if [[ "$r" != *$'\n@end' || "${r%$'\n@end'}" == *$'\n@end'* ]]; then
-    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json, the note a stopped run leaves, could not be read. Nothing has been written. Next: read it, take out what that run wrote (git status names it), delete it, then run the command again."
+  local who="$1" t="$2" n="$2/$SETLIST_RUN_NOTE" __in
+  SETLIST_RUN_OURS=0; SETLIST_RUN_OVER=0; SETLIST_RUN_PID=""; SETLIST_RUN_PIDS=""; SETLIST_RUN_ABSENT=""; SETLIST_RUN_DIRS=""; SETLIST_RUN_DATE=""; SETLIST_RUN_TEXT=""
+  [[ -e "$n" || -L "$n" ]] || return 0
+  if ! setlist_run_parse "$n"; then
+    sleep 0.3; [[ -e "$n" || -L "$n" ]] || return 0
+    if ! setlist_run_parse "$n"; then
+      if [[ -f "$n" && ! -L "$n" && ! -s "$n" && "$(setlist_run_age "$n")" -ge 1 ]]; then SETLIST_RUN_OVER=1; SETLIST_RUN_TEXT=""; SETLIST_RUN_UP=0; return 0; fi
+      slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json, the note a stopped run leaves, could not be read. Nothing has been written. Next: read it, take out what that run wrote (git status names it), delete it, then run the command again."
+      return 1
+    fi
+  fi
+  ! setlist_run_busy "$who" "$t" || return 1
+  if [[ "$(cat -- "$n" 2>/dev/null)" != "$SETLIST_RUN_TEXT" ]]; then setlist_run_read "$@"; return; fi
+  __in=0; ! git -C "$t" ls-files --error-unmatch -- "$SETLIST_RUN_NOTE" >/dev/null 2>&1 || __in=1
+  if [[ "$__in" -eq 1 ]] || [[ "$SETLIST_RUN_CLAIM" != true && "$SETLIST_RUN_WHERE" != "$(setlist_run_where "$t")" ]]; then
+    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json was written for another directory (%t), or came in with a checkout. Nothing has been written. Next: take out what that run wrote (git stash -u keeps it; git status names it), delete the note, then run the command again." "$SETLIST_RUN_WHERE"
     return 1
   fi
-  { read -r c; read -r w; read -r v; read -r k; read -r SETLIST_RUN_DATE; read -r SETLIST_RUN_PID; } <<< "$r"
-  if [[ "$w" != "$(setlist_run_where "$t")" ]] || git -C "$t" ls-files --error-unmatch -- "$SETLIST_RUN_NOTE" >/dev/null 2>&1; then
-    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json was written for another directory (%t), or came in with a checkout. Nothing has been written. Next: take out what that run wrote (git stash -u keeps it; git status names it), delete the note, then run the command again." "$w"
+  if [[ "$SETLIST_RUN_CLAIM" == true ]]; then SETLIST_RUN_OVER=1; SETLIST_RUN_PIDS=""; SETLIST_RUN_ABSENT=""; SETLIST_RUN_DIRS=""; SETLIST_RUN_DATE=""; return 0; fi
+  if [[ "$SETLIST_RUN_CMD" != "$3" || "$SETLIST_RUN_VER" != "$PLUGIN_VERSION" || "$SETLIST_RUN_WITH" != "$4" ]]; then
+    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json was left by a stopped /setlist-sdd:%t of plugin %t, and this is /setlist-sdd:%t of plugin %t or reads other answers. Nothing has been written. Next: run /setlist-sdd:%t again with that plugin and the same answers, which finishes it; else take out what it wrote (git stash -u keeps it), delete the note, and run the command again." "$SETLIST_RUN_CMD" "$SETLIST_RUN_VER" "$3" "$PLUGIN_VERSION" "$SETLIST_RUN_CMD"
     return 1
   fi
-  if [[ "$c" != "$3" || "$v" != "$PLUGIN_VERSION" || "$k" != "$4" ]]; then
-    slh_say 2 "$who" "[ST-RUN-STOPPED] .claude/setlist-run.json was left by a stopped /setlist-sdd:%t of plugin %t, and this is /setlist-sdd:%t of plugin %t or reads other answers. Nothing has been written. Next: run /setlist-sdd:%t again with that plugin and the same answers, which finishes it; else take out what it wrote (git stash -u keeps it), delete the note, and run the command again." "$c" "$v" "$3" "$PLUGIN_VERSION" "$c"
+  SETLIST_RUN_PIDS="${SETLIST_RUN_PIDS:+$SETLIST_RUN_PIDS }$SETLIST_RUN_PID"; SETLIST_RUN_OURS=1
+}
+setlist_run_excl() {
+  local s=0
+  ln -- "$1" "$2" 2>/dev/null && return 0
+  [[ -f "$1" && ! -L "$2" ]] || return 1
+  ( : >&2 ) || exec 2>/dev/null # a run started with its errors closed has none to copy
+  set -C; { { { SETLIST_RUN_HALF="$2"; cat -- "$1" 2>/dev/null; } > "$2" 2>&9; } 2>/dev/null || s=1; } 9>&2; set +C
+  if [[ "$s" -eq 0 ]] && cmp -s -- "$1" "$2"; then SETLIST_RUN_HALF=""; return 0; fi
+  setlist_run_half; return 1
+}
+setlist_run_half() { # a name this run made and did not fill goes again; one that holds a whole note belongs to another run by now
+  [[ -z "$SETLIST_RUN_HALF" ]] || ( setlist_run_parse "$SETLIST_RUN_HALF" ) || rm -f -- "${SETLIST_RUN_HALF:?}" 2>/dev/null || true # fail-open-ok: a name that stays empty holds nobody
+  SETLIST_RUN_HALF=""
+}
+setlist_run_claim() {
+  local t="$2" n="$2/$SETLIST_RUN_NOTE" x="$2/$SETLIST_RUN_NOTE.new.$$" m i c lost=0 had=0; local -a up=()
+  SETLIST_RUN_HELD="try"; SETLIST_RUN_MADE=()
+  for (( i = 0; i < 50; i++ )); do
+    setlist_run_read "$@" || { setlist_run_unmake; SETLIST_RUN_HELD=""; return 1; }
+    [[ ! -L "$t/.claude" ]] || break
+    [[ "$had" -eq 0 ]] || { SETLIST_RUN_MADE=(); had=0; }
+    if [[ "$3" != remove && "$SETLIST_RUN_OURS$SETLIST_RUN_OVER" != 00 && "${#SETLIST_RUN_MADE[@]}" -eq 0 && "$SETLIST_RUN_UP" -gt 0 ]]; then
+      had=1; m="$(setlist_run_where "$t")" || m="$t"; m="$m/.claude"
+      for (( c = 0; c < SETLIST_RUN_UP; c++ )); do SETLIST_RUN_MADE=("$m" ${SETLIST_RUN_MADE[@]+"${SETLIST_RUN_MADE[@]}"}); [[ "$m" == */* ]] || break; m="${m%/*}"; [[ -n "$m" ]] || break; done
+    fi
+    if [[ ! -d "$t/.claude" ]]; then
+      up=(); for m in ${SETLIST_RUN_MADE[@]+"${SETLIST_RUN_MADE[@]}"}; do [[ ! -d "$m" ]] || up+=("$m"); done
+      SETLIST_RUN_MADE=(${up[@]+"${up[@]}"}); up=(); m="$t/.claude"
+      while [[ ! -e "$m" && ! -L "$m" ]]; do up=("$m" ${up[@]+"${up[@]}"}); [[ "$m" == */* ]] || break; m="${m%/*}"; [[ -n "$m" ]] || break; done
+      for m in ${up[@]+"${up[@]}"}; do
+        mkdir -- "$m" 2>/dev/null || continue
+        SETLIST_RUN_MADE+=("$m"); had=0; m="$(setlist_run_where "$m")" || continue; SETLIST_RUN_MADE[${#SETLIST_RUN_MADE[@]}-1]="$m"
+      done
+      [[ -d "$t/.claude" ]] || break
+    fi
+    c=true; [[ "$SETLIST_RUN_OURS" -eq 0 ]] || c=false
+    if ! { setlist_run_text "$t" "$3" "$4" "$SETLIST_RUN_DATE" "$SETLIST_RUN_ABSENT" "$SETLIST_RUN_DIRS" "$c" > "$x"; } 2>/dev/null || [[ ! -s "$x" ]]; then
+      [[ ! -d "$t/.claude" ]] || break
+      continue # a run that ended took out the directory it had made
+    fi
+    SETLIST_RUN_WROTE="$(cat -- "$x" 2>/dev/null)" || continue
+    if [[ "$SETLIST_RUN_OURS$SETLIST_RUN_OVER" == 00 ]]; then
+      if setlist_run_excl "$x" "$n"; then SETLIST_RUN_HELD=claim; break; fi
+      lost=$((lost + 1)); [[ ! -f "$x" || -e "$n" || -L "$n" || "$lost" -lt 3 ]] || break
+    elif setlist_run_excl "$x" "$n.new.over"; then
+      if [[ -f "$n" && "$(cat -- "$n" 2>/dev/null)" == "$SETLIST_RUN_TEXT" ]] && cmp -s -- "$x" "$n.new.over" && mv -f -- "$x" "$n" 2>/dev/null; then
+        SETLIST_RUN_WAS="$SETLIST_RUN_TEXT"; SETLIST_RUN_HELD=claim; [[ "$SETLIST_RUN_OURS" -eq 0 ]] || SETLIST_RUN_HELD=over
+      fi
+      rm -f -- "${n:?}.new.over"
+      [[ "$SETLIST_RUN_HELD" == try ]] || break
+    elif [[ "$i" -ge 10 && -f "$n.new.over" ]] && setlist_run_past "$n.new.over"; then
+      rm -f -- "${n:?}.new.over" # the run that took it was killed before it was done with it
+    fi
+    rm -f -- "${x:?}"; sleep 0.1
+  done
+  [[ ! -d "$t/.claude" ]] || rm -f -- "${x:?}" 2>/dev/null || true # fail-open-ok: a copy that stays is swept by the next note
+  if [[ "$SETLIST_RUN_HELD" == try ]]; then
+    setlist_run_unmake; SETLIST_RUN_HELD=""
+    [[ "$i" -ge 50 && -f "$n.new.over" ]] || return 0
+    slh_say 2 "$1" "[ST-RUN-STOPPED] .claude/setlist-run.json.new.over still stands, the name a run makes for a moment to take over from a stopped one. Nothing has been written. Next: run this command again in a minute; if it is refused so again and no other run is at work here, delete that file."
     return 1
+  elif [[ "$3" != remove ]]; then setlist_probe_left "$1" "$t"; fi # a remove takes what its plan lists, and that was agreed to
+}
+setlist_run_unmake() { # the directories the claim made go again, while they are empty
+  local i
+  for (( i = ${#SETLIST_RUN_MADE[@]} - 1; i >= 0; i-- )); do rmdir -- "${SETLIST_RUN_MADE[$i]:?}" 2>/dev/null || true; done # fail-open-ok: a directory that holds something is left, which is what it holds
+  SETLIST_RUN_MADE=()
+}
+setlist_run_made() {
+  local m
+  [[ "${#SETLIST_RUN_MADE[@]}" -ge 2 ]] || return 1
+  for m in "${SETLIST_RUN_MADE[@]}"; do [[ ! -e "$m/.git" ]] || return 1; done
+}
+setlist_run_drop() {
+  local n="$2/$SETLIST_RUN_NOTE" own=0
+  [[ "$SETLIST_RUN_HELD" == try || "$SETLIST_RUN_HELD" == claim || "$SETLIST_RUN_HELD" == over ]] || return 0
+  setlist_run_half
+  rm -f -- "${n:?}.new.$$" 2>/dev/null || true # fail-open-ok: a copy that stays is swept by the next note
+  [[ ! -e "$n.new.over" ]] || ! setlist_run_mine "$n.new.over" || rm -f -- "${n:?}.new.over" 2>/dev/null || true # fail-open-ok: as below
+  ! setlist_run_mine "$n" || own=1
+  [[ "$own" -eq 0 || "$SETLIST_RUN_HELD" == try || "$1" == unstamp.sh ]] || setlist_probe_left "$1" "$2"
+  if [[ "$SETLIST_RUN_HELD" == claim || ( "$SETLIST_RUN_HELD" == try && "${SETLIST_RUN_OURS:-0}" -eq 0 ) ]]; then
+    [[ "$own" -eq 0 ]] || rm -f -- "${n:?}" 2>/dev/null || true # fail-open-ok: a claim that stays is one of a run that ended, and the next takes it over
+    setlist_run_unmake
+  elif [[ "$SETLIST_RUN_HELD" == over && "$own" -eq 1 && -n "$SETLIST_RUN_WAS" ]]; then
+    # This run wrote nothing, so the note it had taken over goes back byte for byte, and as an old one: its run was
+    { printf '%s\n' "$SETLIST_RUN_WAS" > "$n.new.$$" && touch -t 200001010000 -- "$n.new.$$" && mv -f -- "$n.new.$$" "$n"; } 2>/dev/null \
+      || rm -f -- "${n:?}.new.$$" 2>/dev/null || true # fail-open-ok: the note of this run then stays, which names the same lists and a run that ended
   fi
-  r="${r#*$'\n@absent\n'}"; SETLIST_RUN_ABSENT="${r%%@dirs$'\n'*}"; r="${r#*@dirs$'\n'}"; SETLIST_RUN_DIRS="${r%@end}"
-  SETLIST_RUN_OURS=1; [[ -n "${5:-}" ]] || setlist_probe_left "$who" "$t"
+  SETLIST_RUN_HELD=""
 }
 setlist_run_fresh() {
   local f
   [[ "$2" == .claude && -d "$1/.claude" && ! -L "$1/.claude" ]] || return 1
-  for f in "$1/.claude"/* "$1/.claude"/.[!.]*; do [[ ! -e "$f" && ! -L "$f" || "${f##*/}" == setlist-run.json.new.* ]] || return 1; done
+  for f in "$1/.claude"/* "$1/.claude"/.[!.]*; do
+    [[ ! -e "$f" && ! -L "$f" || "${f##*/}" == setlist-run.json.new.* || ( "$SETLIST_RUN_HELD" == claim && "${f##*/}" == setlist-run.json ) ]] || return 1
+  done
 }
 setlist_run_put() {
-  local who="$1"; shift; setlist_run_write "$@" && return 0
+  local who="$1"; shift
+  if [[ -n "$SETLIST_RUN_HELD" ]]; then
+    if ! setlist_run_mine "$1/$SETLIST_RUN_NOTE"; then setlist_run_read "$who" "$1" "$2" "$3" || return 1
+    elif setlist_run_write "$@"; then SETLIST_RUN_HELD=begun; return 0; fi
+  fi
   slh_say 2 "$who" "[ST-WRITE-FAILED] could not write .claude/setlist-run.json, the note of this run. Nothing has been written. Next: check that .claude/ and the exclude file of the clone (git rev-parse --git-path info/exclude) are writable, then run the command again."
   return 1
 }
 setlist_run_done() {
-  rm -f -- "$2/$SETLIST_RUN_NOTE" && return 0
+  if [[ "$SETLIST_RUN_HELD" == begun && ! -e "$2/$SETLIST_RUN_NOTE" ]]; then
+    slh_say 1 "$1" ".claude/setlist-run.json, the note of this run, is gone, so another run may have taken the directory over while this one stood still, and ended. Read what was written (git status names it) before you commit."
+    SETLIST_RUN_HELD=""; return 0
+  fi
+  SETLIST_RUN_HELD=""
+  if [[ -e "$2/$SETLIST_RUN_NOTE" ]] && ! setlist_run_mine "$2/$SETLIST_RUN_NOTE"; then
+    slh_say 1 "$1" ".claude/setlist-run.json is no longer the note of this run, so it stays: another run took the directory over while this one stood still. Read what both wrote (git status names it) before you commit."
+    return 0
+  fi
+  rm -f -- "${2:?}/${SETLIST_RUN_NOTE:?}" && return 0
   slh_say 2 "$1" "[ST-WRITE-FAILED] could not delete .claude/setlist-run.json after the last write; the run is complete. Next: delete it (rm .claude/setlist-run.json)."
   return 1
 }
+setlist_run_text() {
+  local i nmade=0 m; m="$(setlist_run_where "$1")/.claude" # how many directories the claim made, counted from .claude up, so a moved clone reads them too
+  for (( i = ${#SETLIST_RUN_MADE[@]} - 1; i >= 0; i-- )); do [[ "${SETLIST_RUN_MADE[$i]}" == "$m" ]] || break; nmade=$((nmade + 1)); m="${m%/*}"; done
+  MSYS2_ARG_CONV_EXCL='*' jq -n --arg c "$2" --argjson pid "$$" --arg w "$(setlist_run_where "$1")" --arg v "$PLUGIN_VERSION" --arg k "$3" --arg d "$4" --arg a "$5" --arg ds "$6" --argjson cl "$7" \
+    --arg b "$(setlist_run_born "$$")" --arg h "$(setlist_run_host)" --arg ns "$(setlist_run_ns)" --arg ps "$SETLIST_RUN_PIDS" --argjson up "$nmade" \
+    'def l: split("\n") | map(select(. != "")); {run: 1, command: $c, pid: $pid, born: $b, host: $h, ns: $ns, pids: $ps, claim: $cl, made: $up, where: $w, plugin_version: $v, key: $k, date: $d, absent: ($a | l), dirs: ($ds | l)}'
+}
 setlist_run_write() {
   local t="$1" n="$1/$SETLIST_RUN_NOTE" x p
-  if git -C "$t" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if ! setlist_run_made && git -C "$t" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     x="$(git -C "$t" rev-parse --git-path info/exclude 2>/dev/null)" && p="$(git -C "$t" rev-parse --show-prefix 2>/dev/null)" && [[ -n "$x" ]] || return 1
     case "$x" in /*|?:*) ;; *) x="$t/$x" ;; esac; p="/$p$SETLIST_RUN_NOTE"
     p="$(printf '%s' "$p" | sed 's/[][*?\\]/\\&/g')"
     grep -qxF -- "$p" "$x" 2>/dev/null || { mkdir -p -- "${x%/*}" && { [[ ! -s "$x" || -z "$(tail -c 1 "$x")" ]] || printf '\n' >> "$x"; } && printf '%s\n' "$p" >> "$x"; } || return 1
   fi
-  mkdir -p -- "$t/.claude" || return 1
-  for x in "$n".new.*; do [[ ! -f "$x" || -L "$x" ]] || rm -f -- "$x"; done
-  { jq -n --arg c "$2" --argjson pid "$$" --arg w "$(setlist_run_where "$t")" --arg v "$PLUGIN_VERSION" --arg k "$3" --arg d "$4" --arg a "$5" --arg ds "$6" \
-      'def l: split("\n") | map(select(. != "")); {run: 1, command: $c, pid: $pid, where: $w, plugin_version: $v, key: $k, date: $d, absent: ($a | l), dirs: ($ds | l)}' > "$n.new.$$" \
-    && jq -e '.run == 1' "$n.new.$$" && mv -f -- "$n.new.$$" "$n"; } >/dev/null 2>&1 || { rm -f -- "$n.new.$$"; return 1; }
+  for x in "$n".new.*; do [[ ! -f "$x" || -L "$x" ]] || rm -f -- "${x:?}"; done
+  { setlist_run_text "$@" false > "$n.new.$$" \
+    && jq -e '.run == 1' "$n.new.$$" && SETLIST_RUN_BEGUN="$(cat -- "$n.new.$$")" && mv -f -- "$n.new.$$" "$n"; } >/dev/null 2>&1 || { rm -f -- "${n:?}.new.$$"; return 1; }
 }
 setlist_run_strays() {
-  local who="$1" t="$2" pid="$3" p f; shift 3
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
-  for p in "$@"; do
-    for f in "$t/$p".{stamp,add,grow,merged,before,refresh}."$pid" "$t/$p.refresh.$pid.n" "$t/${p%/*}/.setlist-new.$pid".*; do
-      [[ -f "$f" && ! -L "$f" ]] || continue
-      rm -f -- "$f" && slh_say 1 "$who" "removed %p, a temporary copy the run that was stopped left" "${f#"$t"/}"
+  local who="$1" t="$2" pids="$3" pid p f; shift 3
+  for pid in $pids; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    for p in "$@"; do
+      for f in "$t/$p".{stamp,add,grow,merged,before,refresh}."$pid" "$t/$p.refresh.$pid.n" "$t/${p%/*}/.setlist-new.$pid".*; do
+        [[ -f "$f" && ! -L "$f" ]] || continue
+        rm -f -- "${f:?}" && slh_say 1 "$who" "removed %p, a temporary copy the run that was stopped left" "${f#"$t"/}"
+      done
     done
   done
 }
@@ -1529,9 +1742,11 @@ setlist_chain_value() { # setlist_chain_value <repo>
 setlist_chain_dir_of() {
   local t
   case "$2" in
-    '$GIT_DIR/hooks') git -C "$1" rev-parse --path-format=absolute --git-path hooks 2>/dev/null ;;
-    /*) printf '%s' "$2" ;;
-    *) t="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$t" ]] && printf '%s' "$t/$2" ;;
+    '$GIT_DIR/hooks') t="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" && [[ -n "$t" ]] || return 1
+      setlist_path_abs "$t" || t="$1/$t"; printf '%s' "$t/hooks" ;;
+    '~'*) git -C "$1" -c setlist.chainpath="$2" config --type=path --get setlist.chainpath 2>/dev/null ;;
+    *) if setlist_path_abs "$2"; then printf '%s' "$2"; return; fi
+      t="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$t" ]] && printf '%s' "$t/$2" ;;
   esac
 }
 setlist_chainable() { # setlist_chainable <repo> <dir>

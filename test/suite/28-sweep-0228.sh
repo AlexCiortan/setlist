@@ -19,8 +19,9 @@ s28_inst() { # s28_inst <dir> [extra answer line] : a stamped, armed, committed 
   s28_git "$1" && git -C "$1" config core.hooksPath .githooks && git -C "$1" add -A \
     && git -C "$1" -c core.hooksPath=/dev/null commit -qm "stamp" >/dev/null 2>&1
 }
-s28_class() { # s28_class <line> : the class the library's secret scan names for one added line, or nothing
-  bash -c '. "$1/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1 || exit 9; slh_shaped_class "$2"' s28 "$ROOT" "$1"
+s28_class() { # s28_class <line> : the class the library's secret scan names for one added line, or nothing. Each line of it
+  # is given the "+" of an added line, because the scan hands its reader the lines of a diff and never a bare one.
+  bash -c '. "$1/templates/git-hooks/setlist-hook-lib.sh" >/dev/null 2>&1 || exit 9; slh_shaped_class "$2"' s28 "$ROOT" "+${1//$'\n'/$'\n+'}"
 }
 
 # >>> SHARD-BEGIN secret-scan-0228 tier=slow cost=29
@@ -200,7 +201,7 @@ for S28_T in "$S28_H|{\"url\": \"https:\\/\\/hooks.sl""ack.com\\/services\\/${S2
   "$S28_K|    apiKey, other := \"$S28_V\", \"x\"" "$S28_K|const apiKey, other = \"$S28_V\", \"x\"" \
   "|apiKey, err := os.LookupEnv(\"API_KEY\")" "|tokenizer = \"$S28_V\"x" "|token [link]: \"see the notes\"" \
   "|see https://hooks.sl""ack.com/services/YOUR/WEBHOOK/URL"; do
-  S28_C="$(s28_class "+${S28_T#*|}")"; [[ "$S28_C" == "${S28_T%%|*}" ]] || S28_B="$S28_B [${S28_T#*|}: want ${S28_T%%|*}, got $S28_C]"
+  S28_C="$(s28_class "${S28_T#*|}")"; [[ "$S28_C" == "${S28_T%%|*}" ]] || S28_B="$S28_B [${S28_T#*|}: want ${S28_T%%|*}, got $S28_C]"
 done
 if [[ -z "$S28_B" ]]; then ok "0266 scan shapes: each new shape is read with the diff marker before it, as the hook hands it over, and each guard passes"
 else bad "0266 scan shapes: each new shape is read with the diff marker before it, as the hook hands it over" "$S28_B"; fi
@@ -301,7 +302,7 @@ if printf 'PowerShell\nBash\n' | awk -v m="$S28P_M" 'BEGIN { n = split(m, a, "|"
 else bad "0228 M23 matcher: the stamped bypass deny's matcher names both Bash and PowerShell" "matcher [$S28P_M]"; fi
 s28p_code() { # s28p_code <command> : the bypass deny's code for a PowerShell payload, or allow
   jq -nc --arg c "$1" '{tool_name: "PowerShell", hook_event_name: "PreToolUse", tool_input: {command: $c}}' \
-    | bash "$ROOT/templates/hooks/bypass-deny.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "allow"' 2>/dev/null || printf 'allow'
+    | hook_in "$PWD" | bash "$ROOT/templates/hooks/bypass-deny.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "allow"' 2>/dev/null || printf 'allow'
 }
 S28P_BAD=""
 for S28P_P in "CM-BYPASS-SPELLED|git commit --no-verify -m x" "CM-BYPASS-SPELLED|git commit -n -m x" \

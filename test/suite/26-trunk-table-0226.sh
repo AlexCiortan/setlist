@@ -169,6 +169,8 @@ t26_r_A7() { t26_copy a7 || return 1; git -C "$T26_D" checkout -q -b notes; t26_
   t26_push -q origin notes; [[ "$T26_RC" -eq 0 ]] && t26_rowline A7 && T26_OK=1; }
 t26_r_A8() { t26_copy a8 || return 1; git -C "$T26_D" checkout -q --orphan loose; git -C "$T26_D" rm -rq --cached . ; rm -f "$T26_D/.claude/sdd.json"
   t26_hand ''; [[ "$T26_RC" -eq 0 && -z "$T26_OUT" ]] && T26_OK=1; }
+t26_r_A9() { t26_copy a9 || return 1; t26_docs n.md notes   # a line break in the local side: git writes one ref over two lines
+  t26_push -q origin $':/docs: n.md\n:refs/heads/notes'; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-PUSH-LINE-UNREAD]' && t26_rowline A9 && T26_OK=1; }
 t26_r_B1() { t26_copy b1 || return 1; t26_setpush origin main:refs/heads/gone
   t26_push -q origin :refs/heads/gone; [[ "$T26_RC" -eq 0 ]] && t26_rowline B1 && T26_OK=1; }
 t26_r_B8() { t26_copy b8 || return 1   # a deletion through the remote's symbolic ref onto main deletes main itself
@@ -179,6 +181,7 @@ t26_r_B3() { t26_copy b3 || return 1; git -C "$T26_D" tag t26blob "$(git -C "$T2
   t26_push -q origin refs/tags/t26blob; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-TAG-UNSCANNABLE]' && t26_rowline B3 && T26_OK=1; }
 t26_r_B4() { t26_copy b4 || return 1; t26_push -q origin main:refs/for/main
   [[ "$T26_RC" -eq 0 ]] && t26_has '[SLH-REF-NOT-AUDITED]' && t26_rowline B4 && T26_OK=1; }
+# B5 is fed an id no object has. git sends ids it holds, so only a call by hand or a damaged store meets the row.
 t26_r_B5() { t26_copy b5 || return 1; t26_hand "refs/heads/x 1234567890123456789012345678901234567890 refs/heads/x $T26_Z
 " origin "$T26_D.git"; [[ "$T26_RC" -ne 0 ]] && t26_has '[SLH-SCAN-UNRESOLVED-TIP]' && t26_rowline B5 && T26_OK=1; }
 t26_r_B7() { t26_copy b7 || return 1; git -C "$T26_D" checkout -q --orphan loose; git -C "$T26_D" rm -rq --cached . ; rm -rf "$T26_D/.claude/sdd.json"

@@ -64,7 +64,7 @@ jcr_fixture jq-crlf-0179
 jcr_scope() { # jcr_scope <bin dir> <file_path> -> the hook's verdict or its code
   local out
   out="$(jq -nc --arg f "$2" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
-         | (cd "$JCR_P" && PATH="$1:$PATH" CLAUDE_PROJECT_DIR="$JCR_P" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
+         | hook_in "$JCR_P" | (cd "$JCR_P" && PATH="$1:$PATH" CLAUDE_PROJECT_DIR="$JCR_P" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
   [[ -n "$out" ]] || { printf silent; return 0; }
   printf '%s' "$(printf '%s' "$out" | jq -r '.setlistAdvisory.code // .setlistAdvisory.verdict // "silent"' 2>/dev/null | tr -d '\r')"
 }
@@ -123,6 +123,9 @@ jcr_fixture jq-crlf-programs-0179
 # region is apart from the one above, which the platform smoke runs: the fourteen runs take minutes on Windows.
 mkdir -p "$JCR/bin-plain"; cp "$JCR/bin-crlf/jq" "$JCR/bin-plain/jq"
 printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$JCR_REAL" > "$JCR/bin-plain/jq"
+# The stamp writes the day it runs, so both sides are given one day: two stamps on either side of midnight differ.
+printf '#!/bin/bash\nif [ "$#" -eq 1 ] && [ "$1" = +%%F ]; then echo 2026-12-01; exit 0; fi\nexec %q "$@"\n' "$(command -v date)" > "$JCR/bin-plain/date"
+chmod +x "$JCR/bin-plain/date"; cp "$JCR/bin-plain/date" "$JCR/bin-crlf/date"
 jcr_both() { # jcr_both <name> <stdin> <command...>: @D in an argument is that side's own copy of the project
   local name="$1" in="$2" side d a rc; shift 2
   for side in plain crlf; do
@@ -138,13 +141,13 @@ jcr_both() { # jcr_both <name> <stdin> <command...>: @D in an argument is that s
 }
 jcr_give() { local side; for side in plain crlf; do mkdir -p "$JCR/$1-$side"; cp -R "$2" "$JCR/$1-$side/p"; done; }
 JCR_BAD=""
-jcr_give deny "$JCR_P";    jcr_both deny '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}' bash "$HOOKS/bypass-deny.sh"
+jcr_give deny "$JCR_P";    jcr_both deny "$(bash_payload 'git commit --no-verify -m x')" bash "$HOOKS/bypass-deny.sh"
 jcr_give ground "$JCR_P"
 for f in plain crlf; do mkdir -p "$JCR/ground-$f/p/specs"; printf '# STATUS\n' > "$JCR/ground-$f/p/specs/STATUS.md"; done
-jcr_both ground '{"hook_event_name":"SessionStart","source":"resume"}' bash "$HOOKS/regrounding-hook.sh"
+jcr_both ground "$(hook_payload resume)" bash "$HOOKS/regrounding-hook.sh"
 jcr_give stop "$JCR_P";    mkdir -p "$JCR/stop-plain/p/specs" "$JCR/stop-crlf/p/specs"
 printf '# s\n' > "$JCR/stop-plain/p/specs/0001-a.md"; printf '# s\n' > "$JCR/stop-crlf/p/specs/0001-a.md"
-jcr_both stop '{"hook_event_name":"Stop","stop_hook_active":false}' bash "$HOOKS/stop-hook.sh"
+hook_full "$JCR" '{"hook_event_name":"Stop","stop_hook_active":false}'; jcr_both stop "$HOOK_IN" bash "$HOOKS/stop-hook.sh"
 mkdir -p "$JCR/empty"; git -C "$JCR/empty" init -q; git -C "$JCR/empty" symbolic-ref HEAD refs/heads/main
 jcr_give stamp "$JCR/empty"; jcr_both stamp '' bash "$ROOT/scripts/stamp.sh" "$WORK/answers.txt" @D
 jcr_give refresh "$JCR/stamp-plain/p"
@@ -242,7 +245,7 @@ case "${OSTYPE:-}" in
     pn_scope() { # pn_scope <file_path> -> deny | allow
       local out
       out="$(jq -nc --arg f "$1" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
-             | (cd "$PN_P" && CLAUDE_PROJECT_DIR="$PN_W" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
+             | hook_in "$PN_W" | (cd "$PN_P" && CLAUDE_PROJECT_DIR="$PN_W" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
       if [[ "$(printf '%s' "$out" | jq -r '.setlistAdvisory.verdict // empty' 2>/dev/null)" == "deny" ]]; then printf deny; else printf allow; fi
     }
     pn_case() { # pn_case <label> <want> <got>
@@ -257,7 +260,7 @@ case "${OSTYPE:-}" in
     # The root as the MSYS mount spells it (/tmp/... for the user's Temp) and the write as
     # Claude Code does (C:\...): the shape a /c/ normaliser missed on the probe machine.
     PN_OUT="$(jq -nc --arg f "$PN_W${PN_BS}src${PN_BS}g.txt" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
-      | (cd "$PN_P" && CLAUDE_PROJECT_DIR="$PN_P" bash "$HOOKS/scope-hook.sh" 2>/dev/null) | jq -r '.setlistAdvisory.verdict // empty' 2>/dev/null)"
+      | hook_in "$PN_W" | (cd "$PN_P" && CLAUDE_PROJECT_DIR="$PN_P" bash "$HOOKS/scope-hook.sh" 2>/dev/null) | jq -r '.setlistAdvisory.verdict // empty' 2>/dev/null)"
     pn_case "g, the root spelled as MSYS mounts it and a role write spelled C:\\" deny "${PN_OUT:-allow}"
     # The chain runner: a hooks_chain recorded in git's C:/ spelling runs its hook.
     printf '#!/usr/bin/env bash\necho chained-ran\n' > "$PN_P/.chained/pre-commit"; chmod +x "$PN_P/.chained/pre-commit"

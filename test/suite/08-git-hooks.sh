@@ -1816,6 +1816,7 @@ git -C "$TB" reset -q --hard HEAD > /dev/null 2>&1
 tb_raw pre-commit 'this commit completes a' "$TB_OUT"
 git init -q --bare "$TB.git"; git -C "$TB" remote add origin "$TB.git"
 git -C "$TB" -c core.hooksPath=/dev/null push -q origin "$TBN" > /dev/null 2>&1
+# The id is one no object has, where git sends an id it holds: the refusal of a tip that cannot be read names the trunk.
 TB_OUT="$(cd "$TB" && printf 'refs/heads/x %s refs/heads/%s %s\n' 1111111111111111111111111111111111111111 "$TBN" 0000000000000000000000000000000000000000 \
           | env -u CLAUDE_PLUGIN_ROOT bash .githooks/pre-push origin "$TB.git" 2>&1)"
 tb_raw pre-push 'SLH-SCAN-UNRESOLVED-TIP' "$TB_OUT"

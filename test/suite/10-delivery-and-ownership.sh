@@ -1124,7 +1124,7 @@ printf 'export const s = 1\n' > "$GV/src/s.js"
 git -C "$GV" add -A >/dev/null 2>&1; git -C "$GV" commit -qm work >/dev/null 2>&1
 git -C "$GV" checkout -q main
 
-GV_WRITE="$(jq -nc --arg p "$GV/src/a.txt" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')"
+GV_WRITE="$(write_payload "$GV/src/a.txt" "$GV")"
 
 # CONTROL: on modern git each gate reports its code. Without this the silence
 # below could mean "nothing to say" rather than "went blind".
@@ -2950,7 +2950,8 @@ if [[ -f "$CH_GD/husky-pre-push.stdin" && ! -s "$CH_GD/husky-pre-push.stdin" ]];
 else
   bad "0180 chain x13: a push with no ref lines reaches the chained pre-push as no ref lines, not one blank line" "stdin bytes=$(wc -c < "$CH_GD/husky-pre-push.stdin" 2>/dev/null | tr -d ' '): $(tr '\n' ' ' < "$WORK/ch-x-f13.out" | cut -c1-160)"
 fi
-# F11: CFG_TMPD from the caller's environment is deleted by no hook that did not create it.
+# F11: CFG_TMPD from the caller's environment is deleted by no hook that did not create it. pre-push gets no ref line, as
+# in a call by hand (row A6): the case reads what the hook deletes on its way out, not what it decides.
 CH_BAD=""
 for CH_H in pre-commit pre-merge-commit commit-msg pre-push; do
   mkdir -p "$WORK/ch-x-victim-$CH_H"; printf 'precious\n' > "$WORK/ch-x-victim-$CH_H/data.txt"

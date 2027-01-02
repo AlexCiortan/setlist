@@ -284,6 +284,7 @@ scripts/trunk-audit.sh|(top)|stdout|1|a report a skill or a person reads; this s
 scripts/trunk-audit.sh|audit_said|stdout|1|a report line the audit prints through its own one-line wrapper, the format and the values given by its caller
 scripts/trunk-audit.sh|tool_died|stderr|1|the coded toolchain refusal: the name of a tool of the audit toolchain and the probe this script composes for it
 scripts/unstamp.sh|(top)|stdout|5|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer; the fifth prints one of three fixed texts, the tool to look at, and no value read (spec 0285)
+scripts/unstamp.sh|short_end|stdout|1|a count this script made, a word of its own and the fixed name of the record (spec 0290)
 scripts/unstamp.sh|section|stdout|2|a report a skill or a person reads; this spec moves refusals only, so it stays listed until its values move to the printer
 templates/git-hooks/setlist-hook-lib.sh|slh_attest_say|stdout|1|a value a function hands back to its caller, not a terminal line
 templates/git-hooks/setlist-hook-lib.sh|slh_git_z|stdout|1|the reader sentinel written into its own process substitution
@@ -429,6 +430,7 @@ done
 S34_T="$(printf 'ma\342\200\256in\302\233x')"; S34_SC="$WORK/s34-scope"
 mkdir -p "$S34_SC/.claude" "$S34_SC/src" && s34 git -C "$S34_SC" init -q && s34 git -C "$S34_SC" commit -q --allow-empty -m seed && s34 git -C "$S34_SC" branch -m "$S34_T"
 jq -nc --arg t "$S34_T" '{scaffolded: true, trunk: $t, gate_command: "true", roles: {src: "src", tests: "tests"}}' > "$S34_SC/.claude/sdd.json"
+# SH-NO-PATH is reached only by a tool input with no path, which the client does not send: the text of that answer is the case.
 for S34_P2 in "SH-NO-PATH|{\"tool_name\":\"Write\",\"tool_input\":{}}" "SH-TRUNK-WRITE|$(edit_payload "$S34_SC/src/a.js")"; do
   run_hook "$HOOKS/scope-hook.sh" "$S34_SC" "${S34_P2#*|}"
   S34_C="$(printf '%s' "$HOOK_OUT" | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)"

@@ -21,6 +21,7 @@ A **spec** is a short file that says what one piece of work will do, what it wil
 - macOS, Linux, or Windows 11 with Git for Windows.
 - bash, git and `jq` on PATH, `jq` 1.7 or later on Windows. Without `jq` every commit in a repository that runs Setlist is refused.
 - A recent Claude Code. Some behaviours need a minimum build, such as the stamped deny and ask rules holding under sandbox auto-allow (permission rules in your project's settings). The [compatibility table](plugin/setlist.md#compatibility-the-dated-table) lists them, and `/setlist-sdd:validate` checks yours.
+- In an organization with zero data retention, read what Part 2 of the framework document says of the [planning tier](plugin/setlist.md#part-2---two-roles-one-tool) before you plan on `opus`: for the newest model behind that alias, Anthropic must first confirm that your organization is eligible, and Part 2 names the setting that keeps the model before it.
 
 ## Install
 
@@ -30,11 +31,11 @@ The product is Setlist. Its plugin and its commands are named `setlist-sdd`, and
 claude plugin install setlist-sdd --marketplace AlexCiortan/setlist
 ```
 
-Inside Claude Code the same is `/plugin marketplace add AlexCiortan/setlist`, then `/plugin install setlist-sdd@setlist`. Installing changes no repository.
+That line needs Claude Code 2.1.292 or later. Inside Claude Code the same is `/plugin marketplace add AlexCiortan/setlist`, then `/plugin install setlist-sdd@setlist`. Installing this way changes no repository. Install the plugin whole. A website that lists skills may offer one Setlist command on its own, and most commands copied that way do not work, because the plugin scripts they run are not copied with them.
 
 A new release reaches you when you run `claude plugin update setlist-sdd@setlist` and restart the session, or once you turn auto-update on for the marketplace under `/plugin`.
 
-Before 2.22.0 the plugin was named `setlist` and its commands began `/setlist:`. If you installed it then, or those commands are gone, run `claude plugin marketplace update setlist`, then `claude plugin install setlist-sdd@setlist`, and restart the session. Each command keeps its name after the new prefix: `/setlist:upgrade` is now `/setlist-sdd:upgrade`.
+Before 2.22.0 the plugin was named `setlist` and its commands began `/setlist:`. If you installed it then, or those commands are gone, run `claude plugin marketplace update setlist`, then `claude plugin install setlist-sdd@setlist`. If you installed it with `--scope project`, run both in that project, end the second with `--scope project`, and commit the change to `.claude/settings.json`. Then restart the session. Each command keeps its name after the new prefix: `/setlist:upgrade` is now `/setlist-sdd:upgrade`.
 
 ## Quickstart: to your first closed spec
 
@@ -104,7 +105,7 @@ Measured by a stamp into an empty git repository in ordinary mode, with no UI: 3
 |-------|------|-----------------|
 | `.githooks/` | `pre-commit`, `pre-merge-commit`, `pre-push`, `setlist-hook-lib.sh` | The git hooks that refuse, and the predicates they share |
 | `.claude/hooks/` | `scope-hook.sh`, `regrounding-hook.sh`, `stop-hook.sh`, `bypass-deny.sh`; `trunk-audit.sh`, `forge-check.sh` | The four session hooks; the trunk audit and the forge check |
-| `.claude/` | `settings.json`, `sdd.json`, `status.json`, `stamp-record.json`; `setlist-run.json` while a run is under way or after one stopped | The hook wiring and the deny and ask rules; the trunk, the role paths (where feature code and tests live) and the gates (the test commands the hooks run); the status record; what the stamp wrote, for `/setlist-sdd:remove`; the note that lets the same command finish a stopped stamp, grow, forge add or upgrade |
+| `.claude/` | `settings.json`, `sdd.json`, `status.json`, `stamp-record.json`; `setlist-run.json` while a run is under way or after one stopped | The hook wiring and the deny and ask rules; the trunk, the role paths (where feature code and tests live) and the gates (the test commands the hooks run); the status record; what the stamp wrote, for `/setlist-sdd:remove`; the note that keeps a second run out while one is alive (`ST-RUN-ALIVE`), and lets the same command finish a stopped stamp, grow, forge add or upgrade |
 | `.claude/agents/`, `.claude/skills/` | `qa-verifier`, `close-reviewer`, `spec-reader`; `verify`, `scaffold` | The agents QA and the close review run as; the gate-command skill and `/scaffold` |
 | `.github/` | `workflows/setlist-forge-check.yml`, `CODEOWNERS` (the full set only) | The forge check's workflow, and the reviewed paths |
 | The root | `CLAUDE.md`, `AGENTS.md`, `README.md`, `ROADMAP.md`, `DECISIONS.md`, `.gitignore`, `.env.example` | The golden rules and the project's own documents |
@@ -148,11 +149,11 @@ Setlist's guarantee lives in the git hooks, and the push-time trunk audit is wha
 
 ### Open limitations (0)
 
-None stands at 2.22.0.
+None stands at 2.23.0.
 
 ### Upstream conditions (0)
 
-None stands at 2.22.0.
+None stands at 2.23.0.
 
 ## Repository contents
 
@@ -163,7 +164,7 @@ None stands at 2.22.0.
 | [`CHANGELOG.md`](CHANGELOG.md) | What each release changed, and what to do when you upgrade. |
 | `test/`, `.github/` | The hook suite, and the workflow that runs it, without its slow tier, on every push. |
 
-The current edition of the framework document is **[setlist.md](plugin/setlist.md)** with its two companion files, [setlist-operations.md](plugin/setlist-operations.md) and [setlist-changelog.md](plugin/setlist-changelog.md) (edition v1.30, the stopped-run edition). You do not need to read it to start. The edition version counts the protocol, and the plugin version (2.22.0) counts the tooling and moves on every release.
+The current edition of the framework document is **[setlist.md](plugin/setlist.md)** with its two companion files, [setlist-operations.md](plugin/setlist-operations.md) and [setlist-changelog.md](plugin/setlist-changelog.md) (edition v1.31, the one-run edition). You do not need to read it to start. The edition version counts the protocol, and the plugin version (2.23.0) counts the tooling and moves on every release.
 
 **Without the plugin,** copy those three files into your project and ask a session on `opus` to run its bootstrap, retrofit or upgrade protocol.
 

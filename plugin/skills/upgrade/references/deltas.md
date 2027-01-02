@@ -1,4 +1,4 @@
-# Dated additions and edition deltas, v1.7 to v1.30
+# Dated additions and edition deltas, v1.7 to v1.31
 
 What a person must do, be offered or be warned of, per edition. What each one
 delivers is described in `${CLAUDE_PLUGIN_ROOT}/setlist-changelog.md`: from
@@ -179,7 +179,10 @@ umbrella ADR.
   delta's command under the new prefix. Tell a team that a clone upgraded first
   prints the new prefix to people whose plugin is still the old one. Each of them
   runs `claude plugin marketplace update setlist`, then
-  `claude plugin install setlist-sdd@setlist`, and restarts the session.
+  `claude plugin install setlist-sdd@setlist`, and restarts the session. Where
+  the plugin was installed with `--scope project`, both run in that project, the
+  second ends with `--scope project`, and the change to `.claude/settings.json`
+  is committed before the restart.
 - **The v1.30 delta (plugin 2.22.0).** Four things can meet an upgrading
   instance. An approved spec that carries a second line beginning `Spec-hash:`
   above its Closing report reads SPEC DRIFT once and, with attestation on, is refused `SLH-ATTEST-STALE`
@@ -202,4 +205,19 @@ umbrella ADR.
   is not written. The refresh offers `/setlist-sdd:test-audit`, and
   `/setlist-sdd:validate` reports it until a committed spec records one; the
   migration chore closes without it.
+- **The v1.31 delta (plugin 2.23.0).** Nothing is offered and no file of the
+  instance's own changes. Two things can meet the upgrade. It is refused
+  (`ST-RUN-ALIVE`) while another stamp, upgrade or remove is alive in the same
+  directory. Tell the human which run it names, wait for it to end, and run the
+  same command again. A plugin before 2.23.0 takes no such note before it
+  reads, so ask that no session with an older plugin stamps or upgrades this
+  directory meanwhile. And where an upgrade was stopped and a file was then
+  put in `.githooks/` at the name of a pass-through, the run that finishes it
+  leaves that file, and names it where it chains the layer: the hook it stands for in the chained layer
+  runs only if that file runs it, so ask the human which of the two they want.
+  An executable one put there before Setlist was armed is refused instead
+  (`ST-HOOKSPATH-FOREIGN`): move it out of `.githooks/` and leave
+  `core.hooksPath` as it is, then run the upgrade again.
+  After the upgrade, the secret scan refuses a key in more forms of
+  lists and calls than before, so a commit that used to pass can be refused.
 - Record all of this inside the umbrella ADR.

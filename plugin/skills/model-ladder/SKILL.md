@@ -45,6 +45,9 @@ On any conflict the edition wins.
   the body of the commit the phase served, and a phase that serves no commit
   prints it in its report. Where no subagent can be started, the session runs the
   phase itself, once, and its journal line names the model that ran it.
+- An organization with zero data retention may be refused the model that `opus`
+  serves. Read the last fact under the bindings table: it names what that
+  reaches and the variable that keeps `opus` on a model it may use.
 - Degradation is not escalation. A turn can be served by a model other than
   the one the session chose: the settings' `fallbackModel` chain routes it to
   the next model the chain names when the provider is overloaded or the model

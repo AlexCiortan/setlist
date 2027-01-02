@@ -15,7 +15,7 @@ f74_scan() { # f74_scan <lines>: refuse|pass<space><line>, each through the clas
   local k l c; F74_BAD=""; F74_N=0
   while read -r k l; do
     [[ -n "$k" ]] || continue; F74_N=$((F74_N + 1))
-    l="${l//@K@/$F74_K}"; l="${l//@H@/$F74_H}"; l="${l//@T@/$'\t'}"; c="$(s28_class "+$l")"
+    l="${l//@K@/$F74_K}"; l="${l//@H@/$F74_H}"; l="${l//@T@/$'\t'}"; c="$(s28_class "$l")"
     case "$k" in refuse) [[ "$c" == "$F74_CLASS" ]] || F74_BAD="$F74_BAD [passed: $l]" ;; *) [[ -z "$c" ]] || F74_BAD="$F74_BAD [refused: $l]" ;; esac
   done <<< "$1"
   [[ "$F74_N" -gt 0 ]] || F74_BAD="no line read"
@@ -104,10 +104,10 @@ s36_verdict "0274 C3 b: a block comment ends the values of a list" "$F74_BAD"
 # name that is no secret stands last or first, so no other rule reads the value there.
 F74_BAD=""; F74_N=0; F74_R=0
 while IFS= read -r F74_V; do
-  [[ -n "$F74_V" ]] || continue; F74_V="${F74_V//@K@/$F74_K}"; F74_V="${F74_V//@H@/$F74_H}"; F74_A="$(s28_class "+token = $F74_V")"; [[ -z "$F74_A" ]] || F74_R=$((F74_R + 1))
+  [[ -n "$F74_V" ]] || continue; F74_V="${F74_V//@K@/$F74_K}"; F74_V="${F74_V//@H@/$F74_H}"; F74_A="$(s28_class "token = $F74_V")"; [[ -z "$F74_A" ]] || F74_R=$((F74_R + 1))
   for F74_O in "token, n = @" "token, n = (@)" "var token, n = @" "const token, n = @" "token, n := @" "var token, n string = @" "n, token = @" "n, token = (@)" "var n, token = @" "const n, token = @" "n, token := @" "var n, token string = @"; do
     case "$F74_O" in token*|*' token, n'*) F74_O="${F74_O/@/$F74_V, 7}" ;; *) F74_O="${F74_O/@/7, $F74_V}" ;; esac
-    F74_N=$((F74_N + 1)); F74_B="$(s28_class "+$F74_O")"; [[ "$F74_B" == "$F74_A" ]] || F74_BAD="$F74_BAD [alone '$F74_A', in a list '$F74_B': $F74_O]"
+    F74_N=$((F74_N + 1)); F74_B="$(s28_class "$F74_O")"; [[ "$F74_B" == "$F74_A" ]] || F74_BAD="$F74_BAD [alone '$F74_A', in a list '$F74_B': $F74_O]"
   done
 done <<'ROWS'
 "@K@"

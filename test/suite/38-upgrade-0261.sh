@@ -618,7 +618,7 @@ if rm_tree "$UQ/t" && up_base "$UQ/a"; then
   up_run "$UQ/t" --apply "$UQ/bw"; [[ "$UP_RC" -eq 3 ]] && grep -q 'run /setlist-sdd:upgrade from the main worktree' <<< "$UP_OUT" || UQ_BAD="[before the main one: $(up_why)]"
   up_run "$UQ/t" --apply "$UQ_I"; [[ "$UP_RC" -eq 0 && "$(git -C "$UQ_I" config --local --get core.hooksPath)" == "$UQ_I/.githooks" ]] || UQ_BAD="$UQ_BAD [the main one: $(up_why)]"
   up_run "$UQ/t" --apply "$UQ/bw"; [[ "$UP_RC" -eq 0 ]] && grep -q 'name the .githooks of the main worktree, which holds this plugin.s set, and merge.ff=false, so that set is in force here' <<< "$UP_OUT" || UQ_BAD="$UQ_BAD [after it: $(up_why)]"
-  UQ_H="$(printf '{"cwd":"%s","source":"startup"}' "$UQ/bw" | CLAUDE_PROJECT_DIR="$UQ/bw" bash "$UQ/bw/.claude/hooks/regrounding-hook.sh" 2>&1)" || true
+  UQ_H="$(printf '{"cwd":"%s","source":"startup"}' "$UQ/bw" | hook_in "$UQ/bw" | CLAUDE_PROJECT_DIR="$UQ/bw" bash "$UQ/bw/.claude/hooks/regrounding-hook.sh" 2>&1)" || true
   [[ -n "$UQ_H" && "$UQ_H" != *SR-HOOKS-NOT-ARMED* ]] || UQ_BAD="$UQ_BAD [the session start: $(cut -c1-200 <<< "$UQ_H")]"
   up_is "0261 reading b: with the hooks path the absolute .githooks of the main worktree, a linked one ends at 0 after the main one is upgraded, and the session start there is silent" "$UQ_BAD"
   # c: a hook of the user's beside ours, the directory named through a link or another path to it: nothing is displaced.
@@ -689,7 +689,7 @@ SHIM
   # j: the .githooks of the main worktree is in force only with its hooks executable and this instance's bytes.
   UQ_BAD=""
   if [[ "${OSTYPE:-}" != msys* ]]; then
-    uq_start() { printf '{"cwd":"%s","source":"startup"}' "$UQ/bw" | CLAUDE_PROJECT_DIR="$UQ/bw" bash "$UQ/bw/.claude/hooks/regrounding-hook.sh" 2>&1; }
+    uq_start() { printf '{"cwd":"%s","source":"startup"}' "$UQ/bw" | hook_in "$UQ/bw" | CLAUDE_PROJECT_DIR="$UQ/bw" bash "$UQ/bw/.claude/hooks/regrounding-hook.sh" 2>&1; }
     chmod -x "$UQ"/b/.githooks/pre-*; up_run "$UQ/t" --apply "$UQ/bw"; [[ "$UP_RC" -eq 3 ]] || UQ_BAD="[not executable: $(up_why)]"
     [[ "$(uq_start)" == *SR-HOOKS-NOT-ARMED* ]] || UQ_BAD="$UQ_BAD [not executable: the session start is silent]"
     chmod +x "$UQ"/b/.githooks/pre-*; [[ "$(uq_start)" != *SR-HOOKS-NOT-ARMED* ]] || UQ_BAD="$UQ_BAD [executable again: the session start warns]"

@@ -173,7 +173,7 @@ mkdir -p "$SC/src" "$SC/specs"
 run_hook "$HOOKS/scope-hook.sh" "$SC" "$(edit_payload "$SC/src/app.js")"
 expect_deny "scope-hook r: src/ on the trunk, absolute path, is denied" "never lands directly on main"
 
-# s. src/ on the trunk, relative path
+# s. src/ on the trunk, relative path. The client is documented to give an absolute one; the answer to this one is kept.
 run_hook "$HOOKS/scope-hook.sh" "$SC" "$(edit_payload "src/app.js")"
 expect_deny "scope-hook s: src/ on the trunk, relative path, is denied" "never lands directly on main"
 

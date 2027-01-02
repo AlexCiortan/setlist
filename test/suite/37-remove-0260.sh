@@ -1132,7 +1132,8 @@ if rm_retro "$R72/r28" ""; then
   git -C "$R72/r28" config core.hooksPath .hooks; git -C "$R72/r28" config merge.ff true; r71_commit "$R72/r28" own
   R72_RC=0; bash "$ROOT/scripts/stamp.sh" "$R72/r28.answers" "$R72/r28" > "$R72/r28.stamp2.log" 2>&1 </dev/null || R72_RC=$?; r71_commit "$R72/r28" again
   [[ "$R72_RC" -eq 0 && "$(git -C "$R72/r28" config --local --get core.hooksPath)" == .githooks ]] || R71_BAD="[the second stamp did not arm the clone: rc $R72_RC, $(tail -1 "$R72/r28.stamp2.log" | cut -c1-120)]"
-  r71_run - --yes "$R72/r28"; [[ "$R71_RC" -eq 0 ]] || R71_BAD="$R71_BAD [the remove did not finish: rc $R71_RC]"
+  # 5: the second stamp names the files it wrote, so those the first left here stay, each named (spec 0290)
+  r71_run - --yes "$R72/r28"; [[ "$R71_RC" -eq 5 ]] || R71_BAD="$R71_BAD [the remove did not finish: rc $R71_RC]"
   [[ "$(git -C "$R72/r28" config --local --get core.hooksPath)" == .hooks && "$(git -C "$R72/r28" config --local --get merge.ff)" == true ]] \
     || R71_BAD="$R71_BAD [the repository's own settings are gone: hooksPath [$(git -C "$R72/r28" config --local --get core.hooksPath)] merge.ff [$(git -C "$R72/r28" config --local --get merge.ff)]; rc $R71_RC]"
   r71_is "0271 R2-8: a stamp over the keys a removal by hand left records the settings as they stand, so the next remove restores the repository's own" "$R71_BAD"

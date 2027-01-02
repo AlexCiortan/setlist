@@ -607,7 +607,8 @@ s36_refresh "$S36/n4"; S36_NX="$(grep '^Next: ' <<< "$S36_OUT")"
    && "$S36_NX" == *'remove "profile"'* && "$S36_NX" != *"git log"* ]] || S36_B="$S36_B [refresh $(s36_why)]"
 jq 'del(.profile)' "$S36/n4/.claude/sdd.json" > "$S36/n4.cfg" && mv "$S36/n4.cfg" "$S36/n4/.claude/sdd.json"; s36_commit "$S36/n4" "the full set"
 s36_refresh "$S36/n4" --apply; [[ "$S36_RC" -eq 0 ]] || S36_B="$S36_B [after the Next line $(s36_why)]"
-s36_unstamp "$S36/n4" --dry-run; [[ "$S36_RC" -eq 0 && "$S36_OUT" == *"forge-check.sh"* ]] || S36_B="$S36_B [remove dry run $(s36_why)]"
+# 5: the record of the add was taken out above, so the two files only the add wrote are named as left (spec 0290)
+s36_unstamp "$S36/n4" --dry-run; [[ "$S36_RC" -eq 5 && "$S36_OUT" == *"forge-check.sh"* && "$S36_OUT" == *"not complete: 2 of the files Setlist delivered"* ]] || S36_B="$S36_B [remove dry run $(s36_why)]"
 s36_verdict "0256 N4: over a forge add a retrofit of another set left, the refresh names every finding, its Next line followed ends in a refresh at rc 0, and the remove reads the instance" "$S36_B"
 # H-1 (the second reading). A FORGE RECORD BESIDE MORE THAN THE FORGE SET, armed, is refused by the remove with
 # nothing changed, and never read as "the forge check alone never sets it"; a plain forge add stays the forge shape.

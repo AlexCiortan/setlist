@@ -330,7 +330,8 @@ if git -C "$ROOT" cat-file -e "$KL4_OLD_LIB" 2>/dev/null; then
       out="$(git -C "$d" commit -qm "$label" 2>&1)"; rc=$?
       out="${out//$d/<DIR>}"
       out="$(norm_escape_coaching_str "$out")"
-      if [[ "$d" == "$KL4_OLD" ]]; then old="rc=$rc
+      # The frozen generation only: under load bash prints a broken pipe into its output, and today's side must never.
+      if [[ "$d" == "$KL4_OLD" ]]; then out="$(norm_frozen_sigpipe_str "$out")"; old="rc=$rc
 $out"; else new="rc=$rc
 $out"; fi
       [[ "$rc" -eq 0 ]] || { git -C "$d" reset -q --hard HEAD >/dev/null 2>&1; }

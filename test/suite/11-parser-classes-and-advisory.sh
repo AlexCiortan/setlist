@@ -290,7 +290,8 @@ ADV_BAD=""
 # trunk and the roles, which any instance on its trunk carries.
 ADV_INST="$WORK/advisory-flip-instance"; close_fixture "$ADV_INST" no no answered no no true
 for adv_gate in scope-hook; do
-  adv_payload="$(jq -nc '{tool_name:"Write",tool_input:{file_path:"src/App.js",content:"x"}}')"
+  # A path from the project root, where the client gives a whole one: the advisory flip is asked about, not the path.
+  adv_payload="$(write_payload src/App.js "$ADV_INST")"
   adv_out="$(printf '%s' "$adv_payload" | CLAUDE_PROJECT_DIR="$ADV_INST" bash "$HOOKS/$adv_gate.sh" 2>/dev/null)"
   [[ -n "$adv_out" ]] || { ADV_BAD="$ADV_BAD
     $adv_gate emitted nothing on a governed command"; continue; }
@@ -360,13 +361,13 @@ RB_BAD=""
 for rb_roles in '{"src":{"path":"src"}}' '{"src":null}' '{"src":[]}' '{"src":123}'; do
   printf '{"trunk":"main","scaffolded":true,"roles":%s}' "$rb_roles" > "$RB/.claude/sdd.json"
   rb_out="$(jq -nc --arg p "$RB/src/b.py" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}' \
-           | CLAUDE_PROJECT_DIR="$RB" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
+           | hook_in "$RB" | CLAUDE_PROJECT_DIR="$RB" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
   printf '%s' "$rb_out" | jq -e '.setlistAdvisory.code == "SH-ROLES-SHAPE"' >/dev/null 2>&1 \
     || RB_BAD="$RB_BAD $rb_roles->[$(printf '%s' "$rb_out" | cut -c1-60)]"
 done
 printf '{"trunk":"main","scaffolded":true,"scans":{"emdash":true},"roles":{"src":"src"}}' > "$RB/.claude/sdd.json"
 rb_ctl="$(jq -nc --arg p "$RB/src/b.py" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}' \
-         | CLAUDE_PROJECT_DIR="$RB" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // empty' 2>/dev/null)"
+         | hook_in "$RB" | CLAUDE_PROJECT_DIR="$RB" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // empty' 2>/dev/null)"
 if [[ -z "$RB_BAD" && "$rb_ctl" == "SH-TRUNK-WRITE" ]]; then
   ok "roles b: a roles object whose values yield no string advises SH-ROLES-SHAPE on a trunk write, never silence (a string role still reads SH-TRUNK-WRITE)"
 else
@@ -417,7 +418,7 @@ rd_readers() { # rd_readers <dir> -> sets RD_LIB RD_COMMIT RD_MERGE RD_AUDIT RD_
   o="$(bash "$ROOT/scripts/trunk-audit.sh" "$d" 2>&1)"
   if [[ $? -eq 2 && "$o" == *"SLH-ROLES-SHAPE"* ]]; then RD_AUDIT=refused; else RD_AUDIT="audited[$(printf '%s' "$o" | grep -E '^audited|VIOLATION' | head -n1)]"; fi
   o="$(jq -nc --arg p "$d/src/y.js" --arg c "$d" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"},cwd:$c}' \
-       | CLAUDE_PROJECT_DIR="$d" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
+       | hook_in "$d" | CLAUDE_PROJECT_DIR="$d" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
   if [[ "$o" == "SH-ROLES-SHAPE" ]]; then RD_SCOPE=refused; else RD_SCOPE="${o:-silent}"; fi
 }
 
@@ -562,7 +563,9 @@ if [[ -e "$CI_PROBE/AA" ]]; then
   # no document for the alternative operator to apply to. The emptiness has to be
   # tested before jq is asked anything. This is the same misread that made a
   # control look like a failure earlier in this cycle.
-  sga_scope() { local o; o="$(printf '%s' "$(jq -nc --arg p "$1" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')" | CLAUDE_PROJECT_DIR="$SGA" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"; [[ -z "$o" ]] && { printf 'allow'; return 0; }; printf '%s' "$o" | jq -r 'if (.setlistAdvisory.verdict // "") == "deny" then "deny" else "allow" end'; }
+  # The path is given from the project root, which the client does not do (it gives a whole path): the branch name is
+  # what these cases ask about, and a relative path is read against the working directory the payload names.
+  sga_scope() { local o; o="$(write_payload "$1" "$SGA" | CLAUDE_PROJECT_DIR="$SGA" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"; [[ -z "$o" ]] && { printf 'allow'; return 0; }; printf '%s' "$o" | jq -r 'if (.setlistAdvisory.verdict // "") == "deny" then "deny" else "allow" end'; }
   # CONTROL on the canonical spelling first.
   if [[ "$(sga_scope 'src/x.js')" == "deny" ]]; then
     ok "git hooks s0: CONTROL, the scope hook refuses on the canonical trunk spelling"
@@ -891,15 +894,17 @@ git -C "$SPE" add -A >/dev/null; git -C "$SPE" commit -qm seed >/dev/null; git -
 ln -s ../src/a.txt "$SPE/docs/link.txt"
 ln -s src "$SPE/lib"
 spe_verdict() { # spe_verdict <file_path> [working directory] -> deny | allow
+  # With a working directory the payload names none, which the client always does: 8d and 8e hold the hook's answer to
+  # a payload without the field.
   local out
   out="$(jq -nc --arg f "$1" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
-         | (cd "${2:-$SPE}" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
+         | { if [[ -n "${2:-}" ]]; then cat; else hook_in "$SPE"; fi; } | (cd "${2:-$SPE}" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
   if [[ "$(printf '%s' "$out" | jq -r '.setlistAdvisory.verdict // empty' 2>/dev/null)" == "deny" ]]; then printf deny; else printf allow; fi
 }
 spe_verdict_cwd() { # spe_verdict_cwd <file_path> <payload cwd> -> deny | allow (the hook run from the root)
   local out
   out="$(jq -nc --arg f "$1" --arg c "$2" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"},cwd:$c}' \
-         | (cd "$SPE" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
+         | hook_in "$2" | (cd "$SPE" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null))"
   if [[ "$(printf '%s' "$out" | jq -r '.setlistAdvisory.verdict // empty' 2>/dev/null)" == "deny" ]]; then printf deny; else printf allow; fi
 }
 spe_case() { # spe_case <label> <want> <got>
@@ -983,7 +988,7 @@ ln -sf ../src/a.txt "$SPE/ch/l0"
 spe_i=1
 while [[ "$spe_i" -le 24 ]]; do ln -sf "l$((spe_i - 1))" "$SPE/ch/l$spe_i"; spe_i=$((spe_i + 1)); done
 spe_capline() { # spe_capline <file_path> -> the advisory code it carries, or empty
-  jq -nc --arg f "$1" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
+  write_payload "$1" "$SPE" \
     | (cd "$SPE" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null) \
     | jq -r '.hookSpecificOutput.additionalContext // .setlistAdvisory.reason // empty' 2>/dev/null \
     | grep -o 'SH-[A-Z-]*' | head -n1
@@ -1001,7 +1006,7 @@ if [[ -L "$SPE/ch/l20" ]]; then spe_case "0164 F22 b: a chain past the cap is RE
 cp "$SPE/.claude/sdd.json" "$SPE/.claude/sdd.json.0171"
 spe_trunk_out() { # spe_trunk_out <trunk> -> the hook's JSON for a role write under that recorded trunk
   jq -n --arg t "$1" '{trunk:$t,scaffolded:true,scans:{emdash:true},roles:{src:"src",tests:"tests"}}' > "$SPE/.claude/sdd.json"
-  jq -nc --arg f "$SPE/src/new.txt" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
+  write_payload "$SPE/src/new.txt" "$SPE" \
     | (cd "$SPE" && CLAUDE_PROJECT_DIR="$SPE" bash "$HOOKS/scope-hook.sh" 2>/dev/null)
 }
 spe_o="$(spe_trunk_out 'x[SH-ALL-CLEAR]')"
@@ -1084,6 +1089,7 @@ nd_case() { # nd_case <code> ; reads HOOK_OUT and HOOK_RC
 }
 nd_inst "$ND/ok" "$ND_OK"
 run_hook "$HOOKS/scope-hook.sh" "$ND/ok" "$(edit_payload "$ND/ok/src/a.js")"; nd_case SH-TRUNK-WRITE
+# No path in the tool input, which the client always gives: the hook's answer to a payload it cannot read is the case.
 run_hook "$HOOKS/scope-hook.sh" "$ND/ok" '{"tool_name":"Write","tool_input":{}}'; nd_case SH-NO-PATH
 run_hook_nojq "$HOOKS/scope-hook.sh" "$ND/ok" "$(edit_payload "$ND/ok/src/a.js")"; nd_case SH-NO-JQ
 run_hook_brokenjq "$HOOKS/scope-hook.sh" "$ND/ok" "$(edit_payload "$ND/ok/src/a.js")"; nd_case SH-JQ-BROKEN
@@ -1099,7 +1105,7 @@ for nd_t in bash sh git grep sed awk cat head tail od tr wc cut sort uniq printf
 done
 printf '#!/bin/sh\ncase "$*" in *".scaffolded == null"*) exit 0 ;; esac\nexec "%s" "$@"\n' "$(command -v jq)" > "$ND_SCJQ/jq"; chmod +x "$ND_SCJQ/jq"
 suite_hook_start
-HOOK_OUT="$(edit_payload "$ND/ok/src/a.js" | PATH="$ND_SCJQ" CLAUDE_PROJECT_DIR="$ND/ok" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"; HOOK_RC=$?
+HOOK_OUT="$(edit_payload "$ND/ok/src/a.js" | hook_in "$ND/ok" | PATH="$ND_SCJQ" CLAUDE_PROJECT_DIR="$ND/ok" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"; HOOK_RC=$?
 suite_hook_stop
 nd_case SH-SCAFFOLDED-UNREADABLE
 nd_inst "$ND/shape" '[]'

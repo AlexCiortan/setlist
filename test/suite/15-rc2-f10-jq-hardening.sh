@@ -638,7 +638,8 @@ jc_bin "$JC_LOUDJQ" jq;  printf '#!/bin/sh\necho "jq: error while loading shared
 ! PATH="$JC_NOCAT" sh -c 'command -v cat' >/dev/null 2>&1 || bad "0130 fixture: the no-cat PATH has no cat" "cat leaked into the fixture PATH"
 ! PATH="$JC_LOUDJQ" jq --version >/dev/null 2>&1 || bad "0130 fixture: the loud jq fails" "the loud stub RUNS"
 jc_hook() { # jc_hook <bin> <hook-file> <project-dir> <payload>
-  HOOK_OUT="$(printf '%s' "$4" | PATH="$1" CLAUDE_PROJECT_DIR="$3" bash "$2" 2>/dev/null)"
+  hook_full "$3" "$4"
+  HOOK_OUT="$(printf '%s' "$HOOK_IN" | PATH="$1" CLAUDE_PROJECT_DIR="$3" bash "$2" 2>/dev/null)"
   HOOK_RC=$?
 }
 

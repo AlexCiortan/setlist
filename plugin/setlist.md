@@ -1,7 +1,7 @@
 # Setlist
 ### A spec-driven development framework: build real software with Claude Code by directing rather than typing
 
-**Edition v1.30 (the stopped-run edition)**
+**Edition v1.31 (the one-run edition)**
 
 This file is always named `setlist.md`. The edition version lives on the line above and in
 the Changelog, never in the filename.
@@ -190,20 +190,21 @@ The rules:
 
 Every Claude Code build and every model reading this edition relies on lives here, in two tables:
 the bindings below, whose last column holds what each alias served, and the host builds after the
-four facts. The rest of the edition cites a row by its id instead of repeating a number.
+five facts. The rest of the edition cites a row by its id instead of repeating a number.
 
-The current bindings were **RE-VERIFIED on 2026-12-24 against the live harness**: the build in
+The current bindings were **RE-VERIFIED on 2026-12-31 against the live harness**: the build in
 row H35 below, on one machine and one account, the documented model-alias and provider tables,
-and a live probe of each alias on the Anthropic API.
+and a live probe of each alias on the Anthropic API but `fable`, whose live reading is of
+2026-12-24.
 
 | Tier | Binding | How it was verified |
 |---|---|---|
-| Planning | Opus, via `opusplan` plan mode, which plans on the alias `opus` | Read 2026-12-24 at the build of row H35, from each headless run's own model field: the plan phase of `opusplan` and `claude -p --model opus` each served `claude-opus-5-5`, and the full name `claude-opus-5-6` served that model. On 2026-12-27, on the same build, both served `claude-opus-5-6`. The vendor's model-configuration page, read 2026-12-24: from 2.1.354 `opus` resolves to Opus 5.6 on every provider the page lists but the Claude apps gateway, which sets its own, and an alias can give an earlier version on one provider's newer endpoint or in some of its regions, where the organization has not allowed the listed version, and with fast mode on. `opusplan` is documented as "uses `opus` during plan mode, then switches to `sonnet` for execution". The model-deprecations page, read 2026-12-24, lists both active, `claude-opus-5-5` not retired sooner than 2027-09-22 and `claude-opus-5-6` not sooner than 2027-12-21. The 1M window: Opus 4.7 and later run it natively on the Anthropic API. Effort: Claude Code's default is `medium` on Opus 5.5 and later (the same page); for Opus 5.6 the vendor says to start there, to use `low` where quality holds, and that a level does not give the thinking it gave on Opus 5.5 ("Prompting Claude Opus 5.6", read 2026-12-23) |
-| Execution | Sonnet, via `opusplan` execution mode, which builds on the alias `sonnet` | Read 2026-12-24 at the build of row H35, the same way: the execution phase of `opusplan` and `claude -p --model sonnet` each served `claude-sonnet-5-5`, and the full name `claude-sonnet-5-6` served that model. On 2026-12-27, on the same build, both served `claude-sonnet-5-6`. The vendor's page, read 2026-12-24, gives `sonnet` as Sonnet 5.6 from 2.1.354 on every provider it lists, with the exceptions the planning row names. The model-deprecations page, read 2026-12-24, lists both active, `claude-sonnet-5-5` not retired sooner than 2027-09-28 and `claude-sonnet-5-6` not sooner than 2027-12-21. Same alias as the planning row: one setting binds both tiers. Thinking does not cross phases: Anthropic, "What's new in Claude Sonnet 5.5", read 2026-09-29. The 1M window: Sonnet 5 and later run it natively; Sonnet 4.6 reaches it only through its `[1m]` variant. Effort: Claude Code's default is `medium` on Sonnet 5.5 and later; for Sonnet 5.6 the vendor says to start there, that `low` checks its work less, and to try `high` and `xhigh` before `max` (the effort page, read 2026-12-24). From 2.1.354 a Sonnet 5.6 request whose `CLAUDE_CODE_EXTRA_BODY` turns thinking off is an error (the vendor's changelog) |
-| Escalation | Claude Fable, the family above Opus, alias `fable`; the alias `best` serves the same model as the planning tier's alias, so without Fable access this tier runs on the planning tier's model | Read 2026-12-24 at the build of row H35: `claude -p --model fable` served `claude-fable-5-2`, and `claude -p --model best` served `claude-opus-5-5`, as `opus` did. The model-configuration page, read 2026-12-24, gives `best` as "Uses the same model as `opus`" and `fable` as "Uses the Fable model for your provider", says no Fable model is the account-type default on any plan or provider, and says Fable 5.2 requires Claude Code v2.1.321 or later; Fable usage can bill to usage credits (row P2). From the build in row H19 `fable` retries once on the previous Fable model when the newest is unavailable to the organization: read the served id, never the alias. In Claude apps gateway sessions the escalation alias resolves to Fable 5 (read 2026-10-07). The model-deprecations page lists `claude-fable-5-2` active, retirement not sooner than 2027-11-09 (read 2026-12-24). Effort, from the vendor's prompting page for Claude Fable 5.2, read 2026-11-10: start at `high`; at `low` and `medium` the model ends a turn early more often; a level barely changes how long a reply is; an instruction to think less has no effect at `medium` and above, so a lower level is the lever |
-| Delegated work | Haiku, alias `haiku`, for the subagents the delegation rule names | Read 2026-12-24 at the build of row H35: `claude -p --model haiku` served `claude-haiku-5-5`. Read 2026-10-24: a subagent launched through the Agent tool with `model: haiku` was served `claude-haiku-5-5` on each of its turns (its transcript's model field). In plan mode under `opusplan`, by the vendor's changelog (row H25): 2.1.325 "Fixed subagents with their own model being moved to the plan-mode model when the model setting is `opusplan` or `haiku`", and 2.1.330 the same for a subagent's own subagents and forks; and 2.1.326 "Changed automatic compaction in plan mode to use the model answering you, such as Opus with `opusplan`". Per provider, the model-configuration page, read 2026-12-24: `haiku` resolves to Haiku 5.5 on the Anthropic API and to Haiku 4.5 on every other provider the page lists, so the stamped agents on `model: haiku` run a generation behind there. The model-deprecations page, read 2026-12-24, lists `claude-haiku-4-5-20251001` Active with "not sooner than" 2026-10-15 and no deprecation announced. The model overview page, read 2026-10-09, lists `claude-haiku-5-5` active, retirement not sooner than 2027-10-07, with adaptive thinking and effort, default `medium` in Claude Code. The vendor's prompting page for Haiku 5.5, read 2026-10-09, names the tier's failure modes at `low` effort in long agent prompts (stopping early and handing the task back; reporting a code change without a check) |
+| Planning | Opus, via `opusplan` plan mode, which plans on the alias `opus` | Read 2026-12-31 at the build of row H35, from each headless run's own model field: the plan phase of `opusplan` and `claude -p --model opus` each served `claude-opus-5-6`. The vendor's model-configuration page, read 2026-12-31: from 2.1.354 `opus` resolves to Opus 5.6 on every provider the page lists but the Claude apps gateway, which sets its own, and an alias can give an earlier version on one provider's newer endpoint or in some of its regions, where the organization has not allowed the listed version, and with fast mode on. `opusplan` is documented as "uses `opus` during plan mode, then switches to `sonnet` for execution". The model-deprecations page, read 2026-12-31, lists `claude-opus-5-5` active, not retired sooner than 2027-09-22, and `claude-opus-5-6` active, not sooner than 2027-12-21. The 1M window: Opus 4.7 and later run it natively on the Anthropic API. Effort: Claude Code's default is `medium` on Opus 5.5 and later (the same page); for Opus 5.6 the vendor says to start there, to use `low` where quality holds, and that a level does not give the thinking it gave on Opus 5.5 ("Prompting Claude Opus 5.6", read 2026-12-23). Zero data retention: the Opus that needs data retention by default is Opus 5.6 (the vendor's zero-data-retention page, read 2026-12-31). With `ANTHROPIC_DEFAULT_OPUS_MODEL` set to `claude-opus-5-5`, the plan phase and a subagent on `model: opus` were each served `claude-opus-5-5`, read 2026-12-31 at the build of row H35 |
+| Execution | Sonnet, via `opusplan` execution mode, which builds on the alias `sonnet` | Read 2026-12-31 at the build of row H35, the same way: the execution phase of `opusplan` and `claude -p --model sonnet` each served `claude-sonnet-5-6`. The vendor's page, read 2026-12-31, gives `sonnet` as Sonnet 5.6 from 2.1.354 on every provider it lists, with the exceptions the planning row names. The model-deprecations page, read 2026-12-31, lists `claude-sonnet-5-5` active, not retired sooner than 2027-09-28, and `claude-sonnet-5-6` active, not sooner than 2027-12-21. Same alias as the planning row: one setting binds both tiers. Thinking does not cross phases: Anthropic, "What's new in Claude Sonnet 5.5", read 2026-09-29. The 1M window: Sonnet 5 and later run it natively; Sonnet 4.6 reaches it only through its `[1m]` variant. Effort: Claude Code's default is `medium` on Sonnet 5.5 and later; for Sonnet 5.6 the vendor says to start there, that `low` checks its work less, and to try `high` and `xhigh` before `max` (the effort page, read 2026-12-24). From 2.1.354 a Sonnet 5.6 request whose `CLAUDE_CODE_EXTRA_BODY` turns thinking off is an error (the vendor's changelog) |
+| Escalation | Claude Fable, the family above Opus, alias `fable`; the alias `best` serves the same model as the planning tier's alias, so without Fable access this tier runs on the planning tier's model | Read at the build of row H35: `claude -p --model fable` served `claude-fable-5-2` on 2026-12-24, and on 2026-12-31 `claude -p --model best` served `claude-opus-5-6`, as `opus` did. The model-configuration page, read 2026-12-31, gives `best` as "Uses the same model as `opus`" and `fable` as "Uses the Fable model for your provider", says no Fable model is the account-type default on any plan or provider, and says Fable 5.2 requires Claude Code v2.1.321 or later; Fable usage can bill to usage credits (row P2). From the build in row H19 `fable` retries once on the previous Fable model when the newest is unavailable to the organization: read the served id, never the alias. In Claude apps gateway sessions the escalation alias resolves to Fable 5 (read 2026-10-07). The model-deprecations page lists `claude-fable-5-2` active, retirement not sooner than 2027-11-09 (read 2026-12-31). Effort, from the vendor's prompting page for Claude Fable 5.2, read 2026-11-10: start at `high`; at `low` and `medium` the model ends a turn early more often; a level barely changes how long a reply is; an instruction to think less has no effect at `medium` and above, so a lower level is the lever |
+| Delegated work | Haiku, alias `haiku`, for the subagents the delegation rule names | Read 2026-12-31 at the build of row H35: `claude -p --model haiku` served `claude-haiku-5-5`. Read 2026-10-24: a subagent launched through the Agent tool with `model: haiku` was served `claude-haiku-5-5` on each of its turns (its transcript's model field). In plan mode under `opusplan`, by the vendor's changelog (row H25): 2.1.325 "Fixed subagents with their own model being moved to the plan-mode model when the model setting is `opusplan` or `haiku`", and 2.1.330 the same for a subagent's own subagents and forks; and 2.1.326 "Changed automatic compaction in plan mode to use the model answering you, such as Opus with `opusplan`". Per provider, the model-configuration page, read 2026-12-31: `haiku` resolves to Haiku 5.5 on the Anthropic API and to Haiku 4.5 on every other provider the page lists (on the Claude apps gateway only where it offers 4.5, otherwise from 2.1.354 the newest Haiku it offers), so the stamped agents on `model: haiku` run a generation behind where 4.5 is served. The model-deprecations page, read 2026-12-31, lists `claude-haiku-4-5-20251001` Active with "not sooner than" 2026-10-15 and no deprecation announced. The model overview page, read 2026-10-09, lists `claude-haiku-5-5` active, retirement not sooner than 2027-10-07, with adaptive thinking and effort, default `medium` in Claude Code. The vendor's prompting page for Haiku 5.5, read 2026-10-09, names the tier's failure modes at `low` effort in long agent prompts (stopping early and handing the task back; reporting a code change without a check) |
 
-Four facts about this table are easy to get wrong:
+Five facts about this table are easy to get wrong:
 
 - **Aliases resolve per PROVIDER.** `opus` and `sonnet` resolve to the newest models on the
   Anthropic API, and may resolve to older ones on a third-party provider or a gateway, so an
@@ -241,6 +242,19 @@ Four facts about this table are easy to get wrong:
   it was read, what the vendor's prompting page says a level means and where it says to start for
   agentic coding. An effort setting an instance carried over from an earlier version of a tier is
   re-read before it is kept.
+- **Zero data retention reaches the planning tier.** By the vendor's page on it, read
+  2026-12-31, the newest Opus and every Fable model need data retention by default. An
+  organization with zero data retention may use that Opus, for its own internal use, once
+  Anthropic confirms that it is eligible and it accepts any required terms, and a Fable model only
+  as the vendor's policy for these models allows; the other models stay available to it. Where
+  `opus` resolves to a model the organization may not use, the API refuses the request with "your
+  organization or workspace must have data retention enabled". That reaches the plan phase, an
+  ordinary session zero and the close reviewer, which all ask for `opus`.
+  `ANTHROPIC_DEFAULT_OPUS_MODEL`, set to the full name of an Opus the organization may use, keeps
+  `opus` on that model; the planning row's verification column gives the name and the reading. The
+  execution and delegated tiers are not affected, and without Fable no tier stands above `opus`.
+  The account these readings were taken on is no such organization, so the refusal was not seen
+  here, and whether the harness then retries on another model is not known (rows H12 and H16).
 
 `/setlist-sdd:upgrade` delivers new readings and new bindings as data. A tier that moves to another
 alias also needs a settings edit in the instance. The protocol does not change.
@@ -254,7 +268,7 @@ fact is known and when.
 
 | Row | Kind | Build | The fact | How it is known, and when |
 |---|---|---|---|---|
-| H1 | FLOOR | 2.1.193 | The marketplace rename and the `fallbackModel` chain the stamp writes; below it neither resolves | The vendor's changelog, recorded 2026-09-22. The rename measured here on 2.1.358, 2026-12-25, at user scope with a marketplace on a local path: the marketplace update drops the old install record and enables the new name, and one install command brings the plugin back |
+| H1 | FLOOR | 2.1.193 | The marketplace rename and the `fallbackModel` chain the stamp writes; below it neither resolves | The vendor's changelog, recorded 2026-09-22. The rename measured here on 2.1.358, 2026-12-25, at user scope with a marketplace on a local path: the marketplace update drops the old install record and enables the new name, and one install command brings the plugin back. Measured again on 2.1.358, 2026-12-31, from the public marketplace: at user scope, after the marketplace update and one `claude plugin list`, the new name stood installed, and the install command alone installs it too; at project scope, after the same two commands, the project's settings carried the new name with no install, and the install command with `--scope project` brings the plugin back |
 | H2 | READING | 2.1.200 | The bypass deny's deny mechanic works as Part 6 describes | Measured here, recorded 2026-07-04 |
 | H3 | READING | 2.1.203 | The re-grounding hook's output is injected into the session | Measured here, 2026-07-07 |
 | H4 | READING | 2.1.221 | A skill named `verify` is not called before a commit | Measured here, 2026-10-07 |
@@ -288,7 +302,7 @@ fact is known and when.
 | H32 | READING | 2.1.357 | Which settings file turns the session hooks off with `"disableAllHooks": true`: the clone's `.claude/settings.local.json` wins over the user's and the project's, whether it says true or false; without one, a true in the user's or the project's file turns them off. The local file stands at the top of the repository, in a linked worktree the main checkout's. A file whose key is neither true nor false is skipped whole. A session started in a subdirectory of the instance does not load the project's settings, so it runs none of the hooks. A managed file wins over all of these, and `allowManagedHooksOnly` in one blocks the project's hooks. While the key is in force the `/hooks` screen says that hooks are off and how many do not run, and names no file; the trust question, the start screen and `/status` say nothing of it | Measured here on 2.1.357, 2026-12-23 (the screens in an interactive session, with the key in the local file); the order also on 2.1.348 and 2.1.353, which differ in one case: on 2.1.348 a project's false still won over a user's true (the vendor's changelog places that change in 2.1.353). The managed half is the vendor's settings and hooks pages, read 2026-12-23, and was not measured |
 | H33 | READING | 2.1.357 | Auto mode made an edit that disarms the bypass deny when the prompt asked for it, and ran the upgrade's refresh over changed hooks; accept-edits mode refused the edits of a hook script it was asked for as edits of a sensitive file | Measured here in headless mode, 2026-12-23; what auto mode does with such an edit nobody asked for was not measured |
 | H34 | READING | 2.1.345 | The Stop hook's payload names the model that served the session | The vendor's hooks page, read 2026-12-23; measured here on 2.1.357, 2026-12-23 |
-| H35 | READING | 2.1.354, 2.1.358 | From 2.1.354 `opus` and `sonnet` resolve to a newer version of their tier on most plans and providers, off at first on Enterprise plans, and effort starts at `medium` on both; on 2.1.358 the two aliases served the version before it on 2026-12-24 and the newer one on 2026-12-27, on the machine that read the bindings table, whose verification column names each | The vendor's changelog, read 2026-12-24; measured here on 2.1.358, 2026-12-24 and 2026-12-27 |
+| H35 | READING | 2.1.354, 2.1.358 | From 2.1.354 `opus` and `sonnet` resolve to a newer version of their tier on most plans and providers, off at first on Enterprise plans, and effort starts at `medium` on both; on 2.1.358 the two aliases served the version before it on 2026-12-24 and the newer one on 2026-12-27, on the machine that read the bindings table; the Changelog's v1.31 entry names each | The vendor's changelog, read 2026-12-24; measured here on 2.1.358, 2026-12-24 and 2026-12-27 |
 | P1 | READING | none | The vendor's closing date for the standalone design site, claude.ai/design, is 2026-12-14; the site is read-only after it | The vendor's announcement, read 2026-10-24 |
 | P2 | READING | none | Depending on the plan and seat tier, Fable usage can bill to usage credits instead of the plan's included limits; a headless run bills them without asking | The vendor's model-configuration page, read 2026-11-11 |
 
@@ -1827,10 +1841,30 @@ also read content that arrived from somewhere else.
   suffix (`API_KEY_PROD`) is read. The value is what follows the assignment. It is also read
   where a type, a closing bracket, a `?` or a `!` stands before the operator; after an array
   size, an accessor block between braces, a type with a comma inside angle brackets, or an
-  opening triple quote; after a quoted name as the first argument of a call and a comma
-  (`setdefault("API_KEY", ...)`); in a Go list or a Python tuple of names, each name with its own
-  value; and on the next line when a keyed line ends in a backslash after its operator. An
-  unquoted value ends at a carriage return.
+  opening triple quote; and on the next line when a keyed line ends in a backslash after its
+  operator. An unquoted value ends at a carriage return. Two more forms are read:
+  - **A call** whose first argument is a quoted name (`setdefault("API_KEY", ...)`): the quoted
+    value after the comma. Double, single and back quotes count, with up to two letters before
+    either quote (`r"..."`). Two exceptions: a name and a value both in back quotes pass, because
+    SQL columns look the same, and a value with letters before its quote is judged as an unquoted
+    one, which can pass where a plain one is refused. Any round bracket counts as a call, so a pair
+    in one (`("token", "...")`) is read.
+  - **A list of names**, at the start of a line or after `var`, `const`, `let` or `local`: each name
+    with the value in its place. A bracket may stand round the names. It may stand round the values
+    too, but not after a keyword and bare names (`var a, b = (...)`). With a plain `=`, but for a
+    `const` with no bracket, two rules hold. There must be one value for each name and nothing else,
+    no comma after the last. Where the line could be JavaScript or a list of parameters (a
+    semicolon, `let`, or no space before the `=`), the list is read only when its last value is a
+    quoted string. The last name is also read with the first value, so a digest there can be
+    refused. On a line written in a merge commit itself, a list with no keyword before it is read in
+    pairs at the commit only; the push and the forge check read just its last name, with the first
+    value, and nothing of it where a round bracket stands round the names or any bracket round the values.
+
+  **In any other form of list or call, a random value on a secret-named key is not read, and the
+  line passes with nothing said.** A provider's own key shape is still refused there. A pair in
+  square or curly brackets (`["API_KEY", "..."]`) is one form that passes, because a name beside a
+  harmless digest looks the same. So is a list that could be JavaScript and ends in a name
+  (`token, user = "...", name;`).
 
   A reference to a secret passes when its parts read as names. It is refused when a part reads as
   a literal (a letter meets a digit four times or more in it, or it has sixteen characters or
@@ -2108,7 +2142,11 @@ With a recorded trunk of `main` in a repository that merges onto `develop`, no c
 at commit or merge time (`pre-commit` still scans and checks the approval). `pre-push` audits a
 push only when the ref it writes is the recorded trunk, the trunk's recorded upstream, the trunk
 the pushed commit's own configuration names, the remote's own trunk, or the trunk under another
-name (rows D1 to D4 and D8); otherwise it says that no pushed ref is the trunk.
+name (rows D1 to D4 and D8); otherwise it says that no pushed ref is the trunk. A push that
+deletes the trunk passes too, and names the trunk it deletes in place of that sentence: only a rule
+on the remote refuses it. A push is refused whole when a line git hands
+the hook has a word on it and does not end in an id, a ref and an id (row A9, `SLH-PUSH-LINE-UNREAD`).
+A line break in the name the push was given can do this.
 
 The audit walks the history that descends from `audit.baseline`: the commit the upgrade records
 when it delivers the git hooks to an instance whose history predates them (Part 8c), or, with no

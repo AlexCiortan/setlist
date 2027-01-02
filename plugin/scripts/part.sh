@@ -139,18 +139,18 @@ done
 case $STATUS in
   0)
     [[ -n "$SECTION" ]] || { printf '%s\n' "$OUTPUT"; exit 0; }
-    rc=3
+    rc=3; NAMED="$ID${2:+ \"$2\"}" # the id, and the edition file where one was given
     if [[ "$SECTION" != *$'\n'* ]]; then
       rc=0; out="$(printf '%s\n%s\n' "$SECTION" "$OUTPUT" | section_awk print)" || rc=$?
     fi
     case $rc in
       0) printf '%s\n' "$out"; exit 0 ;;
       3) ;;
-      4) die "[ST-SECTION-AMBIGUOUS] more than one section of Part $ID has the title \"$SECTION\"." "run part.sh $ID with no --section, and read the section you want in the Part." ;;
+      4) die "[ST-SECTION-AMBIGUOUS] more than one section of Part $ID has the title \"$SECTION\"." "run part.sh $NAMED with no --section, and read the section you want in the Part." ;;
       *) die "[ST-EDITION-UNREADABLE] the sections could not be read in Part $ID" "run echo x | awk 1 here; a working awk prints x." ;;
     esac
     TITLES="$(printf '\n%s\n' "$OUTPUT" | section_awk titles)" || die "[ST-EDITION-UNREADABLE] the sections could not be read in Part $ID" "run echo x | awk 1 here; a working awk prints x."
-    [[ -n "$TITLES" ]] || die "[ST-SECTION-NOT-FOUND] Part $ID has no sections." "run part.sh $ID with no --section to read it."
+    [[ -n "$TITLES" ]] || die "[ST-SECTION-NOT-FOUND] Part $ID has no sections." "run part.sh $NAMED with no --section to read it."
     [ "$(type -t slh_say_items)" = function ] || die "[ST-SECTION-NOT-FOUND] no section of that Part has that title." "run the same command with a title part.sh --list prints."
     slh_say 2 "part.sh" "[ST-SECTION-NOT-FOUND] no section of Part %t has the title \"%t\"; its sections:" "$ID" "$SECTION"
     slh_say_items 2 "  " "$TITLES"

@@ -31,7 +31,7 @@ ln -s src "$CANON/srclink" 2>/dev/null
 canon_verdict() { # canon_verdict <path>
   local out
   out="$(printf '%s' "$(jq -nc --arg p "$1" '{tool_name:"Edit", tool_input:{file_path:$p}}')" \
-        | CLAUDE_PROJECT_DIR="$CANON" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
+        | hook_in "$CANON" | CLAUDE_PROJECT_DIR="$CANON" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
   if [[ "$(printf '%s' "$out" | jq -r '.setlistAdvisory.verdict // .hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" == "deny" ]]; then
     printf 'deny'; else printf 'allow'; fi
 }
@@ -283,7 +283,7 @@ sd_verdict() { # sd_verdict <dir> <path-as-given> -> the advisory code, or "sile
   # resolves .. lexically, as a Windows program writing it does, while the probe write
   # below goes through MSYS and resolves it physically. No effect off MSYS.
   o="$(MSYS2_ARG_CONV_EXCL='*' jq -nc --arg p "$2" --arg c "$1" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"},cwd:$c}' \
-    | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
+    | hook_in "$1" | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
   printf '%s' "${o:-silent}"
 }
 sd_lands() { # sd_lands <dir> <path-as-given> -> the path the kernel wrote, relative to the project, via a probe write
@@ -1067,7 +1067,7 @@ for shape in 'array' 'multidoc'; do
   esac
   [[ "$shape" != array ]] || jq -e . "$SDDSH/.claude/sdd.json" >/dev/null 2>&1 || bad "sdd-shape array: fixture" "the file is malformed, so the case below would pass for the wrong reason"
   OUT="$(jq -nc --arg p "$SDDSH/src/app.js" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"}}' \
-        | CLAUDE_PROJECT_DIR="$SDDSH" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
+        | hook_in "$SDDSH" | CLAUDE_PROJECT_DIR="$SDDSH" bash "$HOOKS/scope-hook.sh" 2>/dev/null)"
   if [[ "$(printf '%s' "$OUT" | jq -r '.setlistAdvisory.verdict // .hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" == "deny" ]]; then
     ok "sdd-shape $shape b: the scope hook refuses it too, so the trunk rule is not silently off"
   else

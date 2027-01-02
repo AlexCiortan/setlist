@@ -83,20 +83,87 @@ if [[ -n "$PF_HITS" ]]; then
   # shellcheck disable=SC2034  # read by the way out of stamp.sh, which sources this file
   STAMP_SAID=1; exit 1
 fi
+FC_NIL="Nothing has been written."; [[ "$SETLIST_RUN_OURS" -eq 1 ]] || FC_NIL="Nothing has been written, so nothing of the forge check is left here." # what a stop before the first write says
+CONFIG_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-stamp.XXXXXX")" \
+  || die "[ST-NO-TMPDIR] could not make a temporary directory to build .claude/sdd.json in; nothing has been written." "point TMPDIR at a writable directory, then run the stamp again."
+fc_src() { # fc_src <path> -> FC_S, the file that holds what this run writes there
+  local e; FC_S="$CONFIG_BUILD_DIR/${1##*/}"
+  for e in "${FORGE_FILES[@]}"; do [[ "${e%%:*}" != "$1" ]] || FC_S="$ROOT/${e#*:}"; done
+}
+fc_same() { fc_src "$1"; [[ -f "$TARGET/$1" && ! -L "$TARGET/$1" ]] && cmp -s "$FC_S" "$TARGET/$1"; } # fc_same <path> -> 0 while it holds what this run writes there
+jq -n --arg t "$FT" --arg v "$PLUGIN_VERSION" '{trunk: $t, profile: "forge", plugin: {version: $v}}' > "$CONFIG_BUILD_DIR/sdd.json" \
+  && jq -e --arg t "$FT" --arg v "$PLUGIN_VERSION" '.trunk == $t and .profile == "forge" and .plugin.version == $v' "$CONFIG_BUILD_DIR/sdd.json" >/dev/null 2>&1 \
+  || die "[ST-WRITE-FAILED] could not build $FORGE_CFG with jq. $FC_NIL" "check that jq runs (jq --version) and the disk is not full, then run the stamp again."
+FC_REC_FILES=""; FC_N=0
+for __p in "${FC_WRITES[@]}"; do
+  [[ "$__p" != "$FORGE_REC" ]] || continue
+  fc_src "$__p"; __b="$(git hash-object --no-filters -- "$FC_S")" && [[ -n "$__b" ]] \
+    || die "[ST-WRITE-FAILED] could not read the blob id of $__p for $FORGE_REC. $FC_NIL" "check that git hash-object runs in the target, then run the stamp again."
+  FC_REC_FILES="$FC_REC_FILES$__p"$'\t'"$__b"$'\n'; FC_N=$((FC_N + 1))
+done
+jq -n --arg v "$PLUGIN_VERSION" --arg files "$FC_REC_FILES" --arg dirs "$FC_DIRS" \
+  '{record: 1, plugin_version: $v, mode: "forge", arm: "none",
+    files: ([$files | split("\n")[] | select(. != "") | split("\t") | {(.[0]): .[1]}] | add // {}),
+    dirs: [$dirs | split("\n")[] | select(. != "")], backups: []}' > "$CONFIG_BUILD_DIR/stamp-record.json" \
+  && jq -e --argjson n "$FC_N" '.record == 1 and (.files | length) == $n' "$CONFIG_BUILD_DIR/stamp-record.json" >/dev/null 2>&1 \
+  || die "[ST-WRITE-FAILED] could not build $FORGE_REC with jq. $FC_NIL" "check that jq runs (jq --version) and the disk is not full, then run the stamp again."
+
+FC_CFG=""; FC_CFG_SET=""; FC_THEIRS=""
+if [[ "$SETLIST_RUN_OURS" -eq 1 ]]; then
+  for __p in "${FC_WRITES[@]}"; do
+    [[ -e "$TARGET/$__p" || -L "$TARGET/$__p" ]] && ! fc_same "$__p" || continue
+    if [[ "$__p" != "$FORGE_CFG" ]]; then FC_THEIRS="$FC_THEIRS $__p"; continue; fi
+    FC_CFG=unread; cp -p "$TARGET/$FORGE_CFG" "$CONFIG_BUILD_DIR/sdd.theirs.json" 2>/dev/null \
+      || die "[ST-WRITE-FAILED] could not copy $FORGE_CFG to read it. $FC_NIL" "check that $FORGE_CFG is a file you can read (ls -l $FORGE_CFG) and that the disk of TMPDIR is not full, then run the stamp again."
+    jq -e -s 'length == 1 and (.[0] | type) == "object"' "$CONFIG_BUILD_DIR/sdd.theirs.json" >/dev/null 2>&1 || continue
+    jq --slurpfile o "$CONFIG_BUILD_DIR/sdd.json" '.trunk = $o[0].trunk | .profile = $o[0].profile | .plugin = ((.plugin | objects) // {}) + $o[0].plugin' "$CONFIG_BUILD_DIR/sdd.theirs.json" > "$CONFIG_BUILD_DIR/sdd.set.json" \
+      && setlist_keep_line_ends "$CONFIG_BUILD_DIR/sdd.theirs.json" "$CONFIG_BUILD_DIR/sdd.set.json" \
+      && cp -p "$CONFIG_BUILD_DIR/sdd.theirs.json" "$CONFIG_BUILD_DIR/sdd.merged.json" && chmod u+w "$CONFIG_BUILD_DIR/sdd.merged.json" \
+      && cat "$CONFIG_BUILD_DIR/sdd.set.json" > "$CONFIG_BUILD_DIR/sdd.merged.json" && cmp -s "$CONFIG_BUILD_DIR/sdd.set.json" "$CONFIG_BUILD_DIR/sdd.merged.json" \
+      && { [[ "$(ls -ld "$CONFIG_BUILD_DIR/sdd.theirs.json")" == ??w* ]] || chmod u-w "$CONFIG_BUILD_DIR/sdd.merged.json"; } \
+      && FC_CFG_SET="$(jq -r -n --slurpfile a "$CONFIG_BUILD_DIR/sdd.theirs.json" --slurpfile b "$CONFIG_BUILD_DIR/sdd.merged.json" \
+        '[(["trunk"], ["profile"], (if ($a[0].plugin | type) as $t | $t == "object" or $t == "null" then ["plugin", "version"] else ["plugin"] end)) as $k | ($a[0] | getpath($k)) as $o | ($b[0] | getpath($k)) as $n | select($o != $n)
+          | "\($k | join(".")) to \($n | tojson) (\(if $o == null then "it was not there" else "it held \($o | tojson)" end))"] | join(", ")')" \
+      || die "[ST-WRITE-FAILED] could not set the keys of the forge check in $FORGE_CFG with jq. $FC_NIL" "check that jq runs (jq --version) and the disk is not full, then run the stamp again."
+    FC_CFG=merge; [[ -n "$FC_CFG_SET" ]] || FC_CFG=keep
+  done
+  if [[ -n "$FC_THEIRS" || "$FC_CFG" == unread ]]; then
+    FC_MSG=""; [[ "$FC_CFG" != unread ]] || FC_MSG=" $FORGE_CFG is not one JSON object, so the keys of the forge check cannot be set beside yours."
+    FC_JSON="make $FORGE_CFG one JSON object (jq . $FORGE_CFG shows the error; {} is enough where it holds nothing)"
+    [[ -n "$FC_THEIRS" ]] || die "[ST-RUN-STOPPED] refusing to finish the stopped forge add.$FC_MSG Nothing has been written." "make $FORGE_CFG one JSON object (jq . $FORGE_CFG shows the error; {} is enough where it holds nothing), then run the stamp again, which finishes the add."
+    die "[ST-RUN-STOPPED] refusing to finish the stopped forge add. These hold other bytes than this run writes there:$FC_THEIRS. They were written or changed since the stopped run, or the trunk or the directories it reads were.$FC_MSG Nothing has been written." "move$FC_THEIRS aside${FC_MSG:+, $FC_JSON}, then run the stamp again, which finishes the add."
+  fi
+fi
+
 RUN_ABSENT=""; for __p in "${FC_WRITES[@]}"; do { [[ -e "$TARGET/$__p" || -L "$TARGET/$__p" ]] && ! run_ours "$__p"; } || RUN_ABSENT="$RUN_ABSENT$__p"$'\n'; done
-[[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays stamp.sh "$TARGET" "$SETLIST_RUN_PID" "${FC_WRITES[@]}"
+[[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays stamp.sh "$TARGET" "$SETLIST_RUN_PIDS" "${FC_WRITES[@]}"
 setlist_run_put stamp.sh "$TARGET" "$MODE" "$RUN_ANSWERS_BLOB" "$STAMP_DATE" "$RUN_ABSENT" "$FC_DIRS" || { STAMP_SAID=1; exit 1; }
 FC_WRITTEN=(); FC_TMP_FILE=""; FC_UNDONE=""; FC_NOTE=1
-fc_undo() { # fc_undo -> FC_UNDONE, the sentence that says what is left
-  local p left=""
+fc_undo() { # fc_undo -> FC_UNDONE, the sentence that says what is left, and FC_STEP, what the Next line asks for before a run again
+  local p t left="" kept="" move=""; FC_STEP=""
   [[ -z "$FC_TMP_FILE" ]] || {
-    rm -f -- "$FC_TMP_FILE" || true # fail-open-ok: the next test reads whether it still stands, and it is named then
+    rm -f -- "${FC_TMP_FILE:?}" || true # fail-open-ok: the next test reads whether it still stands, and it is named then
     [[ ! -e "$FC_TMP_FILE" ]] || left=" ${FC_TMP_FILE#"$TARGET"/}"; }
-  for p in ${FC_WRITTEN[@]+"${FC_WRITTEN[@]}"}; do
+  if [[ "${FC_NOTE:-0}" -eq 1 ]] && ! setlist_run_mine "$TARGET/$SETLIST_RUN_NOTE"; then
+    FC_UNDONE="The note of this run is gone or is another's, so another run may have taken this directory over while this one stood still, and nothing it may have written was taken out: read what stands here (git status names it)."
+    [[ -z "$left" ]] || FC_UNDONE="$FC_UNDONE This copy of this run is left:$left."
+    t="its files"; [[ ! -e "$TARGET/$SETLIST_RUN_NOTE" ]] || t="its files other than $FORGE_CFG"
+    FC_STEP="${left:+, delete$left}, wait until any other run here has ended, stop here if the forge check stands whole, move $t aside if it does not"
+    return 0
+  fi
+  for p in "${FC_WRITES[@]}"; do
+    [[ -e "$TARGET/$p" || -L "$TARGET/$p" ]] || continue
+    # A configuration this run merged goes back to what it held, byte for byte, and counts as theirs.
+    if [[ "$p" == "$FORGE_CFG" && "$FC_CFG" == merge ]] && cmp -s "$CONFIG_BUILD_DIR/sdd.merged.json" "$TARGET/$p"; then
+      kept="$kept $p"; t="$(setlist_stage_copy "$CONFIG_BUILD_DIR/sdd.theirs.json" "$TARGET/$p")" && mv -f -- "$t" "$TARGET/$p" 2>/dev/null \
+        || { [[ -z "$t" ]] || rm -f -- "$t"; kept="$kept (with the keys of the add set in it)"; }
+      continue
+    fi
+    fc_same "$p" || { kept="$kept $p"; [[ "$p" == "$FORGE_CFG" ]] || move="$move $p"; continue; }
     rm -f -- "$TARGET/$p" 2>/dev/null || true # fail-open-ok: the next test reads whether it still stands, and it is named then
     [[ ! -e "$TARGET/$p" && ! -L "$TARGET/$p" ]] || left="$left $p"
   done
-  if [[ "${FC_NOTE:-0}" -eq 1 ]]; then
+  if [[ "${FC_NOTE:-0}" -eq 1 && -z "$kept" ]]; then
     rm -f -- "$TARGET/$SETLIST_RUN_NOTE" 2>/dev/null || true # fail-open-ok: the next test reads whether it still stands, and it is named then
     [[ ! -e "$TARGET/$SETLIST_RUN_NOTE" ]] || left="$left $SETLIST_RUN_NOTE"
   fi
@@ -104,39 +171,45 @@ fc_undo() { # fc_undo -> FC_UNDONE, the sentence that says what is left
     [[ $'\n'"$FC_DIRS" != *$'\n'"$p"$'\n'* ]] || rmdir "$TARGET/$p" 2>/dev/null || true # fail-open-ok: it holds a file of somebody else
   done
   FC_UNDONE="What this run had written was taken out again, so nothing of the forge check is left here."
-  [[ -z "$left" ]] || FC_UNDONE="This run could not take out again what it had written, so delete it first:$left."
+  [[ -z "$kept" ]] || FC_UNDONE="What this run had written was taken out again, but$kept did not hold what the add writes there and was left, and the note of this run with it."
+  [[ -z "$left" ]] || FC_UNDONE="This run could not take out again what it had written, so this is left:$left.${kept:+ Left, since it did not hold what the add writes there:$kept.}"
+  FC_STEP="${left:+, delete$left}${move:+, move$move aside}"
+}
+fc_late() { # fc_late <path>: it was saved or deleted after the readings above and before its rename, so nothing is written there
+  fc_undo
+  die "[ST-WRITE-FAILED] $1 was written, changed or deleted while this ran, so this run did not write over it. $FC_UNDONE" "see what else works in this directory$FC_STEP, then run the stamp again."
+}
+fc_put() {
+  [[ ! -f "$TARGET/$1" || -L "$TARGET/$1" ]] || ! cmp -s "$2" "$TARGET/$1" || return 0
+  FC_TMP_FILE="$(setlist_stage_copy "$2" "$TARGET/$1")" || { FC_TMP_FILE=""; return 1; }
+  if [[ -n "${3:-}" ]]; then [[ ! -L "$TARGET/$1" ]] && cmp -s "$3" "$TARGET/$1" || fc_late "$1"
+  elif [[ -e "$TARGET/$1" || -L "$TARGET/$1" ]]; then fc_late "$1"; fi
+  mv -f -- "$FC_TMP_FILE" "$TARGET/$1" || return 1
+  FC_TMP_FILE=""
 }
 mkdir -p "$TARGET/.github/workflows" "$TARGET/.claude/hooks" "$TARGET/.githooks" \
-  || { fc_undo; die "[ST-WRITE-FAILED] could not create the directories of the forge check. $FC_UNDONE" "check that the repository is writable, then run the stamp again."; }
+  || { fc_undo; die "[ST-WRITE-FAILED] could not create the directories of the forge check. $FC_UNDONE" "check that the repository is writable$FC_STEP, then run the stamp again."; }
 for __e in "${FORGE_FILES[@]}"; do
-  FC_TMP_FILE="$(setlist_stage_copy "$ROOT/${__e#*:}" "$TARGET/${__e%%:*}")" && mv -f -- "$FC_TMP_FILE" "$TARGET/${__e%%:*}" \
-    || { fc_undo; die "[ST-WRITE-FAILED] could not write ${__e%%:*}. $FC_UNDONE" "check that its directory is writable and the disk is not full, then run the stamp again."; }
-  FC_TMP_FILE=""; FC_WRITTEN+=("${__e%%:*}")
+  fc_put "${__e%%:*}" "$ROOT/${__e#*:}" \
+    || { fc_undo; die "[ST-WRITE-FAILED] could not write ${__e%%:*}. $FC_UNDONE" "check that its directory is writable and the disk is not full$FC_STEP, then run the stamp again."; }
+  FC_WRITTEN+=("${__e%%:*}")
 done
 chmod +x "$TARGET/.claude/hooks/forge-check.sh" 2>/dev/null || true # fail-open-ok: the workflow runs the check through bash
-FC_TMP_FILE="$TARGET/$FORGE_CFG.add.$$"
-jq -n --arg t "$FT" --arg v "$PLUGIN_VERSION" '{trunk: $t, profile: "forge", plugin: {version: $v}}' > "$FC_TMP_FILE" \
-  && jq -e --arg t "$FT" --arg v "$PLUGIN_VERSION" '.trunk == $t and .profile == "forge" and .plugin.version == $v' "$FC_TMP_FILE" >/dev/null 2>&1 \
-  && mv -f -- "$FC_TMP_FILE" "$TARGET/$FORGE_CFG" \
-  || { fc_undo; die "[ST-WRITE-FAILED] could not write $FORGE_CFG with jq. $FC_UNDONE" "check that jq runs (jq --version) and .claude/ is writable, then run the stamp again."; }
-FC_TMP_FILE=""; FC_WRITTEN+=("$FORGE_CFG")
+case "$FC_CFG" in
+  keep) slh_say 1 stamp.sh "%p holds other bytes than this add writes there, with the keys of the add as they should be, so it is left as it is." "$FORGE_CFG" ;;
+  merge) slh_say 1 stamp.sh "%p holds other bytes than this add writes there; this run sets %t, and keeps your other keys and values." "$FORGE_CFG" "$FC_CFG_SET" ;;
+esac
+case "$FC_CFG" in
+  "") fc_put "$FORGE_CFG" "$CONFIG_BUILD_DIR/sdd.json" ;;
+  merge) fc_put "$FORGE_CFG" "$CONFIG_BUILD_DIR/sdd.merged.json" "$CONFIG_BUILD_DIR/sdd.theirs.json" ;;
+esac || { fc_undo; die "[ST-WRITE-FAILED] could not write $FORGE_CFG. $FC_UNDONE" "check that .claude/ is writable and the disk is not full$FC_STEP, then run the stamp again."; }
+FC_WRITTEN+=("$FORGE_CFG") # listed also where it was left: it is one of the files to commit
 FC_NOT="$(setlist_hook_set_not_this "$ROOT" "$TARGET")"
-[[ -z "$FC_NOT" ]] || { fc_undo; die "[ST-WRITE-FAILED] the check or its library at the target is not this plugin's bytes after the copy ($(setlist_shown text "$FC_NOT")). $FC_UNDONE" "check the disk the repository is on, then run the stamp again."; }
+[[ -z "$FC_NOT" ]] || { fc_undo; die "[ST-WRITE-FAILED] the check or its library at the target is not this plugin's bytes after the copy ($(setlist_shown text "$FC_NOT")). $FC_UNDONE" "check the disk the repository is on$FC_STEP, then run the stamp again."; }
 
-FC_REC_FILES=""
-for __p in "${FC_WRITTEN[@]}"; do
-  __b="$(git hash-object --no-filters -- "$TARGET/$__p")" && [[ -n "$__b" ]] || { fc_undo; die "[ST-WRITE-FAILED] could not read the blob id of $__p for $FORGE_REC. $FC_UNDONE" "check that git hash-object runs in the target, then run the stamp again."; }
-  FC_REC_FILES="$FC_REC_FILES$__p"$'\t'"$__b"$'\n'
-done
-FC_TMP_FILE="$TARGET/$FORGE_REC.add.$$"
-jq -n --arg v "$PLUGIN_VERSION" --arg files "$FC_REC_FILES" --arg dirs "$FC_DIRS" \
-  '{record: 1, plugin_version: $v, mode: "forge", arm: "none",
-    files: ([$files | split("\n")[] | select(. != "") | split("\t") | {(.[0]): .[1]}] | add // {}),
-    dirs: [$dirs | split("\n")[] | select(. != "")], backups: []}' > "$FC_TMP_FILE" \
-  && jq -e --argjson n "${#FC_WRITTEN[@]}" '.record == 1 and (.files | length) == $n' "$FC_TMP_FILE" >/dev/null 2>&1 \
-  && mv -f -- "$FC_TMP_FILE" "$TARGET/$FORGE_REC" \
-  || { fc_undo; die "[ST-WRITE-FAILED] could not write $FORGE_REC. $FC_UNDONE" "check that jq runs (jq --version) and .claude/ is writable, then run the stamp again."; }
-FC_TMP_FILE=""; FC_WRITTEN+=("$FORGE_REC")
+fc_put "$FORGE_REC" "$CONFIG_BUILD_DIR/stamp-record.json" \
+  || { fc_undo; die "[ST-WRITE-FAILED] could not write $FORGE_REC. $FC_UNDONE" "check that .claude/ is writable and the disk is not full$FC_STEP, then run the stamp again."; }
+FC_WRITTEN+=("$FORGE_REC")
 setlist_run_done stamp.sh "$TARGET" || { STAMP_SAID=1; exit 1; }
 [[ "$SETLIST_RUN_OURS" -eq 0 ]] || slh_say 1 stamp.sh "finished what a /setlist-sdd:%t that was stopped had begun: the files it wrote are named in %p with the rest." "$MODE" "$FORGE_REC"
 

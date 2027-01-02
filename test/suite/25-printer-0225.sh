@@ -363,7 +363,7 @@ else
   if [[ "$P34_RC" -eq 0 && "$P34_OUT" == "refusal index: clean ("*" codes, "*" rows)" ]]; then ok "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions ($P34_OUT)"
   else bad "0234 refusal index: the committed Appendix D equals what the shipped shell makes, both directions" "rc=$P34_RC $(printf '%s' "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
   P34_OUT="$(bash "$P34_GEN" --prove 2>&1)"; P34_RC=$?
-  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == *"PROVE: all thirty-five readings as expected"* ]]; then ok "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); a code with no gloss, a gloss nothing prints, two for one code, one over 80 characters, one with a placeholder, one with a carriage return and one with no tab each refused, a write into another tree, no rows file, and eight steps that fail (spec 0282); the controls clean"
+  if [[ "$P34_RC" -eq 0 && "$P34_OUT" == *"PROVE: all thirty-six readings as expected"* ]]; then ok "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a code after a quoted text that ends on a continued line read (spec 0293); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); a code with no gloss, a gloss nothing prints, two for one code, one over 80 characters, one with a placeholder, one with a carriage return and one with no tab each refused, a write into another tree, no rows file, and eight steps that fail (spec 0282); the controls clean"
   else bad "0234 refusal index plants: a code with no line, a line no code prints, a moved sentence, a code the reader skips (check and write), a line edited by hand, each refused; a first sentence wrapped inside its literal and one cut by a single-quote seam each read whole (spec 0235); a dropped Next line and a wrong Next line each refused, a later message sharing a Next line folded and an earlier one taking its line (spec 0258); a code with no gloss, a gloss nothing prints, two for one code, one over 80 characters, one with a placeholder, one with a carriage return and one with no tab each refused, a write into another tree, no rows file, and eight steps that fail (spec 0282); the controls clean" "rc=$P34_RC $(grep -v '^PROVE ok' <<< "$P34_OUT" | head -4 | tr '\n' '|' | cut -c1-400)"; fi
 fi
 fi
@@ -758,6 +758,14 @@ p25_d_scan_tip() { # a branch tip that is not a commit: SLH-SCAN-UNRESOLVED-TIP
   p25_cw "$1" "$2" scantip push || return 1; d="$P25_D"
   b="$(printf 'blob\n' | git -C "$d" hash-object -w --stdin)"
   p25_git "$d" "$3" push -q origin "$b:refs/heads/b-$P25_REF"
+}
+
+p25_d_push_line() { # a line break in the name the push was given, after a hostile text: SLH-PUSH-LINE-UNREAD
+  local d
+  p25_cw "$1" "$2" pushline push || return 1; d="$P25_D"
+  git -C "$d" checkout -q -b "f-$P25_REF"
+  printf 'p\n' > "$d/docs/y.txt"; p25_qc "$d" "p25 $P25_REF"
+  p25_git "$d" "$3" push -q origin ":/p25 $P25_REF"$'\n'":refs/heads/f-$P25_REF"
 }
 
 p25_d_scan_render() { # git cannot render a pushed commit (a diff driver whose regex does not
@@ -1207,7 +1215,7 @@ p25_d_refresh_drift() { # the refresh's drift report over a skill file named wit
 # --- the runner ----------------------------------------------------------------------------
 
 P25_DRIVERS="p25_d_auditcrash p25_d_pathctl p25_d_trunk p25_d_roles p25_d_chain p25_d_exclusions p25_d_gate p25_d_attest
-p25_d_attest_custody p25_d_attest_revised p25_d_gitfail p25_d_scan p25_d_scan_tip p25_d_scan_render p25_d_scan_range
+p25_d_attest_custody p25_d_attest_revised p25_d_gitfail p25_d_scan p25_d_scan_tip p25_d_push_line p25_d_scan_render p25_d_scan_range
 p25_d_attest_push p25_d_alias p25_d_claims p25_d_config p25_d_remote p25_d_close p25_d_diagrams p25_d_squash
 p25_d_audit_page p25_d_audit_record p25_d_parentless p25_d_baseline p25_d_shallow p25_d_caseprobe
 p25_d_auditlib p25_d_awkstop p25_d_refresh_drift p25_d_shapes p25_d_jq p25_d_nogate"
@@ -1310,6 +1318,7 @@ SLH-OWNS-OVERLAP|drive|p25_d_audit_page|declared file name (Owns:, one line), tr
 SLH-OWNS-UNDECLARED|drive|p25_d_audit_record|file name (C1, bidi: a name with a control byte is SLH-PATH-CONTROL-CHAR first), commit subject
 SLH-PARENTLESS-COMMIT|drive|p25_d_parentless|commit subject, trunk (C1, bidi)
 SLH-PATH-CONTROL-CHAR|drive|p25_d_pathctl|file name (staged; skipped by name under msys or cygwin)
+SLH-PUSH-LINE-UNREAD|drive|p25_d_push_line|the words git wrote before the line break, a commit subject as it was typed (C1, bidi)
 SLH-RC|unreachable|-|not a code: the reader family's record tag 'SLH-RC-<pid>-<n>:' (templates/git-hooks/setlist-hook-lib.sh:94, slh_git_z), never printed
 SLH-RECORD-MALFORMED|drive|p25_d_audit_record|commit subject, trunk (C1, bidi)
 SLH-RECORD-NO-CLOSE|drive|p25_d_audit_record|commit subject, trunk (C1, bidi)

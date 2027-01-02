@@ -512,7 +512,7 @@ printf '# Spec 0002\nStatus: ACTIVE\nSpec-hash: %064d\n\nbody\n' 0 > "$S33_R/spe
 S33_ROW='| Spec | Title | Status | Note |\n|---|---|---|---|\n| 0002 | Two | ACTIVE | x |\n'
 for S33_PRE in '<!-- | 0000 | Example | ACTIVE | x | -->\n' '<!--\n| 0000 | Example | ACTIVE | x |\n-->\n\n' '```\n| 0000 | Example | ACTIVE | x |\n```\n\n' '~~~~\n| 0000 | Example | ACTIVE | x |\n~~~~\n\n'; do
   printf '%b%b' "$S33_PRE" "$S33_ROW" > "$S33_R/specs/STATUS.md"
-  S33_OUT="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$S33_R" s33 bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>&1)"
+  S33_OUT="$(hook_payload startup | CLAUDE_PROJECT_DIR="$S33_R" s33 bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>&1)"
   if s33_has 'SPEC DRIFT'; then ok "0250 row 14: an example row hidden from the rendered page ($(printf '%b' "$S33_PRE" | head -1 | cut -c1-12)) is not the active spec; the drift notice names the real one"
   else bad "0250 row 14: an example row hidden from the rendered page is not the active spec" "$(printf '%s' "$S33_OUT" | head -c 200)"; fi
 done
@@ -534,7 +534,7 @@ if s33_copy pages; then
   while IFS='^' read -r S33_WANT S33_PRE S33_ROWS; do
     S33_PAR_N=$((S33_PAR_N + 1)); [[ "$S33_ROWS" == row ]] && S33_ROWS="\n$S33_ROW"
     printf '%b%b' "$S33_PRE" "$S33_ROWS" > "$S33_D/specs/STATUS.md"; s33_c "$S33_D" "page $S33_PAR_N"
-    S33_H1="$(s33_first "$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$S33_D" s33 bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>&1 | jq -r '.hookSpecificOutput.additionalContext' | grep 'SPEC DRIFT')")"
+    S33_H1="$(s33_first "$(hook_payload startup | CLAUDE_PROJECT_DIR="$S33_D" s33 bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>&1 | jq -r '.hookSpecificOutput.additionalContext' | grep 'SPEC DRIFT')")"
     echo "$S33_PAR_N" > "$S33_D/src/a.js"; s33 git -C "$S33_D" add src/a.js
     S33_OUT="$(cd "$S33_D" && s33 git commit -qm "role code" 2>&1)"; S33_L1="$(s33_first "$(grep 'SLH-ATTEST-MISSING' <<< "$S33_OUT")")"
     [[ "${S33_H1:-none}" == "$S33_WANT" && "${S33_L1:-none}" == "$S33_WANT" ]] || S33_PAR_BAD="$S33_PAR_BAD [page $S33_PAR_N, $S33_WANT: session ${S33_H1:-none}, commit ${S33_L1:-none}]"

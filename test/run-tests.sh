@@ -668,7 +668,7 @@ norm_audit_codes_str() { # norm_audit_codes_str <string> -> the normalised strin
 # removed it from THIS tree), and under load bash prints "<file>: line N: printf: write error: Broken
 # pipe" into their 2>&1 capture, so a differential comparing them byte for byte with today's output
 # differs by that one line (eight sightings, the last at e1aee07). The fixtures' bytes cannot move, so
-# the three differentials drop that diagnostic from the FROZEN side's capture only. Never call these on
+# the four differentials drop that diagnostic from the FROZEN side's capture only. Never call these on
 # today's side: the class is gone there, and its return must stay red.
 FROZEN_SIGPIPE_RE='^.*: line [0-9][0-9]*: [a-z][a-z]*: write error: Broken pipe$'
 norm_frozen_sigpipe() { # norm_frozen_sigpipe <file>  (rewritten in place; the frozen side only)
@@ -763,18 +763,40 @@ sdd_json() { # sdd_json <dir> [scaffolded] [trunk] [gate_command]
 EOF
 }
 
+# WHAT A CASE FEEDS A HOOK (spec 0291, gap 6): a case feeds a hook the input its real caller gives it, and one that does
+# not says why on the line above it. Claude Code sends every hook its session, its working directory and the name of
+# the event; git sends pre-push one line for each ref, with ids it holds; the scan hands its reader added lines, each
+# with the "+" of the diff. The builders below give the part a case is about, and hook_full the fields every payload
+# carries: what the payload already names stands, and a payload that is no JSON object is handed on as it is. A payload
+# from bash_payload or hook_payload names the directory of the suite, since the two hooks it goes to read no cwd.
+hook_full() { # hook_full <working directory> <payload> -> HOOK_IN; no tool runs, so a broken toolchain under test cannot reach it
+  local d="${1//\\/\\\\}" pre="" ev=Stop; d="${d//\"/\\\"}"; d="${d//$'\n'/\\n}"; HOOK_IN="$2"
+  [[ "$2" == "{"*"}" ]] || return 0
+  case "$2" in *'"tool_name"'*) ev=PreToolUse ;; *'"source"'*) ev=SessionStart ;; esac
+  [[ "$2" == *'"session_id"'* ]] || pre="$pre\"session_id\":\"0291\",\"transcript_path\":\"/tmp/0291.jsonl\","
+  [[ "$2" == *'"cwd"'* ]] || pre="$pre\"cwd\":\"$d\","
+  [[ "$2" == *'"hook_event_name"'* ]] || pre="$pre\"hook_event_name\":\"$ev\","
+  [[ "$2" != "{}" ]] || pre="${pre%,}"
+  HOOK_IN="{$pre${2#?}"
+}
+hook_in() { local p; p="$(cat)"; hook_full "$1" "$p"; printf '%s' "$HOOK_IN"; } # hook_in <working directory>: hook_full on a pipe
+
 # A PreToolUse payload for the Bash matcher. jq builds it so quoting in the
 # command survives exactly as the harness would deliver it.
 bash_payload() { # bash_payload <command>
-  jq -nc --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}}'
+  hook_full "$PWD" "$(jq -nc --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}}')"; printf '%s\n' "$HOOK_IN"
 }
 
 edit_payload() { # edit_payload <file_path>
   jq -nc --arg p "$1" '{tool_name:"Edit", tool_input:{file_path:$p}}'
 }
 
+write_payload() { # write_payload <file_path> <working directory>
+  hook_full "$2" "$(jq -nc --arg p "$1" '{tool_name:"Write", tool_input:{file_path:$p, content:"x"}}')"; printf '%s\n' "$HOOK_IN"
+}
+
 hook_payload() { # hook_payload <source>
-  jq -nc --arg s "$1" '{hook_event_name:"SessionStart", source:$s}'
+  hook_full "$PWD" "$(jq -nc --arg s "$1" '{hook_event_name:"SessionStart", source:$s}')"; printf '%s\n' "$HOOK_IN"
 }
 
 # --- running hooks -----------------------------------------------------------
@@ -826,7 +848,8 @@ perm_fixture_bites() { # perm_fixture_bites <path> <label> -> 0 when the chmod r
 
 run_hook() { # run_hook <hook-file> <project-dir> <payload>
   suite_hook_start
-  HOOK_OUT="$(printf '%s' "$3" | CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
+  hook_full "$2" "$3"
+  HOOK_OUT="$(printf '%s' "$HOOK_IN" | CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
   HOOK_RC=$?
   suite_hook_stop
 }
@@ -982,7 +1005,8 @@ build_nojq_bin() {
 
 run_hook_nojq() { # run_hook_nojq <hook-file> <project-dir> <payload>
   suite_hook_start
-  HOOK_OUT="$(printf '%s' "$3" | PATH="$NOJQ_BIN" CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
+  hook_full "$2" "$3"
+  HOOK_OUT="$(printf '%s' "$HOOK_IN" | PATH="$NOJQ_BIN" CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
   HOOK_RC=$?
   suite_hook_stop
 }
@@ -1021,7 +1045,8 @@ build_brokenjq_bin() {
 
 run_hook_brokenjq() { # run_hook_brokenjq <hook-file> <project-dir> <payload>
   suite_hook_start
-  HOOK_OUT="$(printf '%s' "$3" | PATH="$BROKENJQ_BIN" CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
+  hook_full "$2" "$3"
+  HOOK_OUT="$(printf '%s' "$HOOK_IN" | PATH="$BROKENJQ_BIN" CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
   HOOK_RC=$?
   suite_hook_stop
 }
@@ -1074,7 +1099,8 @@ build_brokentool_bin() { # build_brokentool_bin <tool-to-break>
 
 run_hook_brokentool() { # run_hook_brokentool <hook-file> <project-dir> <payload>
   suite_hook_start
-  HOOK_OUT="$(printf '%s' "$3" | PATH="$BROKENTOOL_BIN" CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
+  hook_full "$2" "$3"
+  HOOK_OUT="$(printf '%s' "$HOOK_IN" | PATH="$BROKENTOOL_BIN" CLAUDE_PROJECT_DIR="$2" bash "$1" 2>/dev/null)"
   HOOK_RC=$?
   suite_hook_stop
 }
@@ -1228,6 +1254,9 @@ source "$SUITE_DIR/45-scan-and-lines-0274.sh"
 source "$SUITE_DIR/46-test-map-0276.sh"
 source "$SUITE_DIR/47-test-audit-0277.sh"
 source "$SUITE_DIR/48-edition-sections-0282.sh"
+source "$SUITE_DIR/49-two-writers-0290.sh"
+source "$SUITE_DIR/50-stopped-edit-0293.sh"
+source "$SUITE_DIR/50-secret-forms-0291.sh"
 
 # EVERY SHARD FILE ON DISK IS SOURCED ABOVE, asserted rather than remembered
 # (spec 0136, 2026-09-10, from the defect that produced it). SUITE_FILES globs

@@ -230,7 +230,9 @@ done
 [ "$k" -eq "${#D_PATH[@]}" ] || tm_unverified "git gave two lists of what changed that do not agree"
 
 FOUND=0
-tm_find() { FOUND=$((FOUND + 1)); slh_say 1 "test-map" "$@"; } # tm_find <sentence> [<value>...]
+tm_find() { # tm_find <sentence> [<value>...]: a line break in a value is printed as ?, as the inventory prints it
+  local a; FOUND=$((FOUND + 1)); for a; do shift; set -- "$@" "${a//$'\n'/?}"; done; slh_say 1 "test-map" "$@"
+}
 tm_trim() { TM_F="$1"; while case "$TM_F" in [\ $'\t']*) : ;; *) false ;; esac; do TM_F="${TM_F#?}"; done; while case "$TM_F" in *[\ $'\t']) : ;; *) false ;; esac; do TM_F="${TM_F%?}"; done; }
 tm_has() { # tm_has <path> <status>...: 0 when a row with one of these states names this very path. A row on a
   local p="$1" k=0 s; shift

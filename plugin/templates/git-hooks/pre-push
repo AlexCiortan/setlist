@@ -44,11 +44,13 @@ fi
 
 REPO="$(git rev-parse --show-toplevel 2>/dev/null || printf '.')"
 
-PUSH_LINES="$(cat)"
-PP_LO=(); PP_R=(); PP_RO=()
-while read -r _l _lo _r _ro; do
-  [[ -n "${_r:-}" ]] || continue
-  PP_LO+=("$_lo"); PP_R+=("$_r"); PP_RO+=("${_ro:-}")
+IFS= read -r -d '' PUSH_LINES || true # fail-open-ok: read ends at 1 at the end of the input, with every byte read
+PUSH_LINES="${PUSH_LINES%$'\n'}"
+PP_LO=(); PP_R=(); PP_RO=(); PP_CUT=""; _id='^([0-9a-f]{40}|[0-9a-f]{64})$'
+while read -r -a _f; do
+  _i=$((${#_f[@]} - 3)); [[ "$_i" -ne -3 ]] || continue
+  if [[ "$_i" -lt 0 || ! "${_f[_i]}" =~ $_id || "${_f[_i + 1]}" != refs/?* || ! "${_f[_i + 2]}" =~ $_id ]]; then PP_CUT="${_f[*]}"; continue; fi
+  PP_LO+=("${_f[_i]}"); PP_R+=("${_f[_i + 1]}"); PP_RO+=("${_f[_i + 2]}")
 done <<< "$PUSH_LINES"
 PP_N=${#PP_R[@]}
 pp_carries() {
@@ -84,8 +86,8 @@ if [[ ! -f "$REPO/.claude/sdd.json" ]]; then
       fi
     done
   fi
-  # fail-open-ok: neither the checkout nor any pushed tip carries .claude/sdd.json, and no remote tip of a pushed branch is read carrying it, so this push is not the work of a framework instance; the purpose of the guard
-  [[ -n "$CFG_FROM" || -n "$CFG_REMOVED" || -n "$CFG_UNHELD" ]] || exit 0
+  # fail-open-ok: neither the checkout nor any pushed tip carries .claude/sdd.json, no remote tip of a pushed branch is read carrying it, and every line was read, so this push is not the work of a framework instance; the purpose of the guard
+  [[ -n "$CFG_FROM" || -n "$CFG_REMOVED" || -n "$CFG_UNHELD" || -n "$PP_CUT" ]] || exit 0
 fi
 
 AUDIT=""
@@ -114,6 +116,11 @@ fi
 . "$LIB"
 
 pp_say() { slh_say 2 "setlist pre-push" "rows %t (named in scripts/trunk-table.md of the Setlist plugin: github.com/AlexCiortan/setlist)" "$1"; }
+if [[ -n "$PP_CUT" ]]; then
+  pp_say A9
+  slh_refuse "SLH-PUSH-LINE-UNREAD" "git handed this push the line %n, which does not end in an id, a ref and an id, so what the push publishes cannot be read. A line break in the name the push was given does this. Refusing rather than reporting a scan that did not run. Next: push the branch by its own name, with no line break in it." "$PP_CUT"
+  exit 1
+fi
 if [[ -z "$CFG_FROM" && ( -n "${CFG_REMOVED:-}" || -n "${CFG_UNHELD:-}" ) ]]; then
   if [[ -n "${CFG_REMOVED:-}" && -n "${CFG_UNHELD:-}" ]]; then pp_say A5; elif [[ -n "${CFG_REMOVED:-}" ]]; then pp_say A3; else pp_say A4; fi
   while read -r _r _ro _lo; do
@@ -323,12 +330,15 @@ PP_ROWS=""; PP_SEEN=0
 pp_note() { PP_SEEN=$((PP_SEEN + 1)); [[ "$PP_SEEN" -gt 8 ]] || PP_ROWS="$PP_ROWS; ${1#refs/heads/} $2"; } # pp_note <ref> <rows>: eight named
 pp_close() { local m=""; [[ "$PP_SEEN" -le 8 ]] || m="; and $((PP_SEEN - 8)) more"; if [[ "$PP_N" -eq 0 ]]; then pp_say A6; else pp_say "A7$PP_ROWS$m; $1"; fi; } # pp_close <E row>
 
+PP_DELTRUNK=""
 for ((i = 0; i < PP_N; i++)); do
   _loid="${PP_LO[i]}"; rref="${PP_R[i]}"; _roid="${PP_RO[i]}"
   pp_rows "$i"
   pp_note "$rref" "$PP_B${PP_C:+ $PP_C}${PP_D:+ $PP_D}"
   case "$PP_B" in
-    B1) continue ;; # a deletion: no history arrives, so nothing is scanned or audited
+    B1) # A deleted trunk is named by the line at the end: the name the trunk has on this remote, or the own trunk of
+      _n="${rref#refs/heads/}"; [[ -z "${_roid//0/}" || ( "$_n" != "$CLAIM_TRUNK" && ( -z "$REMOTE_TRUNK" || "$_n" != "$REMOTE_TRUNK" ) ) ]] || PP_DELTRUNK="$_n"
+      continue ;; # a deletion: no history arrives, so nothing is scanned or audited
     B8) slh_refuse "SLH-TRUNK-ALIAS-DELETE" "this push deletes %t on the remote, which the remote holds as a symbolic ref onto its trunk %t, so the remote would delete the trunk itself. Next: remove the symbolic ref in the remote repository itself (git symbolic-ref --delete refs/heads/%t there), never by a push through it." "${rref#refs/heads/}" "$PP_ALIAS_TG" "${rref#refs/heads/}"
       continue ;;
     B3) slh_refuse "SLH-TAG-UNSCANNABLE" "tag %t does not resolve to a commit here, so what it publishes cannot be read. Refusing rather than pushing unscanned history. Next: run git cat-file -t %t here to see what the tag names." "${rref#refs/tags/}" "${rref#refs/tags/}"
@@ -417,7 +427,9 @@ elif [[ "$REMOTE_UNREACHABLE" -eq 1 ]]; then
   exit 1
 elif [[ "$PP_N" -gt 0 ]]; then
   pp_close E6
-  slh_line "no pushed ref is the trunk %n; the trunk audit runs when the trunk is pushed, and on the forge's pull request." "$TRUNK_NAME"; printf 'setlist pre-push: %s\n' "$SLH_LINE" >&2
+  if [[ -n "$PP_DELTRUNK" ]]; then slh_line "this push deletes the trunk %n on the remote. A deletion brings no history, so no trunk audit ran, and only a rule on the remote refuses it." "$PP_DELTRUNK"
+  else slh_line "no pushed ref is the trunk %n; the trunk audit runs when the trunk is pushed, and on the forge's pull request." "$TRUNK_NAME"; fi
+  printf 'setlist pre-push: %s\n' "$SLH_LINE" >&2
   # fail-open-ok: no pushed line names the trunk, so there is no trunk tip in this push to audit; the scan and the approval walk read every pushed ref above and did not refuse
   exit 0
 else

@@ -1,4 +1,4 @@
-**Edition v1.30 (the stopped-run edition)**
+**Edition v1.31 (the one-run edition)**
 
 This is the second of the edition's three files, Parts 7 to 10 and Appendices A to D;
 `setlist.md` holds the core (Parts 1 to 6) and `setlist-changelog.md` the Changelog and the
@@ -980,15 +980,43 @@ read by nothing. It reads two answers, `profile` and `trunk`, and refuses no oth
   (`ST-GROW-FORGE`). There is no scripted move the other way. An existing one-person instance
   takes the hand route: add `"profile": "solo"` to `.claude/sdd.json` and delete its unfilled
   `.github/CODEOWNERS`, in one commit through a spec or a chore, since both are protected paths.
-- **A stopped run is finished by the same command.** The stamp, the grow, the forge add and the
-  upgrade write `.claude/setlist-run.json` before their first write and delete it after their
-  last; the clone's exclude file names it. After a stop or a failure, the same command with the
-  same answers and plugin, in the same directory, finishes the run: what the stopped run wrote is
-  written again and recorded, and its copies are removed. Any other note is refused
-  (`ST-RUN-STOPPED`) with the way out, as is `/setlist-sdd:remove` while one stands; an older release
-  ignores it. Two windows stay: a save between the upgrade's last read of a file and its rename,
-  and on v2.0.0 or v2.1.0 a plain commit between a stop in the hook set and the run again, which
-  can fail with no code.
+- **One run at a time, and a stopped one is finished by the same command.** The stamp, the grow,
+  the forge add and the upgrade take `.claude/setlist-run.json` before they read what they act on
+  and delete it at their end; `/setlist-sdd:remove` takes it once confirmed and then reads each
+  path of its plan again. While the run it names is alive every other one is refused
+  (`ST-RUN-ALIVE`): wait for it. One on another host or in another container cannot be read, nor one
+  from before this Linux machine was restarted, and it counts as alive until its note is ten minutes
+  old; so does a live run whose start time cannot be read, as on a Mac where `ps`
+  cannot run. Where the note is dated ahead of the clock, the refusal names the step for a run you know was
+  stopped. Two machines, each a Mac or on Windows, that share a name and a disk are not told apart. A run
+  that ended before its first write holds nobody. The clone's exclude file names the note once a stamp or an upgrade writes; a remove adds
+  no line. After a stop or a failure past the first write, the same command with the
+  same answers and plugin, in the same directory, finishes the run: what still holds the bytes of
+  the stopped run is recorded, what is missing is written, and its copies are removed. A
+  grow of the forge check to the solo profile killed in its last writes can still be refused by
+  that command when its answers name no trunk, so put `trunk=`, with the trunk that `.claude/sdd.json` records, in the answers before you
+  start that grow. Added after the stop, it makes them other answers, and the run is refused
+  (`ST-RUN-STOPPED`). A file you
+  made or changed since is kept, refused by name, or replaced with a backup beside it. A full stamp
+  refuses its changed files other than its hook scripts, and a forge add all of its own but the
+  configuration, in one refusal before it writes (`ST-RUN-STOPPED`). The hook scripts are those in
+  `.githooks/`, the trunk audit and the forge check. What you put in the configuration of a forge add
+  stays and the add sets its own keys there. A hook at the name of a pass-through is kept. A full
+  stamp is refused too where the hook layer it had chained is gone. One thing goes without a word:
+  in the configuration of a full stamp the layout and the plugin version are set back, and
+  `hooks_chain` to the layer the stamp chains. Any other command over the note of
+  such a stamp or upgrade is refused (`ST-RUN-STOPPED`) with the way out, `/setlist-sdd:remove` too; a
+  stopped remove holds nobody, and running it again finishes it, except where it is refused, as told below. Something can stay behind. A directory it had emptied can
+  stay where no record names it. One killed as it starts can leave a copy of its note, named
+  `.claude/setlist-run.json.new.` and a number, however often it is run again; delete it by hand once no
+  run is at work there. One killed between the last file it takes and the record can
+  keep `.claude/stamp-record.json` however often it is run again; delete it by hand. One stopped after
+  it took out the configuration and the record is refused, and where it was ended by `kill -9`
+  and its note still stands the refusal says what is left to delete. Beside a first stamp that has not written the
+  configuration yet, an upgrade or a remove is refused as no instance. A release before 2.23.0 takes
+  no such note before it reads, and one before 2.22.0 ignores it. Two windows stay: a save between
+  a run's last read of a file and its rename, and on v2.0.0 or v2.1.0 a plain commit between a
+  stop in the hook set and the run again, which can fail with no code.
 - **The per-edition deltas.** What each edition from v1.14 on delivers to an instance that
   upgrades into it is in `setlist-changelog.md`, under `## Upgrade deltas, v1.14 onward`. An
   upgrade reads each delta between the edition the instance records and this one.
@@ -1375,6 +1403,7 @@ to take, the message printed with the code names it.
 - `SLH-OWNS-UNDECLARED`: a close or a chore brings a feature-code file it does not declare
 - `SLH-PARENTLESS-COMMIT`: a commit with no parent carries feature code
 - `SLH-PATH-CONTROL-CHAR`: a file name carries a control character
+- `SLH-PUSH-LINE-UNREAD`: a line git hands the push does not end in an id, a ref and an id
 - `SLH-PUSHED-CONFIG-UNREAD`: the .claude/sdd.json of the pushed commit could not be read
 - `SLH-RECORD-MALFORMED`: the status record is malformed or unread, or git could not name the empty tree
 - `SLH-RECORD-NO-CLOSE`: a spec's close facts in the status record are missing or could not be read
@@ -1505,6 +1534,7 @@ to take, the message printed with the code names it.
 - `ST-RECORD-MALFORMED`: .claude/stamp-record.json is not a regular file or not a valid stamp record
 - `ST-REFRESH-BACKWARDS`: the run would move the project to an older plugin version
 - `ST-REFRESH-INCOMPLETE`: the refresh ended with a step left to do by hand
+- `ST-RUN-ALIVE`: another run is at work in this directory, or may be and cannot be read from here
 - `ST-RUN-STOPPED`: a stopped stamp or upgrade left a note or files this run cannot go on from
 - `ST-SECTION-AMBIGUOUS`: several sections of one Part have the title asked for
 - `ST-SECTION-NOT-FOUND`: no section of that Part has the title asked for

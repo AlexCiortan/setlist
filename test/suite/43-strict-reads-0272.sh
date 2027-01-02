@@ -103,7 +103,7 @@ printf 'profile=forge\n' > "$F72/loc.answers"; F72_RC=0; s36_env env -u LC_ALL -
 s36_verdict "0272 bar 2: beside a tag named main on the root the refresh observes the one commit main carries after it, where it read the tag and found nothing to read, and, under LANG=en_US.UTF-8 with LC_ALL and LC_CTYPE unset, the forge add records main, where observe refused the trunk" "$F72_BAD$F62_BAD"
 F72_BAD=""; F62_BAD=""
 f62_cfg "$F72_I" '.scaffolded = true'; git -C "$F72_I" checkout -q main
-F72_O="$(cd "$F72_I" && jq -nc --arg p "$F72_I/src/c.py" '{tool_name:"Write", tool_input:{file_path:$p}}' | s36_env env CLAUDE_PROJECT_DIR="$F72_I" bash .claude/hooks/scope-hook.sh 2>/dev/null)"
+F72_O="$(cd "$F72_I" && jq -nc --arg p "$F72_I/src/c.py" '{tool_name:"Write", tool_input:{file_path:$p}}' | hook_in "$F72_I" | s36_env env CLAUDE_PROJECT_DIR="$F72_I" bash .claude/hooks/scope-hook.sh 2>/dev/null)"
 [[ "$F72_O" == *SH-TRUNK-WRITE* ]] || F72_BAD="$F72_BAD [scope hook silent on main beside a tag]"
 s36_verdict "0272 Q6: on the trunk beside a tag named main the scope hook still gives its trunk-write advisory, where it read the branch as heads/main and stood down" "$F72_BAD$F62_BAD"
 fi; shard_region_end

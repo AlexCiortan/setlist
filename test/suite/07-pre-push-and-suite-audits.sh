@@ -552,6 +552,7 @@ nl_run "$NL_I" "refs/heads/main $(git -C "$NL_I" rev-parse main) refs/heads/main
 nl_expect "0246 round 1, S14: a push refused for content ends on the Next line, and each coded refusal carries its own" 1 \
   "Next: do what the Next line of each refusal above names, then push again." "$NL_CTL_PUSH" paired
 nl_copy s14b
+# The id is one no object has, where git sends an id it holds: a tip that cannot be read is the refusal asked about.
 nl_run "$NL_I" "refs/heads/side 1111111111111111111111111111111111111111 refs/heads/side $NL_Z" bash .githooks/pre-push origin "$NL/r.git"
 nl_expect "0246 round 1, S14: a push refused for another reason (a tip that is no commit) ends on the Next line, and each coded refusal carries its own" 1 \
   "Next: do what the Next line of each refusal above names, then push again." "$NL_CTL_PUSH" paired

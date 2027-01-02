@@ -431,22 +431,21 @@ function valat(s,   c, qp) { c = ch(s); while (c == " " || c == "\t") { s++; c =
   if (GK > 0 && s < GE) { G[++GK] = s; return 0 }
   if (GK > 0 && litrun(G, GK, GE - 1, 0)) { GK = 0; return 1 }
   GE = nextin(cT, "T", s); if (!GE) GE = NL + 1; split("", G); G[1] = s; GK = 1; return 0 }
-# Before the operator a subscript or an array size (blanks before or inside the brackets of a size), a closing brace
-# and an accessor block between braces are passed. A quoted name as the first argument of a call, a comma and a quoted
-# value read that value, in any quote and with a tab where a blank may stand. A list of names is read by namelist.
+# Before the operator a subscript or an array size (blanks before or inside its brackets), a closing brace
+# and an accessor block between braces are passed. A quoted name after a "(", a comma and a quoted value
+# read that value. With both in backticks they are read as two SQL columns, and pass.
 # A triple quote opens a value that ends at the next quote. A keyed line ending in a backslash after its operator is
-# read alone and with the next line, once: a carriage return may stand before the line end, and where the first line
-# carries the "+" of an added line the next line is joined without its own.
-# After a ":" the plain value is read first and the typed one after it, so the typed reading only adds; a Go
+# read alone and with the next line, once, a carriage return or not. The "+" of an added next line is taken off.
+# After a ":" the plain value is read first, then the typed one that only adds; a Go
 # declaration (a blank and a letter after the name) has only the typed one, and its name is tested first.
-# A LIST OF NAMES AND ITS VALUES ARE READ AS PAIRS, once, at its first name: the start of a line, or after var or const.
-# The names, a Go type or none, then ":=" or "=", then the values; a secret name is read with the value in its place, as
-# if the two stood alone. A value ends at a comma outside quotes and brackets, and a comment or a semicolon ends the values. With no var,
-# no const, no type and a plain "=" it is a tuple, bare or in parentheses: a blank before the "=", a value for each name
-# and no more, none itself an assignment. An untyped var is held to that count. A semicolon says that a tuple or an untyped
-# var is JavaScript.
-# HW is how far the lists of this line were read: a list whose values start before it is not read, so no text is read
-# twice. qend passes a quote after an odd number of backslashes; shut answers where the bracket at y closes.
+# A LIST OF NAMES AND ITS VALUES IS READ IN PAIRS, once, from a line start, or after var, const, let or local.
+# The names, any Go type, then ":=" or "=", then the values; a secret name is read with the value in its place. A
+# comma outside quotes and brackets ends a value, a #, // or /* comment or a semicolon the values. With no type and a
+# plain "=" (not a bare const) each name has one value, none itself an assignment, and a bracket may stand
+# round the names or, but for bare names after a keyword, the values. With a semicolon, let or no blank before the "="
+# it can be JavaScript or parameters, which end in a name, so the last value must be quoted.
+# HW is how far the lists of this line were read, HP how far a bracket round values was: a list with values before
+# either is not read, so the time stays linear. qend passes an escaped quote; shut finds where the bracket at y closes.
 function qend(c, y,   s, e) { s = y; while (s = nextch(c, s + 1)) { if (c == "`") return s
     for (e = s - 1; e > y && ch(e) == "\\"; e--) ; if ((s - e) % 2) return s } return 0 }
 function shut(y,   c, t) { for (; y <= NL; y++) { c = ch(y)
@@ -456,36 +455,38 @@ function shut(y,   c, t) { for (; y <= NL; y++) { c = ch(y)
     else if ((c in cE) && !--t) return y }
   return NL + 1 }
 function sk(y) { while (ch(y) == " " || ch(y) == "\t") y++; return y }
-function eol(y) { y = ch(sk(y)); return y == "" || y == "\r" || y == "#" || y == "/" }
+function eol(y) { y = ch(sk(y)); return y == "" || y == "\r" || y == "#" || y == "/" || y == ";" }
+function qs(s,   e) { for (e = s; e < s + 2 && (ch(e) in cL); e++) ; return (ch(e) in cQ) ? e : 0 }
+function quoted(s, z,   e) { if (!(e = qs(s))) return 0
+  if (e == s) return valat(s); if (!(e = nextin(cT, "T", s))) e = NL + 1; if (z && z < e) e = z; split("", G1); G1[1] = s; return litrun(G1, 1, e - 1, 0) }
 function named(r, x) { return namedk(tailk(r, x)) || namedk(TC) }
-function namelist(r, rx, y,   p, w, c, n, k, s, tu, vu, e, i, m, pe) {
-  for (p = r - 1; ch(p) == " " || ch(p) == "\t"; p--) ; for (w = ""; (ch(p) in cW) && length(w) < 6; p--) w = ch(p) w
-  if ((w != "" || p > 1 || (p == 1 && ch(1) != "+")) && w != "var" && w != "const") return 0
+function namelist(r, rx, y,   p, w, c, n, k, s, tu, vu, i, m, pe, br, sc) {
+  for (p = r - 1; ch(p) == " " || ch(p) == "\t" || (!br && (ch(p) == "(" || ch(p) == "[") && (br = 1)); p--) ; for (w = ""; (ch(p) in cW) && length(w) < 6; p--) w = ch(p) w
+  if ((w != "" || p > 1 || (p == 1 && ch(1) != "+")) && w !~ /^(var|const|let|local)$/) return 0
   split("", NK); split("", VS); n = 1; k = NK[1] = named(r, rx); tu = 0
   while (ch(y) == ",") { y = sk(y + 1); s = y; if (!(ch(y) in cW)) return 0; while (ch(y) in cI) y++; if (NK[++n] = named(s, y)) k = 1; y = sk(y) }
   if (!k) return 0
+  if (br) { if (!(ch(y) in cE)) return 0; y = sk(y + 1); if (ch(y) != "=" || ch(y + 1) == ">") return 0 }
   if (ch(y) == ":" && ch(y + 1) == "=" && w == "") y += 2
-  else if (ch(y) == "=" && ch(y + 1) != "=") { if (w == "") { if (ch(y - 1) != " " && ch(y - 1) != "\t") return 0; tu = 1 } else if (w == "var") tu = vu = 1; y++ }
+  else if (ch(y) == "=" && ch(y + 1) != "=") { if (w != "const" || br) { tu = 1; vu = (w != "" && !br); sc = (w == "let" || (ch(y - 1) != " " && ch(y - 1) != "\t")) } y++ }
   else { if (!(ch(y) in cL) && (w == "" || !(ch(y) in cG))) return 0
     while ((ch(y) in cW) || ch(y) == "." || (w != "" && (ch(y) in cG))) y++; y = sk(y)
     if (ch(y) != "=" || ch(y + 1) == "=") return 0; y++ }
-  m = 1; VS[1] = y = sk(y); if (y < HW) return 0
-  if (tu && !vu && ch(y) == "(" && (pe = shut(y)) <= NL && eol(pe + 1)) VS[1] = y = sk(y + 1); else pe = 0
+  m = 1; VS[1] = y = sk(y); if (y < HW || y < HP) return 0
+  if (tu && !vu && (ch(y) == "(" || ch(y) == "[") && (HP = pe = shut(y)) <= NL && eol(pe + 1)) { if (ch(sk(pe + 1)) == ";") sc = 1; VS[1] = y = sk(y + 1) } else pe = 0
   for (; (HW = y) <= NL; y++) { c = ch(y)
     if (c == "\\") y++
     else if (c in cQ) { if (!(y = qend(c, y))) { HW = NL + 1; break } }
     else if (c in cO) y = shut(y)
     else if (c in cE) { if (tu && y != pe) return 0; break }
     else if ((c == "/" && ((s = ch(y + 1)) == "/" || s == "*")) || (c == "#" && (y == VS[m] || (s = ch(y - 1)) == " " || s == "\t"))) { if (y == VS[m]) m--; break }
-    else if (c == ";") { if (tu) return 0; break }
+    else if (c == ";") { sc = 1; break }
     else if (c == ",") { if (m == n) { m++; break } VS[++m] = y = sk(y + 1); y-- }
     else if (tu && c == "=") { if (ch(y + 1) == "=") y++; else if (!((s = ch(y - 1)) == "!" || s == "<" || s == ">")) return 0 } }
-  if (tu && (m != n || VS[m] > NL || ch(VS[m]) == "\r")) return 0
-  for (i = 1; i <= n && i <= m; i++) if (NK[i]) { s = VS[i]; for (e = s; e < s + 2 && (ch(e) in cL); e++) ;
-    if (e > s && (ch(e) in cQ)) { if (!(e = nextin(cT, "T", s))) e = NL + 1; split("", G1); G1[1] = s; if (litrun(G1, 1, e - 1, 0)) return 1 }
-    else if (((ch(s) in cQ) || (i == 1 && !tu)) && valat(s)) return 1 }
+  if (tu && (m != n || VS[m] > NL || ch(VS[m]) == "\r" || (sc && !qs(VS[m])))) return 0
+  for (i = 1; i <= n && i <= m; i++) if (NK[i] && (quoted(VS[i], pe) || (i == 1 && !tu && valat(VS[1])))) return 1
   return 0 }
-function keyat(x, r,   c, ol, rx, y, qn, p) { rx = x; c = ch(x); qn = 0; if (c == "\"" || c == "\047") { qn = (ch(r - 1) == c); x++; c = ch(x) }
+function keyat(x, r,   c, ol, rx, y, qn, p) { rx = x; c = ch(x); qn = 0; if (c in cQ) { qn = (ch(r - 1) == c); x++; c = ch(x) }
   if (c == " " || c == "\t") { for (y = x; ch(y) == " " || ch(y) == "\t"; y++) ; if (ch(y) == "[") { for (p = y + 1; (ch(p) in cD) || ch(p) == " "; p++) ; if (ch(p) == "]") { x = y; c = "[" } } }
   if (c == "[") { x++; while ((ch(x) in cD) || ch(x) == " ") x++; c = ch(x) }
   while (c == " " || c == "\t") { x++; c = ch(x) }
@@ -497,10 +498,11 @@ function keyat(x, r,   c, ol, rx, y, qn, p) { rx = x; c = ch(x); qn = 0; if (c =
   else if (x > rx && (c in cJ)) ol = 0
   else if (c == ",") ol = 3
   else return 0
+  if ((ol != 3 || !qn) && ch(rx) == "`") return 0
   if (ol == 3 && !qn) return namelist(r, rx, x)
   if (!named(r, rx)) return 0
-  if (ol == 3) { for (y = r - 2; ch(y) == " " || ch(y) == "\t"; y--) ; if (ch(y) != "(") return 0
-    y = sk(x + 1); return (ch(y) in cQ) ? valat(y) : 0 }
+  if (ol == 3) { for (y = r - 2; y > r - 4 && (ch(y) in cL); y--) ; while (ch(y) == " " || ch(y) == "\t") y--
+    return ch(y) == "(" && quoted(y = sk(x + 1)) && valat(qs(y)) && (ch(rx) != "`" || ch(qs(y)) != "`") }
   if (ol == 0) { y = typedeq(x); return (y && gotype(x, y)) ? valat(y + 1) : 0 }
   if (valat(x + ol)) return 1
   if (ol == 1 && c == ":") { y = typedeq(x + 1); if (y) return valat(y + 1) }
@@ -512,12 +514,12 @@ function keyat(x, r,   c, ol, rx, y, qn, p) { rx = x; c = ch(x); qn = 0; if (c =
   kk = (tolower(line) ~ /api[-_]?key|secret|passw(or)?d|token|private[-_]?key|access[-_]?key/)
   # THE KEYED RULE NEEDS AN OPERATOR: keyat answers only after a "=" or a ":", or a quoted name and a comma (blanks
   # may stand between them), so a line naming a secret word with none of them is read by nothing here.
-  if (kk && !index(line, "=") && !index(line, ":") && line !~ /["\047][ \t]*,/) kk = 0
+  if (kk && !index(line, "=") && !index(line, ":") && line !~ /["\047`][ \t]*,/) kk = 0
   if (!uu && !kk) next
   # EACH LINE IS READ IN TIME LINEAR IN ITS LENGTH: the line is
   # read one character at a time from fixed chunks, every lookup moves forward from the last, and a value
   # that is a suffix of another is scored in the same backward pass.
-  m = mkchunks(line, NL); split("", NX); HW = 0; split("", WZ); split("", WB); split("", G)
+  m = mkchunks(line, NL); split("", NX); HW = HP = 0; split("", WZ); split("", WB); split("", G)
   GK = 0; GE = 0; uh = 0; kh = 0; sl = 0; rs = 0
   for (ci = 1; ci <= m && !uh; ci++) { pc = K[ci]; pn = length(pc); base = (ci - 1) * 64
     for (cj = 1; cj <= pn; cj++) { c = substr(pc, cj, 1)
@@ -785,7 +787,7 @@ slh_scan_added() {
   fi
   __sc="$(slh_shaped_class "$added")"; __sr=$?
   # shellcheck disable=SC2034 # the flag is read by pre-push, which sources this file
-  if [ "$__sr" -eq 2 ]; then
+  if [ "$__sr" -gt 1 ]; then
     slh_scan_unread "$where"
   elif [ "$__sr" -eq 0 ]; then
     slh_refuse "SLH-SECRET" "%t contains a secret-shaped string (%t). Next: move the value to the environment, reference it by name, and commit .env.example in its place." "$where" "$__sc"

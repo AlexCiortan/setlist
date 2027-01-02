@@ -683,7 +683,7 @@ else bad "0237 r3 lib 2589: fixture" "t26_base did not build"; fi
 fi
 # <<< SHARD-END lib-read-0237
 
-# >>> SHARD-BEGIN scan-linear-0237 tier=slow cost=280
+# >>> SHARD-BEGIN scan-linear-0237 tier=slow cost=320
 if shard_region scan-linear-0237; then
 # THE SCAN READS A LINE IN TIME LINEAR IN ITS LENGTH (spec 0237, fix round 4; F4 of leg 5). Both rules of
 # SLH_SHAPED_AWK retried a match from every offset of a run with no delimiter, so a one-line base64url or hex
@@ -692,7 +692,7 @@ if shard_region scan-linear-0237; then
 S37_W="$WORK/scan-linear-0237"; mkdir -p "$S37_W"
 s37_scan() { # s37_scan <file> -> S37_OUT (the class) and S37_RC; S37_RC=124 when the bound passed
   local p n=0
-  ( bash -c '. "$1"; slh_shaped_class "$(cat "$2")"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$1" > "$1.out" 2>/dev/null; echo "$?" > "$1.rc" ) & p=$!
+  ( bash -c '. "$1"; slh_shaped_class "+$(cat "$2")"' _ "$ROOT/templates/git-hooks/setlist-hook-lib.sh" "$1" > "$1.out" 2>/dev/null; echo "$?" > "$1.rc" ) & p=$!
   while kill -0 "$p" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
   if kill -0 "$p" 2>/dev/null; then pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; S37_RC=124; S37_OUT=""; return; fi
   wait "$p"; S37_RC="$(cat "$1.rc")"; S37_OUT="$(cat "$1.out")"
@@ -763,6 +763,15 @@ names-open-escaped|const token,a=(\\" |1|
 names-escaped-shut|const token,a=\\""\\" |1|
 names-raw-shut|const token,a=\\`` |1|
 long-word|abcdefghi|1| x, y = 1
+call-prefixed|("token", b"ab|1|
+call-raw-name|f(`token`, `|1|
+list-parens|let (token, a) = (|1|
+list-noblank|let token,a=[|1|
+list-let|let [token, a] = ["x", |1|
+list-semicolon|var token,a="x";|1|
+nest-assign|let [token,a]=(b=|1|);
+nest-semicolon|let [token,a]=(;|1|);
+nest-comma|let [token,a]=("x","y",z,|1|);
 env-suffix|API_KEY_PROD=|1|'
 S37_STOP=""
 for S37_F in one eq-end url-start op-64k key-plain; do
@@ -775,7 +784,11 @@ done
 while IFS='|' read -r S37_N S37_U S37_X S37_T; do
   [ -n "$S37_N" ] || continue
   case "$S37_N" in plain-eq-key) S37_P='token ' ;; js-key) S37_P='password ' ;; tuple-values) S37_P='token, a = ' ;; long-word) S37_P='token = ' ;; *) S37_P='' ;; esac
-  { printf '%s' "$S37_P"; s37_rep "$S37_U" 1000000; printf '%s\n' "$S37_T"; } > "$S37_W/d-$S37_N"
+  case "$S37_N" in # a nest closes as many brackets as it opens, so that each list finds the end of its own
+    nest-*) S37_U="$(s37_rep "$S37_U" 800000)"; S37_T="$(s37_rep "$S37_T" $((2 * $(tr -cd '[' <<< "$S37_U" | wc -c))))" ;;
+    *) S37_U="$(s37_rep "$S37_U" 1000000)" ;;
+  esac
+  printf '%s%s%s\n' "$S37_P" "$S37_U" "$S37_T" > "$S37_W/d-$S37_N"
   if [ "$S37_X" = 0 ]; then S37_WANT="a URL carrying a password"; else S37_WANT=""; fi
   [ "$S37_N" != part-literal ] || S37_WANT="a high-entropy value on a secret-named key"
   if [ -n "$S37_STOP" ]; then bad "0237 r4 scan-linear dense: a 1 MB line of $S37_N is scanned inside the bound, the class as the old program decides" "not run: $S37_STOP passed its bound first"; continue; fi

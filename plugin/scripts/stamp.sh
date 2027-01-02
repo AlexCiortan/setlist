@@ -17,10 +17,12 @@ die() { # die <message> [<next>]: the message, then the Next text, when given, o
 STAMP_SAID=0; STAMP_SIG=""; STAMP_T=""; CONFIG_BUILD_DIR=""; STAMP_REC_DUE=0; STAMP_ARMING=0
 stamp_cleanup() {
   local rc=$? cmd="${BASH_COMMAND%%[[:space:]]*}"
-  if [[ -n "$CONFIG_BUILD_DIR" ]]; then rm -f -- "$CONFIG_BUILD_DIR/sdd.json"; rmdir -- "$CONFIG_BUILD_DIR" 2>/dev/null || true; fi # fail-open-ok: a directory something else filled is left, which is what it holds
+  trap '' INT TERM HUP # one that came while this runs would cut it short, and leave the claim and what the write check made
+  if [[ -n "$CONFIG_BUILD_DIR" ]]; then rm -f -- "$CONFIG_BUILD_DIR/sdd.json" "$CONFIG_BUILD_DIR/sdd.theirs.json" "$CONFIG_BUILD_DIR/sdd.set.json" "$CONFIG_BUILD_DIR/sdd.merged.json" "$CONFIG_BUILD_DIR/stamp-record.json" "$CONFIG_BUILD_DIR/template" "$CONFIG_BUILD_DIR/asked"; rmdir -- "$CONFIG_BUILD_DIR" 2>/dev/null || true; fi # fail-open-ok: a directory something else filled is left, which is what it holds
   [[ -z "$STAMP_T" ]] || rm -f -- "$STAMP_T"
   [[ "$STAMP_REC_DUE" -eq 0 ]] || ( STAMP_REC_DUE=0; stamp_record ) || true # fail-open-ok: it said why, and the status of the run stands
-  [[ "$STAMP_ARMING:$rc:$STAMP_SIG" != 1:[1-9]*: ]] || setlist_run_done stamp.sh "$TARGET" 2>/dev/null || true # fail-open-ok: a note left stands, and the remove names it
+  [[ -z "${SETLIST_RUN_HELD:-}" ]] || setlist_run_drop stamp.sh "$TARGET" || true # fail-open-ok: a claim that stays is one of a run that ended, and the next takes it over
+  [[ "$STAMP_ARMING:$rc:$STAMP_SIG" != 1:[1-9]*: ]] || stamp_note_up 2>/dev/null || true # fail-open-ok: a note left stands, and the remove names it
   [[ "$rc:$STAMP_SAID" != 0:0 ]] || rc=1
   case "$rc:$STAMP_SAID" in 4:*|*:1) ;; *) printf 'stamp.sh: ' >&2; if declare -F setlist_stop_say >/dev/null; then setlist_stop_say "$rc" "$cmd" "$STAMP_SIG"; else printf '[ST-TOOL-MISSING] a command this script runs failed before it wrote anything.\nNext: run git --version and jq --version here, then run the same command again.\n' >&2; fi ;; esac # fail-open-ok: the status of the run stands
   exit "$rc"
@@ -31,7 +33,7 @@ stamp_symref() { # stamp_symref <ref> -> STAMP_SYMREF, the branch the ref points
   [[ "$s" -ne 0 || -n "$STAMP_SYMREF" ]] && [[ "$s" -le 1 ]] \
     || die "[ST-GIT-FAILED] refusing to stamp: git did not say what $(setlist_shown path "$1") points at, so the branch this project merges onto is unknown. Nothing has been written." "run git symbolic-ref HEAD in this repository to see what fails, or set trunk= in .claude/stamp-answers.txt, then run the stamp again."
 }
-trap stamp_cleanup EXIT; trap 'STAMP_SIG=INT; exit 130' INT; trap 'STAMP_SIG=TERM; exit 143' TERM; trap 'STAMP_SIG=HUP; exit 129' HUP
+trap stamp_cleanup EXIT; trap 'trap "" INT TERM HUP; STAMP_SIG=INT; exit 130' INT; trap 'trap "" INT TERM HUP; STAMP_SIG=TERM; exit 143' TERM; trap 'trap "" INT TERM HUP; STAMP_SIG=HUP; exit 129' HUP
 
 [[ $# -eq 2 ]] || die "[ST-USAGE] usage: stamp.sh <answers-file> <target-dir>" "run /setlist-sdd:new again, which writes the answers file and passes it with the target directory."
 ANSWERS="$1"
@@ -196,9 +198,23 @@ JQ_PROBE="$(jq -n 1 2>/dev/null || true)" # fail-open-ok: a jq that fails prints
 setlist_git_works || die "[ST-TOOL-MISSING] git is missing or not working here: it named no id for an empty input." "run git --version to see the failure, install or reinstall git, then run the same command again."
 
 RUN_ANSWERS_BLOB="$(git hash-object --no-filters -- "$ANSWERS")"
-setlist_run_read stamp.sh "$TARGET" "$MODE" "$RUN_ANSWERS_BLOB" || { STAMP_SAID=1; exit 1; }
+setlist_run_claim stamp.sh "$TARGET" "$MODE" "$RUN_ANSWERS_BLOB" || { STAMP_SAID=1; exit 1; }
 [[ "$SETLIST_RUN_OURS" -eq 0 ]] || STAMP_DATE="$SETLIST_RUN_DATE"
+TARGET_STOOD=1; GIT_DIR_WAS="${GIT_DIR:-}"; ! setlist_run_made || { TARGET_STOOD=0; export GIT_DIR="$TARGET/.git"; }
 run_ours() { [[ "$SETLIST_RUN_OURS" -eq 1 && $'\n'"$SETLIST_RUN_ABSENT" == *$'\n'"$1"$'\n'* ]]; }
+run_left() {
+  local f="$TARGET/.githooks/$1"
+  [[ -e "$f" || -L "$f" ]] && ! { run_ours ".githooks/$1" && [[ -f "$f" && ! -L "$f" ]] && cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$f"; }
+}
+stamp_chain_was() { # stamp_chain_was -> the hook layer a stopped run of this stamp chained, where it armed
+  setlist_runs_githooks "$TARGET" && git -C "$TARGET" config --local --get setlist-stamp.hooksChain 2>/dev/null
+}
+stamp_note_up() { # the last write is made: the note is taken up, and the key of the chained layer with it; 1 said
+  setlist_run_done stamp.sh "$TARGET" || return 1
+  [[ "${CHAIN_MODE:-0}" -eq 1 && ! -e "$TARGET/$SETLIST_RUN_NOTE" ]] || return 0
+  git -C "$TARGET" config --local --unset-all setlist-stamp.hooksChain 2>/dev/null || true # fail-open-ok: the next stamp takes a key that stays before its first write
+}
+run_keep() { run_ours "$1/.gitkeep" && [[ ! -s "$TARGET/$1/.gitkeep" ]]; } # run_keep <dir> -> 0 while its .gitkeep is noted and holds nothing
 
 if [[ "$PROFILE" == forge ]]; then
   # shellcheck source=/dev/null
@@ -334,6 +350,7 @@ while [[ ! -d "$ARM_PROBE" && "$ARM_PROBE" != "/" && -n "$ARM_PROBE" ]]; do
 done
 BOUNDARY_UNSAFE="$(setlist_boundary_dir_unsafe "$TARGET" 2>/dev/null)"
 [[ -z "$BOUNDARY_UNSAFE" ]] || die "[ST-PATH-UNSAFE] refusing to stamp: $(printf '%s' "${BOUNDARY_UNSAFE% Remove the symlink, or point core.hooksPath at a real .githooks.}" | tr '\n\r\t' '   ' | tr -d '\000-\037\177') Nothing has been written." "remove the .githooks symlink, then run the stamp again."
+[[ "$TARGET_STOOD" -eq 1 ]] || { unset GIT_DIR; [[ -z "$GIT_DIR_WAS" ]] || export GIT_DIR="$GIT_DIR_WAS"; ARM_PROBE="$(dirname -- "${SETLIST_RUN_MADE[0]}")"; } # the directory that stood before the claim
 if git -C "$ARM_PROBE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   TARGET_TOP="$(git -C "$ARM_PROBE" rev-parse --show-toplevel 2>/dev/null || true)" # fail-open-ok: an empty top mismatches below and the arm is skipped, never performed blind
   GIT_DIR_HERE="$(git -C "$ARM_PROBE" rev-parse --git-dir 2>/dev/null || true)"       # fail-open-ok: both empty compares equal; the top test still governs
@@ -377,13 +394,16 @@ That is what a customised stamped hook looks like (the edition's Part 8c calls i
 commonly wired this way, and pre-commit and lefthook wire into .git/hooks with hooksPath unset). Nothing has been written. Re-running with SETLIST_ADOPT_HOOKSPATH=1 also clears this, and is the repository owner's decision: it displaces $FOREIGN_HOOKSPATH_SHOWN, and whatever runs from it stops running." "put the hooks that are not Setlist's in a directory of their own outside .githooks/ that the stamp can read (where core.hooksPath names a directory that is missing, install or repair the tool that owns it), point core.hooksPath at that directory, then run the stamp again; the stamp chains a layer it can read."
       fi
     fi
-    if [[ -z "$FOREIGN_HOOKSPATH" && "$SETLIST_RUN_OURS" -eq 1 ]] && run_ours .claude/sdd.json \
-       && CHAIN_VALUE="$(jq -r '.hooks_chain // empty | strings' "$TARGET/.claude/sdd.json" 2>/dev/null)" && [[ -n "$CHAIN_VALUE" ]]; then
-      CHAIN_DIR="$(setlist_chain_dir_of "$TARGET" "$CHAIN_VALUE")"
+    if { [[ -z "$FOREIGN_HOOKSPATH" ]] || setlist_names_githooks "$TARGET" "$FOREIGN_HOOKSPATH"; } && [[ "$CHAIN_MODE" -eq 0 && "$SETLIST_RUN_OURS" -eq 1 ]] && run_ours .claude/sdd.json \
+       && CHAIN_VALUE="$(stamp_chain_was)" && [[ -n "$CHAIN_VALUE" ]]; then
+      CHAIN_DIR="$(setlist_chain_dir_of "$TARGET" "$CHAIN_VALUE")" || CHAIN_DIR="" # a name git cannot expand is refused below as a layer that is gone
       if [[ -n "$CHAIN_DIR" ]] && setlist_chainable "$TARGET" "$CHAIN_DIR"; then
         CHAIN_MODE=1; CHAIN_NAMES="$(setlist_chain_passthrough_names "$CHAIN_DIR" | tr '\n' ' ')"
-        FOREIGN_HOOKSPATH_SHOWN="$(LC_ALL=C; slh_bound name "$CHAIN_VALUE")"
+        FOREIGN_HOOKSPATH_SHOWN="$(LC_ALL=C; slh_bound name "${CHAIN_VALUE/#\$GIT_DIR/.git}")"
         FOREIGN_HOOK_NAMES_SHOWN="$(setlist_foreign_names_shown "$CHAIN_DIR" 2>/dev/null || true)" # fail-open-ok: display only
+      elif [[ "${SETLIST_ADOPT_HOOKSPATH:-0}" != 1 ]]; then
+        FOREIGN_HOOKSPATH_SHOWN="$(LC_ALL=C; slh_bound name "${CHAIN_VALUE/#\$GIT_DIR/.git}")"
+        die "[ST-RUN-STOPPED] refusing to finish the stopped stamp: it chained the hook layer at $FOREIGN_HOOKSPATH_SHOWN, which is not there now or cannot be read, so this run would switch those hooks off. Nothing has been written." "put $FOREIGN_HOOKSPATH_SHOWN back and run the stamp again. If its hooks are to go, run it with SETLIST_ADOPT_HOOKSPATH=1, the repository owner's decision."
       else CHAIN_VALUE=""; CHAIN_DIR=""; fi
     else CHAIN_VALUE="${CHAIN_VALUE:-}"; fi
   fi
@@ -505,13 +525,13 @@ if [[ -z "$SET_FOREIGN" ]]; then
   for __e in "${SETLIST_HOOK_SET[@]}"; do STAMP_WRITES+=("${__e%%:*}"); done
 fi
 if [[ "${CHAIN_MODE:-0}" -eq 1 && "$ARM_DECISION" != skip-subdir && "$ARM_DECISION" != skip-linked ]]; then
-  for h in $CHAIN_NAMES; do { [[ -e "$TARGET/.githooks/$h" || -L "$TARGET/.githooks/$h" ]] && ! run_ours ".githooks/$h"; } || STAMP_WRITES+=(".githooks/$h"); done
+  for h in $CHAIN_NAMES; do run_left "$h" || STAMP_WRITES+=(".githooks/$h"); done
   STAMP_WRITES+=(".claude/sdd.json.stamp.$$")
 fi
 STAMP_DIRS=(steering journal)
 [[ "$MODE" == "new" ]] && STAMP_DIRS+=("$SRC_ROLE" "$TESTS_ROLE")
 for d in "${STAMP_DIRS[@]}"; do
-  if [[ -d "$TARGET/$d" && -n "$(ls -A "$TARGET/$d" 2>/dev/null)" ]] && ! run_ours "$d/.gitkeep"; then continue; fi
+  if [[ -d "$TARGET/$d" && -n "$(ls -A "$TARGET/$d" 2>/dev/null)" ]] && ! run_keep "$d"; then continue; fi
   STAMP_WRITES+=("$d/.gitkeep")
 done
 PF_HITS="$(setlist_write_preflight "$TARGET" ${STAMP_WRITES[@]+"${STAMP_WRITES[@]}"})" || true # fail-open-ok: the hits are the answer, read on the next lines
@@ -546,13 +566,18 @@ if [[ "$MODE" == "retrofit" && -e "$TARGET/AGENTS.md" && ! -e "$TARGET/CLAUDE.md
 fi
 
 
+STAMP_ASK=0; STAMP_OTHER=""; STAMP_BEFORE="; the files before it are"
+stamp_same() { # stamp_same <path in the target> -> 0 unless the note names it and it holds other bytes than STAMP_T does
+  [[ ! -e "$TARGET/$1" ]] || ! run_ours "$1" || cmp -s "$STAMP_T" "$TARGET/$1" || { [[ "$1" == .claude/sdd.json ]] \
+    && jq -e -n --slurpfile a "$STAMP_T" --slurpfile b "$TARGET/$1" 'def k: del(.plugin.version, .hooks_chain) | if .plugin == {} then del(.plugin) else . end; ($a[0] | k) == ($b[0] | k)' >/dev/null 2>&1; }
+}
 stamp_put() { # stamp_put <abs-src> <path in the target> [<text to write in place of the source>]
-  STAMP_T="$TARGET/$2.stamp.$$"
+  STAMP_T="$TARGET/$2.stamp.$$"; [[ "$STAMP_ASK" -eq 0 ]] || { STAMP_T="$CONFIG_BUILD_DIR/asked"; rm -f -- "$STAMP_T"; } # one name for all: a copy that is read-only is not opened again
   if [[ -n "${3:-}" ]]; then { printf '%s\n' "$3" > "$STAMP_T"; } 2>/dev/null; else cp "$1" "$STAMP_T" 2>/dev/null && cmp -s "$1" "$STAMP_T"; fi \
-    && { [[ ! -e "$TARGET/$2" ]] || ! run_ours "$2" || cmp -s "$STAMP_T" "$TARGET/$2" || { [[ "$2" == .claude/sdd.json ]] \
-      && jq -e -n --slurpfile a "$STAMP_T" --slurpfile b "$TARGET/$2" 'def k: del(.plugin.version, .hooks_chain) | if .plugin == {} then del(.plugin) else . end; ($a[0] | k) == ($b[0] | k)' >/dev/null 2>&1; } \
-      || die "[ST-RUN-STOPPED] $2 holds other bytes than this run writes there, though the stopped run wrote it, so it was changed since." "keep what you need of $2, delete it, then run the stamp again."; } \
+    && { if [[ "$STAMP_ASK" -eq 1 ]]; then stamp_same "$2" || STAMP_OTHER="$STAMP_OTHER $2"; return 0; fi
+      stamp_same "$2" || die "[ST-RUN-STOPPED] $2 was written or changed while this ran, so this run did not write over it; the files before it are written." "move $2 aside, then run the stamp again."; } \
     && mv -f -- "$STAMP_T" "$TARGET/$2" 2>/dev/null && return 0
+  [[ "$STAMP_ASK" -eq 0 ]] || die "[ST-WRITE-FAILED] could not build $2 to compare it with the one that stands there. Nothing has been written." "check that the disk of TMPDIR is not full, then run the stamp again."
   die "[ST-WRITE-FAILED] could not write $2 whole, so it is not there; the files before it are." "check the free space and that its directory is writable (df -h . and ls -ld .), then run /setlist-sdd:retrofit here to finish."
 }
 stamp_tmpl() { # stamp_tmpl <abs-src> <path in the target>
@@ -568,7 +593,7 @@ stamp_tmpl() { # stamp_tmpl <abs-src> <path in the target>
   [[ "$EMDASH_SCAN" == yes ]] || { em_keep=NOEMDASH; em_drop=EMDASH; }
   # fail-open-ok: grep exits 1 when every line is filtered out, a legitimate result for a template
   content="$(printf '%s\n' "$content" | grep -v "^{{IF:$em_drop}}" | sed "s/^{{IF:$em_keep}}//" || [[ $? -eq 1 ]])"
-  [[ -n "$content" ]] || die "[ST-TOOL-MISSING] a template of the plugin could not be read through grep and sed, so the file it makes is not written; the files before it are." "run echo x | grep x and echo x | sed s/x/y/ here to see which fails, then run /setlist-sdd:retrofit here to finish."
+  [[ -n "$content" ]] || die "[ST-TOOL-MISSING] a template of the plugin could not be read through grep and sed, so the file it makes is not written$STAMP_BEFORE." "run echo x | grep x and echo x | sed s/x/y/ here to see which fails, then run /setlist-sdd:retrofit here to finish."
   local out="" rest="$content" head
   while [[ "$rest" == *'{{'* ]]; do
     head="${rest%%'{{'*}"
@@ -659,12 +684,49 @@ stamp_record() {
     && mv "$out" "$TARGET/$REC_PATH"; } \
     || { rm -f "$out"; die "[ST-WRITE-FAILED] could not write $REC_PATH; the files above are stamped, and scripts/unstamp.sh will read this instance as stamped without a record." "check that .claude/ in the target is writable (ls -ld .claude)."; }
 }
-if ! skip ".claude/sdd.json"; then
+stamp_one() { # stamp_one <entry of the plan>: its file, put in place, or compared while STAMP_ASK is 1
+  local src="${1%%	*}" dest="${1#*	}"
+  if [[ "$dest" == ".claude/sdd.json" ]]; then
+    stamp_put "$CONFIG_BUILD_DIR/sdd.json" "$dest"
+  elif [[ "$src" == *.tmpl ]]; then
+    stamp_tmpl "$TPL/$src" "$dest"
+  else
+    stamp_put "$TPL/$src" "$dest"
+  fi
+}
+stamp_spec_tmpl() { # stamp_spec_tmpl <file to build it in>
+  __tpl="$(bash "$SCRIPT_DIR/part.sh" appendix-c "$ROOT/setlist-operations.md")" \
+    || die "[ST-EDITION-UNREADABLE] specs/TEMPLATE.md could not be taken out of Appendix C of the plugin's setlist-operations.md, for the reason in the message above. It is not written$STAMP_BEFORE." "do what the Next line of the message above names, then run /setlist-sdd:retrofit here to finish."
+  printf '%s\n' "$__tpl" | awk '/^````/ { infence = !infence; next } infence { print }' \
+    > "$1" && [[ -s "$1" ]] \
+    || { rm -f -- "$1"; die "[ST-EDITION-UNREADABLE] specs/TEMPLATE.md could not be taken out of Appendix C of the plugin's setlist-operations.md: that file or awk could not be read to the end. It is not written$STAMP_BEFORE." "run echo x | awk 1 here, which prints x when awk works. Mend awk, or reinstall the Setlist plugin when awk works, then run /setlist-sdd:retrofit here to finish."; }
+  stamp_put "$1" specs/TEMPLATE.md; rm -f -- "$1"
+}
+stamp_chain_set() { # stamp_chain_set <config> <file for its rewrite>: the chain recorded in it, and read back
+  jq --arg hc "$CHAIN_VALUE" '.hooks_chain = $hc' "$1" > "$2" \
+    && jq -e --arg hc "$CHAIN_VALUE" '.hooks_chain == $hc' "$2" >/dev/null 2>&1
+}
+if ! skip ".claude/sdd.json" || [[ "$SETLIST_RUN_OURS" -eq 1 ]]; then
   CONFIG_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setlist-stamp.XXXXXX")" \
     || die "[ST-NO-TMPDIR] could not make a temporary directory to build .claude/sdd.json in; nothing has been written." "point TMPDIR at a writable directory, then run the stamp again."
   for entry in "${PLAN[@]}"; do
-    [[ "${entry#*	}" == ".claude/sdd.json" ]] && stamp_sdd_json "$TPL/${entry%%	*}" "$CONFIG_BUILD_DIR/sdd.json"
+    [[ "${entry#*	}" != ".claude/sdd.json" ]] || skip ".claude/sdd.json" || stamp_sdd_json "$TPL/${entry%%	*}" "$CONFIG_BUILD_DIR/sdd.json"
   done
+fi
+
+if [[ "$SETLIST_RUN_OURS" -eq 1 ]]; then
+  STAMP_ASK=1; STAMP_BEFORE=", and neither is anything else"
+  for entry in "${PLAN[@]}"; do
+    [[ "${entry#*	}" == .githooks/* ]] || ! run_ours "${entry#*	}" || [[ ! -e "$TARGET/${entry#*	}" ]] || stamp_one "$entry"
+  done
+  ! run_ours specs/TEMPLATE.md || [[ ! -e "$TARGET/specs/TEMPLATE.md" ]] || stamp_spec_tmpl "$CONFIG_BUILD_DIR/template"
+  for __ef in "${EDITION_FILES[@]}"; do ! run_ours "$__ef" || [[ ! -e "$TARGET/$__ef" ]] || stamp_put "$ROOT/$__ef" "$__ef"; done
+  [[ -z "$STAMP_OTHER" ]] || die "[ST-RUN-STOPPED] refusing to finish the stopped stamp. These hold other bytes than this run writes there:$STAMP_OTHER. They were written or changed since the stopped run, or the trunk or the directories it reads were. Nothing has been written." "move$STAMP_OTHER aside, then run the stamp again, which finishes the stamp."
+  STAMP_ASK=0; STAMP_BEFORE="; the files before it are"
+  if [[ "${CHAIN_MODE:-0}" -eq 1 && -f "$CONFIG_BUILD_DIR/sdd.json" ]]; then
+    stamp_chain_set "$CONFIG_BUILD_DIR/sdd.json" "$CONFIG_BUILD_DIR/sdd.set.json" && mv -f -- "$CONFIG_BUILD_DIR/sdd.set.json" "$CONFIG_BUILD_DIR/sdd.json" \
+      || die "[ST-WRITE-FAILED] could not record \"hooks_chain\" in .claude/sdd.json, built before the first write; nothing has been written." "check that jq runs (jq --version) and the disk of TMPDIR is not full, then run the stamp again."
+  fi
 fi
 
 RUN_ABSENT=""; RUN_OLD=(.claude/sdd.json "$REC_PATH")
@@ -672,7 +734,11 @@ for __p in ${STAMP_WRITES[@]+"${STAMP_WRITES[@]}"}; do
   case "$__p" in *.stamp.*) continue ;; esac
   RUN_OLD+=("$__p"); { [[ -e "$TARGET/$__p" || -L "$TARGET/$__p" ]] && ! run_ours "$__p"; } || RUN_ABSENT="$RUN_ABSENT$__p"$'\n'
 done
-[[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays stamp.sh "$TARGET" "$SETLIST_RUN_PID" "${RUN_OLD[@]}"
+[[ "$SETLIST_RUN_OURS" -eq 0 ]] || setlist_run_strays stamp.sh "$TARGET" "$SETLIST_RUN_PIDS" "${RUN_OLD[@]}"
+if [[ "$ARM_DECISION" == arm && "$SETLIST_RUN_OURS" -eq 0 ]] && git -C "$TARGET" config --local --get-all setlist-stamp.hooksChain >/dev/null 2>&1; then
+  git -C "$TARGET" config --local --unset-all setlist-stamp.hooksChain \
+    || die "[ST-WRITE-FAILED] could not take setlist-stamp.hooksChain, which an earlier stamp left, out of the git configuration of $TARGET_SHOWN. Nothing has been written." "run git config --local --unset-all setlist-stamp.hooksChain there to see the error, then run the stamp again."
+fi
 setlist_run_put stamp.sh "$TARGET" "$MODE" "$RUN_ANSWERS_BLOB" "$STAMP_DATE" "$RUN_ABSENT" "$STAMP_NEW_DIRS" || { STAMP_SAID=1; exit 1; }
 STAMPED=0
 SKIPPED=()
@@ -682,7 +748,6 @@ STAMP_ORDER=()
 for entry in "${PLAN[@]}"; do [[ "${entry#*	}" == .claude/settings.json ]] || STAMP_ORDER+=("$entry"); done
 for entry in "${PLAN[@]}"; do [[ "${entry#*	}" != .claude/settings.json ]] || STAMP_ORDER+=("$entry"); done
 for entry in "${STAMP_ORDER[@]}"; do
-  src="${entry%%	*}"
   dest="${entry#*	}"
   case "$dest" in
     .githooks/*)
@@ -694,13 +759,7 @@ for entry in "${STAMP_ORDER[@]}"; do
       ;;
   esac
   mkdir -p "$TARGET/$(dirname -- "$dest")"
-  if [[ "$dest" == ".claude/sdd.json" ]]; then
-    stamp_put "$CONFIG_BUILD_DIR/sdd.json" "$dest"
-  elif [[ "$src" == *.tmpl ]]; then
-    stamp_tmpl "$TPL/$src" "$dest"
-  else
-    stamp_put "$TPL/$src" "$dest"
-  fi
+  stamp_one "$entry"
   WRITTEN+=("$dest")
   STAMPED=$((STAMPED + 1))
 done
@@ -720,20 +779,20 @@ fi
 if [[ -d "$TARGET/.githooks" && "${ARM_DECISION:-}" != "skip-subdir" && "${ARM_DECISION:-}" != "skip-linked" ]]; then
   if [[ "${CHAIN_MODE:-0}" -eq 1 ]]; then
     for h in $CHAIN_NAMES; do
-      if [[ -e "$TARGET/.githooks/$h" || -L "$TARGET/.githooks/$h" ]] && ! run_ours ".githooks/$h"; then
+      __f="$TARGET/.githooks/$h"; __l=0; ! run_left "$h" || __l=1
+      [[ "$__l" -eq 1 ]] || cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$__f" || setlist_cp_new "$GITHOOKS_SRC/setlist-chain-passthrough" "$__f" || { [[ -e "$__f" || -L "$__f" ]] && __l=1; } \
+        || die "[ST-WRITE-FAILED] could not write the chain pass-through .githooks/$h; the chained layer's $h hook would stop running in silence." "check that .githooks/ is writable (ls -ld .githooks), then run the same command again, which finishes the delivery."
+      if [[ "$__l" -eq 1 ]]; then
         cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$TARGET/.githooks/$h" \
           || printf 'stamp.sh: .githooks/%s already exists and is not the chain pass-through; it was left as is, so the chained layer%ss %s hook runs only if that file runs it.\n' "$h" "'" "$h"
         continue
       fi
-      { cmp -s "$GITHOOKS_SRC/setlist-chain-passthrough" "$TARGET/.githooks/$h" || setlist_cp_new "$GITHOOKS_SRC/setlist-chain-passthrough" "$TARGET/.githooks/$h"; } \
-        || die "[ST-WRITE-FAILED] could not write the chain pass-through .githooks/$h; the chained layer's $h hook would stop running in silence." "check that .githooks/ is writable (ls -ld .githooks), then run the same command again, which finishes the delivery."
       chmod +x "$TARGET/.githooks/$h" 2>/dev/null || true # fail-open-ok: the test on the next line dies unless the file is executable
       [[ -x "$TARGET/.githooks/$h" ]] || die "[ST-HOOK-NOT-EXECUTABLE] .githooks/$h (the chain pass-through) is not executable; git would skip it silently" "run chmod +x .githooks/$h here, then run the same command again, which finishes the delivery."
       WRITTEN+=(".githooks/$h")
     done
     CHAIN_TMP="$TARGET/.claude/sdd.json.stamp.$$"
-    { jq --arg hc "$CHAIN_VALUE" '.hooks_chain = $hc' "$TARGET/.claude/sdd.json" > "$CHAIN_TMP" \
-      && jq -e --arg hc "$CHAIN_VALUE" '.hooks_chain == $hc' "$CHAIN_TMP" >/dev/null 2>&1 \
+    { stamp_chain_set "$TARGET/.claude/sdd.json" "$CHAIN_TMP" \
       && setlist_keep_line_ends "$TARGET/.claude/sdd.json" "$CHAIN_TMP" && mv "$CHAIN_TMP" "$TARGET/.claude/sdd.json"; } \
       || { rm -f "$CHAIN_TMP"; die "[ST-WRITE-FAILED] could not record \"hooks_chain\" in .claude/sdd.json, so the hook layer this stamp chains would stop running; the boundary is not armed. Nothing further was changed." "run jq . .claude/sdd.json to see why jq cannot rewrite it, then run the same command again, which finishes the delivery."; }
     printf 'stamp.sh: CHAINED the hook layer that ran from %s (foreign: %s): recorded as "hooks_chain" in .claude/sdd.json; each Setlist git hook runs its hook of the same name after its own verdict%s.\n' "$FOREIGN_HOOKSPATH_SHOWN" "$FOREIGN_HOOK_NAMES_SHOWN" "${CHAIN_NAMES:+ (pass-throughs written for: ${CHAIN_NAMES% })}"
@@ -762,12 +821,7 @@ if skip "specs/TEMPLATE.md"; then
   SKIPPED+=("specs/TEMPLATE.md")
 else
   mkdir -p "$TARGET/specs"
-  __tpl="$(bash "$SCRIPT_DIR/part.sh" appendix-c "$ROOT/setlist-operations.md")" \
-    || die "[ST-EDITION-UNREADABLE] specs/TEMPLATE.md could not be taken out of Appendix C of the plugin's setlist-operations.md, for the reason in the message above. It is not written; the files before it are." "do what the Next line of the message above names, then run /setlist-sdd:retrofit here to finish."
-  printf '%s\n' "$__tpl" | awk '/^````/ { infence = !infence; next } infence { print }' \
-    > "$TARGET/specs/TEMPLATE.md.add.$$" && [[ -s "$TARGET/specs/TEMPLATE.md.add.$$" ]] \
-    || { rm -f -- "$TARGET/specs/TEMPLATE.md.add.$$"; die "[ST-EDITION-UNREADABLE] specs/TEMPLATE.md could not be taken out of Appendix C of the plugin's setlist-operations.md: that file or awk could not be read to the end. It is not written; the files before it are." "run echo x | awk 1 here, which prints x when awk works. Mend awk, or reinstall the Setlist plugin when awk works, then run /setlist-sdd:retrofit here to finish."; }
-  stamp_put "$TARGET/specs/TEMPLATE.md.add.$$" specs/TEMPLATE.md; rm -f -- "$TARGET/specs/TEMPLATE.md.add.$$"
+  stamp_spec_tmpl "$TARGET/specs/TEMPLATE.md.add.$$"
   WRITTEN+=("specs/TEMPLATE.md")
   STAMPED=$((STAMPED + 1))
 fi
@@ -785,7 +839,7 @@ done
 for d in "${STAMP_DIRS[@]}"; do
   mkdir -p "$TARGET/$d"
   if [[ -z "$(ls -A "$TARGET/$d")" ]]; then touch "$TARGET/$d/.gitkeep"; WRITTEN+=("$d/.gitkeep")
-  elif run_ours "$d/.gitkeep" && [[ -f "$TARGET/$d/.gitkeep" ]]; then WRITTEN+=("$d/.gitkeep"); fi
+  elif run_keep "$d" && [[ -f "$TARGET/$d/.gitkeep" ]]; then WRITTEN+=("$d/.gitkeep"); fi
 done
 
 [[ "${GROW_FORGE:-0}" -eq 1 ]] || stamp_record
@@ -822,6 +876,9 @@ elif [[ "$ARM_DECISION" == "arm" ]]; then
       git -C "$TARGET" config --local "setlist-stamp.${__pair#* }Set" false
     fi || die "[ST-ARM-FAILED] could not record the pre-stamp ${__pair% *} in $TARGET_SHOWN's config; the git-hook boundary is NOT ARMED. The files above are stamped and named in $REC_PATH." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
   done
+  if [[ "${CHAIN_MODE:-0}" -eq 1 ]]; then git -C "$TARGET" config --local setlist-stamp.hooksChain "$CHAIN_VALUE"
+  elif stamp_cfg setlist-stamp.hooksChain; then git -C "$TARGET" config --local --unset-all setlist-stamp.hooksChain; fi \
+    || die "[ST-ARM-FAILED] could not record the chained hook layer in $TARGET_SHOWN's config; the git-hook boundary is NOT ARMED. The files above are stamped and named in $REC_PATH." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
   git -C "$TARGET" config core.hooksPath .githooks \
     || die "[ST-ARM-FAILED] could not set core.hooksPath in $TARGET_SHOWN; the git-hook boundary is NOT ARMED: the hooks are stamped but INERT." "arm from inside the repository with git config core.hooksPath .githooks && git config merge.ff false (the stamped files and $REC_PATH stay as they are)."
   git -C "$TARGET" config merge.ff false \
@@ -842,7 +899,7 @@ else
   printf '    git config merge.ff false\n' >&2
 fi
 
-setlist_run_done stamp.sh "$TARGET" || { STAMP_SAID=1; exit 1; }
+stamp_note_up || { STAMP_SAID=1; exit 1; }
 [[ "$SETLIST_RUN_OURS" -eq 0 ]] || slh_say 1 stamp.sh "finished what a /setlist-sdd:%t that was stopped had begun: the files it wrote are named in %p with the rest." "$MODE" "$REC_PATH"
 
 

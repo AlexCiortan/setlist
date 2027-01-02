@@ -46,11 +46,17 @@
     clone lacks them and the fix is to re-run the refresh.
     Report what is missing and the exact command that restores it.
     - **No stamp or upgrade was stopped part way.** `.claude/setlist-run.json`
-      stands only while one runs, so one found here is a FINDING
-      (`ST-RUN-STOPPED`): the boundary may be half delivered and the record
-      does not yet name all it wrote. Quote its `command` field and report the
-      fix: run that command again (`/setlist-sdd:new`, `/setlist-sdd:retrofit`,
-      `/setlist-sdd:upgrade` or `/setlist-sdd:upgrade grow`), which finishes it. One
+      stands only while one runs. Run the upgrade's report
+      (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-instance.sh" .`): where it
+      says a run is under way, report that, with the step it gives for a note
+      dated ahead of the clock, and no finding. Otherwise a note
+      found here is a FINDING (`ST-RUN-STOPPED`), unless its `claim` field is
+      true and its `command` is not `remove`, which says that run wrote nothing:
+      the boundary may be half delivered, or half taken out by a remove, and the
+      record may not yet name all that was written. Quote its `command` field
+      and report the fix: run that command again (`/setlist-sdd:new`,
+      `/setlist-sdd:retrofit`, `/setlist-sdd:upgrade`, `/setlist-sdd:upgrade grow`
+      or `/setlist-sdd:remove`), which finishes it. One
       that does not parse as JSON is reported as unreadable, never as absent.
     - **The trunk audit's declared baseline** (`audit.baseline` in
       `.claude/sdd.json`), REPORT-ONLY. The audit walks from the commit that

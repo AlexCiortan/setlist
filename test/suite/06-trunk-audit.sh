@@ -940,7 +940,7 @@ cv_instance() { # cv_instance <dir> <roles-json-object>: git and sdd.json, on th
 cv_scope() { # cv_scope <proj> <abs-path> -> the advisory code, or "silent"
   local o
   o="$(jq -nc --arg p "$2" --arg c "$1" '{tool_name:"Write",tool_input:{file_path:$p,content:"x"},cwd:$c}' \
-    | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
+    | hook_in "$1" | CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/scope-hook.sh" 2>/dev/null | jq -r '.setlistAdvisory.code // "silent"' 2>/dev/null)"
   printf '%s' "${o:-silent}"
 }
 cv_audit() { # cv_audit <proj> <relative-file>: commit it straight onto main, then audit -> "rc=N" and the codes of its violations
@@ -1630,7 +1630,8 @@ ag_audit "$AGD"
 expect_script "0184 git f0 [record] (control): with no fault the record-path close audits clean" 0 "0 violations"
 ag_audit "$AGD" '*ls-tree*docs/diagrams/*'
 ag_refused "0184 git f [record]: the diagram switch's listing killed at a record-path close refuses by name rather than reading the half unarmed" "docs/diagrams/"
-# the push: pre-push reads the audit's exit 2 as "the audit could not run" and refuses
+# the push: pre-push reads the audit's exit 2 as "the audit could not run" and refuses. No ref line is given, as in a
+# call by hand (row A6 of the trunk table), which is the shortest way to the audit this case is about.
 AGD="$WORK/ag-push"; audit_fixture "$AGD" clean
 run_script env -u CLAUDE_PLUGIN_ROOT PATH="$AG_BIN:$PATH" AG_REALGIT="$AG_REALGIT" AG_FAULT='*rev-list --first-parent*' bash -c "cd '$AGD' && CLAUDE_PLUGIN_ROOT='$ROOT' bash '$ROOT/templates/git-hooks/pre-push' </dev/null"
 expect_script "0184 git push: the walk's git killed under pre-push refuses the push, the audit named as unable to run on its own coded line and its Next line" 1 "SLH-AUDIT-GIT-FAILED" "

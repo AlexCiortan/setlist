@@ -17,11 +17,13 @@ die() { # die <message> [<next>]: the message and that nothing changed, then the
 UN_SAID=0; UN_SIG=""
 un_stopped() {
   local rc=$? cmd="${BASH_COMMAND%%[[:space:]]*}"
+  trap '' INT TERM HUP # one that came while this runs would cut it short, and leave the claim
   [[ "$rc:$UN_SAID" != 0:0 ]] || rc=1
+  [[ -z "${SETLIST_RUN_HELD:-}" ]] || setlist_run_drop unstamp.sh "$INST" || true # fail-open-ok: a claim that stays is one of a run that ended, and the next takes it over
   [[ "$UN_SAID" -eq 1 ]] || { printf 'unstamp.sh: ' >&2; if declare -F setlist_stop_say >/dev/null; then setlist_stop_say "$rc" "$cmd" "$UN_SIG"; else printf '[ST-TOOL-MISSING] a command this script runs failed before it removed anything.\nNext: run git --version and jq --version here, then run the same command again.\n' >&2; fi; } || true # fail-open-ok: the status of the run stands
   exit "$rc"
 }
-trap un_stopped EXIT; trap 'UN_SIG=INT; exit 130' INT; trap 'UN_SIG=TERM; exit 143' TERM; trap 'UN_SIG=HUP; exit 129' HUP
+trap un_stopped EXIT; trap 'trap "" INT TERM HUP; UN_SIG=INT; exit 130' INT; trap 'trap "" INT TERM HUP; UN_SIG=TERM; exit 143' TERM; trap 'trap "" INT TERM HUP; UN_SIG=HUP; exit 129' HUP
 shown() { # shown <value> -> the value quoted, bounded to a path set and 80 characters, its tail kept
   local v="$1" b e=""
   b="$(LC_ALL=C; printf '%s' "${v//[^A-Za-z0-9._\/ :+=@-]/?}")"
@@ -59,6 +61,7 @@ INST="$(cd "$1" && pwd -P)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 [[ "$INST" != "$ROOT" ]] || die "[ST-NOT-AN-INSTANCE] $(shown "$INST") is this plugin's own tree, not an instance." "run /setlist-sdd:remove again with the directory of the instance to remove Setlist from."
+[[ -f "$INST/.claude/sdd.json" || -f "$INST/.claude/stamp-record.json" || ! -f "$INST/.claude/setlist-run.json" ]] || die "[ST-NOT-AN-INSTANCE] $(shown "$INST") has no .claude/sdd.json and no stamp record, only the note of a run, .claude/setlist-run.json." "read its command field. Where it says remove and that run has ended, it had taken out the rest: delete the note and the directories it left empty, and, only where this directory is the top of its own repository and not a linked worktree, run git config --local --remove-section setlist-stamp. Where it names another command, wait until that run has ended, then run that command again."
 [[ -f "$INST/.claude/sdd.json" || -f "$INST/.claude/stamp-record.json" ]] || die "[ST-NOT-AN-INSTANCE] $(shown "$INST") has no .claude/sdd.json, so it is not a Setlist instance." "run /setlist-sdd:remove again with the directory that carries .claude/sdd.json."
 [[ -f "$SCRIPT_DIR/setlist-delivery-lib.sh" ]] || die "[ST-PLUGIN-TREE-INCOMPLETE] scripts/setlist-delivery-lib.sh is missing beside this script." "reinstall the Setlist plugin the way it was installed (the README's Install section has the commands), then run /setlist-sdd:remove again."
 # shellcheck source=/dev/null
@@ -70,7 +73,13 @@ case "$(printf '["x","y"]' | command jq -r '.[]' 2>/dev/null)" in *$'\r'*) jq() 
 
 setlist_git_works || die "[ST-TOOL-MISSING] git is missing or not working here: it named no id for an empty input." "run git --version to see the failure, install or reinstall git, then run the same command again."
 
-[[ ! -e "$INST/$SETLIST_RUN_NOTE" && ! -L "$INST/$SETLIST_RUN_NOTE" ]] \
+SETLIST_RUN_TEXT=""; __n=0
+while [[ -e "$INST/$SETLIST_RUN_NOTE" || -L "$INST/$SETLIST_RUN_NOTE" ]]; do
+  SETLIST_RUN_CLAIM=""; __n=$((__n + 1)); [[ ! -f "$INST/$SETLIST_RUN_NOTE" || -s "$INST/$SETLIST_RUN_NOTE" ]] || SETLIST_RUN_CLAIM=true # one stopped before it was filled
+  if setlist_run_parse "$INST/$SETLIST_RUN_NOTE"; then ! setlist_run_busy unstamp.sh "$INST" || { UN_SAID=1; exit 1; }; fi
+  [[ "$__n" -lt 5 && "$(cat -- "$INST/$SETLIST_RUN_NOTE" 2>/dev/null)" != "$SETLIST_RUN_TEXT" ]] || break
+done
+[[ ! -e "$INST/$SETLIST_RUN_NOTE" && ! -L "$INST/$SETLIST_RUN_NOTE" || "${SETLIST_RUN_CLAIM:-}" == true ]] \
   || die "[ST-RUN-STOPPED] .claude/setlist-run.json stands: a stamp or an upgrade was stopped or failed, and the record may not yet name all it wrote." "run that command again (cat .claude/setlist-run.json names it), which finishes it, then run /setlist-sdd:remove again; to remove the stamp as it stands instead, delete the note first, and every file the record does not name is left, named."
 
 #   verbatim copied byte for byte: removable by the record, or when equal to <source>
@@ -170,6 +179,9 @@ dir_holds() { # dir_holds <dir>: 0 when anything stands in it, read by the shell
 unread() { # unread <line>: a read not taken, named once, and the record and the config stay
   KEEP_REC=1; nl_has "$LEFT_UNREAD" "$1" || LEFT_UNREAD="$LEFT_UNREAD$1"$'\n'
 }
+untold() { # untold <shown name> <why>: a file the record does not name and nobody could read, said so under either heading
+  LEFT_UNNAMED="$LEFT_UNNAMED$1 ($2)"$'\n'; LEFT_NOTOURS="${LEFT_NOTOURS%"$1"$'\n'}$1 ($2)"$'\n'
+}
 READ_IDS=""
 still_ours() { # still_ours <path> -> 0 when it may go: gone already, or the bytes the plan read; else 1, the reason in STILL_WHY
   local b
@@ -213,7 +225,7 @@ if [[ -e "$INST/$REC" || -L "$INST/$REC" ]]; then
 fi
 rec_blob() { # rec_blob <path> -> the blob id the record names, empty where it names none; 1 when jq did not read it to the end
   local v; [[ "$HAVE_REC" -eq 1 ]] || return 0
-  v="$(jq -r --arg p "$1" '(.files[$p] // "") + "@end@"' "$INST/$REC")" && [[ "$v" == *@end@ ]] || return 1
+  v="$(jq -r --arg p "$1" '(.files[$p] // "") + "@end@"' "$INST/$REC" </dev/null)" && [[ "$v" == *@end@ ]] || return 1
   printf '%s' "${v%@end@}"
 }
 REC_CONV=0
@@ -307,6 +319,7 @@ LEFT_ANSWERS=""
 [[ ! -e "$INST/.claude/stamp-answers.txt" && ! -L "$INST/.claude/stamp-answers.txt" ]] || LEFT_ANSWERS="$(shown_path .claude/stamp-answers.txt)"$'\n'
 UNSAFE=""
 REMOVE=""; REMOVE_WHY=""
+LEFT_DELIV=""; DELIV_N=0; LEFT_UNNAMED=""; NOTOURS_SURE=""; __rv=""; STOOD=""
 LEFT_CHANGED=""; LEFT_NOTOURS=""; LEFT_NOREC=""; LEFT_NOTPLUGIN=""; LEFT_KEEP=""; LEFT_RUN=""; BACKUPS=""
 __st=0; CANDS="$(printf '%s' "$DESTS" | cut -f1)" || __st=$?
 __want=0; while IFS= read -r __l; do [[ -z "$__l" ]] || __want=$((__want + 1)); done <<< "$DESTS"
@@ -316,6 +329,7 @@ CANDS="$CANDS"$'\n'"$REC_GITKEEPS"
 while IFS= read -r p; do
   [[ -n "$p" ]] || continue
   [[ -e "$INST/$p" || -L "$INST/$p" ]] || continue
+  STOOD="$STOOD$p"$'\n'
   ps="$(shown_path "$p")"
   WHY="$(path_unsafe "$p")"
   if [[ -n "$WHY" ]]; then UNSAFE="$UNSAFE$ps: $WHY"$'\n'; continue; fi
@@ -326,7 +340,22 @@ while IFS= read -r p; do
   if ! rb="$(rec_blob "$p" 2>/dev/null)"; then KEEP_REC=1; LEFT_UNREAD="$LEFT_UNREAD$ps (its entry in the record could not be read)"$'\n'; continue; fi
   if [[ "$FORGE_REC" -eq 1 && -z "$rb" && "$p" != .githooks/pre-push && "$p" != .claude/hooks/trunk-audit.sh ]] \
      && setlist_profile_leaves forge "$p"; then continue; fi
-  if [[ "$HAVE_REC" -eq 1 && -z "$rb" ]]; then LEFT_NOTOURS="$LEFT_NOTOURS$ps"$'\n'; continue; fi
+  if [[ "$HAVE_REC" -eq 1 && -z "$rb" ]]; then
+    LEFT_NOTOURS="$LEFT_NOTOURS$ps"$'\n'
+    if [[ "$FORGE_REC" -eq 1 ]] && setlist_profile_leaves forge "$p"; then NOTOURS_SURE="$NOTOURS_SURE$ps"$'\n'; continue; fi
+    if [[ ! -s "$INST/$p" ]]; then LEFT_UNNAMED="$LEFT_UNNAMED$ps (empty)"$'\n'; continue; fi
+    [[ "$SETLIST_REL_STATE" != none ]] || setlist_released_read "$SCRIPT_DIR/setlist-released-blobs.txt" "$INST"
+    if ! cur="$(git hash-object --no-filters -- "$INST/$p" 2>/dev/null)" || [[ -z "$cur" ]]; then untold "$ps" "git could not read its bytes"; continue; fi
+    __st=1; __rv="this plugin"
+    [[ "$kind" != verbatim || ! -f "$ROOT/$src" ]] || ! cmp -s -- "$ROOT/$src" "$INST/$p" || __st=0
+    if [[ "$__st" -ne 0 ]] && __rv="$(setlist_released_first "$p" "$cur")"; then __st=0; __rv="Setlist $__rv"; fi
+    if [[ "$__st" -ne 0 ]]; then __st=0; __rv="$(setlist_released_converted "$INST" "$p")" || __st=$?; __rv="Setlist $__rv, read through the filters of this clone"; fi
+    [[ "$__st" -ne 2 ]] || { untold "$ps" "git could not read it through the filters of this clone"; continue; }
+    if [[ "$__st" -eq 0 ]]; then LEFT_DELIV="$LEFT_DELIV$ps (the bytes of $__rv)"$'\n'; DELIV_N=$((DELIV_N + 1))
+    elif [[ "$kind" == tmpl || "$SETLIST_REL_STATE" != read ]]; then LEFT_UNNAMED="$LEFT_UNNAMED$ps"$'\n'
+    else NOTOURS_SURE="$NOTOURS_SURE$ps"$'\n'; fi
+    continue
+  fi
   if [[ "$FORGE_SHAPE" -eq 1 && "$HAVE_REC" -eq 0 && "$kind" == tmpl && "$p" != .claude/sdd.json ]]; then LEFT_NOTOURS="$LEFT_NOTOURS$ps"$'\n'; continue; fi
   if ! cur="$(git hash-object --no-filters -- "$INST/$p" 2>/dev/null)" || [[ -z "$cur" ]]; then KEEP_REC=1; LEFT_UNREAD="$LEFT_UNREAD$ps (git could not read its bytes)"$'\n'; continue; fi
   READ_IDS="$READ_IDS$p"$'\t'"$cur"$'\n'
@@ -354,6 +383,7 @@ while IFS= read -r p; do
     LEFT_CHANGED="$LEFT_CHANGED$ps"$'\n'
   fi
 done <<< "$CANDS"
+if [[ "$DELIV_N" -gt 0 ]]; then LEFT_NOTOURS="$NOTOURS_SURE"; else LEFT_UNNAMED=""; fi
 BACKUPS_RAW=""
 while IFS= read -r p; do
   [[ -n "$p" ]] || continue
@@ -450,6 +480,14 @@ if [[ "$HAVE_REC" -eq 1 ]]; then
   [[ "$__st" -eq 0 ]] || unread "$REC (its list of directories; no directory it names is removed)"
 fi
 REC_GOES=0; [[ "$HAVE_REC" -eq 0 || -z "${REMOVE//$'\n'/}" ]] || REC_GOES=1
+if [[ "$HAVE_REC" -eq 1 && "$REC_GOES" -eq 0 && "$KEEP_REC" -eq 0 && -f "$INST/.claude/sdd.json" ]] && [[ -n "$(rec_blob .claude/sdd.json 2>/dev/null)" ]]; then
+  REC_GOES=1
+  while IFS= read -r p; do
+    [[ -n "$p" && "$p" != .claude/sdd.json ]] && [[ -e "$INST/$p" || -L "$INST/$p" ]] || continue
+    ! dest_row "$p" || [[ "${DEST_ROW%%$'\t'*}" != keep ]] || continue # the status record always stays
+    __b="$(rec_blob "$p" 2>/dev/null)" && [[ -z "$__b" ]] || { REC_GOES=0; break; }
+  done <<< "$CANDS"
+fi
 while IFS= read -r p; do
   [[ -n "$p" ]] || continue
   pdir "$p"; d="$PDIR"
@@ -458,7 +496,7 @@ while IFS= read -r p; do
     DIRC="$DIRC$d"$'\n'; pdir "$d"; d="$PDIR"
   done
 done <<< "$REMOVE"
-GOING="$REMOVE"; [[ "$REC_GOES" -eq 0 ]] || GOING="$GOING$REC"$'\n'
+GOING="$REMOVE$SETLIST_RUN_NOTE"$'\n'; [[ "$REC_GOES" -eq 0 ]] || GOING="$GOING$REC"$'\n'
 __dl=""; __dmax=0
 while IFS= read -r d; do
   [[ -n "$d" ]] && ! nl_has "$__dl" "$d" || continue
@@ -519,10 +557,14 @@ if [[ "$REPO_TOP" -eq 1 && -f "$INST/.git/setlist/audit-record" && ! -L "$INST/.
 SREC=""
 if [[ "$REPO_TOP" -eq 1 && -f "$INST/.git/setlist-served-model" && ! -L "$INST/.git/setlist-served-model" ]]; then SREC=".git/setlist-served-model"; fi
 CHAIN=""; CHAIN_UNREAD=0
-if [[ -f "$INST/.claude/sdd.json" ]]; then
-  __c="$(jq -r '(if (.hooks_chain | type) == "string" then "s" + .hooks_chain else "n" end) + "|"' "$INST/.claude/sdd.json" 2>/dev/null)" && [[ "$__c" == [sn]*"|" ]] || CHAIN_UNREAD=1
-  [[ "$CHAIN_UNREAD" -eq 1 || "$__c" != s* ]] || { CHAIN="${__c#s}"; CHAIN="${CHAIN%|}"; }
-fi
+chain_read() { # chain_read -> CHAIN and CHAIN_UNREAD, as .claude/sdd.json holds the chain now
+  local c
+  CHAIN=""; CHAIN_UNREAD=0
+  [[ -f "$INST/.claude/sdd.json" ]] || return 0
+  c="$(jq -r '(if (.hooks_chain | type) == "string" then "s" + .hooks_chain else "n" end) + "|"' "$INST/.claude/sdd.json" 2>/dev/null)" && [[ "$c" == [sn]*"|" ]] || CHAIN_UNREAD=1
+  [[ "$CHAIN_UNREAD" -eq 1 || "$c" != s* ]] || { CHAIN="${c#s}"; CHAIN="${CHAIN%|}"; }
+}
+chain_read
 cfg_z() { local r=0; set +e; slh_git_z "$INST" config --local -z --get "$1"; r=$?; set -e; [[ "$r" -ne 0 || "${#SLH_Z[@]}" -gt 0 ]] || { SLH_Z_RC=0; SLH_Z_WHY="printed nothing"; r=2; }; return "$r"; }
 HP_AS=""; HP_ST='the stamped ".githooks"'; HP_TOP="$INST"; [[ "$LINKED" -eq 0 ]] || HP_TOP="${__gc%/*}"
 plan_setting() { # plan_setting <git name> <stamped value> <record key>
@@ -648,7 +690,7 @@ if [[ "$HAVE_REC" -eq 1 && "$REC_GOES" -eq 1 ]]; then REC_LINE="$REC will be rem
 elif [[ "$HAVE_REC" -eq 1 && "$KEEP_REC" -eq 1 ]]; then REC_LINE="$REC stays, because a file or a setting above could not be read; a re-run finishes."
 elif [[ "$HAVE_REC" -eq 1 ]]; then REC_LINE="$REC stays: this run takes no file it names, so a later /setlist-sdd:remove reads them by it."; fi
 [[ "$KEPT_CFG" -eq 0 ]] || REC_LINE="$REC_LINE .claude/sdd.json stays until a re-run reads what could not be read."
-REL_LINE=""; [[ "$HAVE_REC" -eq 1 || "$SETLIST_REL_STATE" != unread ]] || REL_LINE="$REL_UNREAD"
+REL_LINE=""; [[ "$SETLIST_REL_STATE" != unread ]] || REL_LINE="$REL_UNREAD"
 pl_heads() { # pl_heads <plan|result>: the headings, read by the printer and by the check of the plan alike
   if [[ "$1" == plan ]]; then H_W="Will remove"; H_R="The two settings, as they will be"; H_L="Will leave"; else H_W="Removed"; H_R="The two settings"; H_L="Left"; fi
   H_RM="$H_W, the bytes Setlist wrote, unchanged:"; [[ "$HAVE_REC" -eq 0 ]] || H_RM="$H_W, unchanged since the stamp:"
@@ -667,6 +709,8 @@ print_lists() { # print_lists <plan|result>
   else section "$H_W, directories now empty:" "$RMDIRS_DONE"; fi
   section "$H_L, changed since the stamp:" "$LEFT_CHANGED"
   section "$H_NP" "$LEFT_NOTPLUGIN"
+  section "$H_L, delivered by Setlist and not named in the record, so not taken:" "$LEFT_DELIV"
+  section "$H_L, not named in the record, and not told from a file of yours:" "$LEFT_UNNAMED"
   section "$H_L, not written by the stamp:" "$LEFT_NOTOURS"
   section "$H_L, a path the stamp templates, with no record to tell its bytes from yours:" "$LEFT_NOREC"
   section "$H_L, still run by a file that stays:" "$LEFT_RUN"
@@ -728,6 +772,8 @@ plan_agree() { # plan_agree <plan text> -> 0 when it lists what the apply takes 
   pl_heads plan
   pa_list "$H_RM" name "$REMOVE" && pa_list "$H_W, directories now empty:" line "$RMDIRS_SHOWN" \
     && pa_list "$H_L, changed since the stamp:" line "$LEFT_CHANGED" && pa_list "$H_NP" line "$LEFT_NOTPLUGIN" \
+    && pa_list "$H_L, delivered by Setlist and not named in the record, so not taken:" line "$LEFT_DELIV" \
+    && pa_list "$H_L, not named in the record, and not told from a file of yours:" line "$LEFT_UNNAMED" \
     && pa_list "$H_L, not written by the stamp:" line "$LEFT_NOTOURS" \
     && pa_list "$H_L, a path the stamp templates, with no record to tell its bytes from yours:" line "$LEFT_NOREC" \
     && pa_list "$H_L, still run by a file that stays:" line "$LEFT_RUN" && pa_list "$H_L, not empty after the remove:" line "$LEFT_WORK" \
@@ -748,12 +794,16 @@ nl_has "$REMOVE" .claude/settings.json && CC_CALLS=1
 if [[ -n "$CC_IN_INST" && "$CC_CALLS" -eq 0 ]]; then
   CC_HERE="this runs inside a Claude Code session in this instance ($CC_IN_INST), and the remove is applied from a terminal outside it"
 fi
+short_end() { # short_end <verb of the files>
+  printf 'unstamp.sh: not complete: %s of the files Setlist delivered %s here, because %s does not name them. Next: read each one listed as delivered by Setlist, delete those you do not want, and commit.\n' "$DELIV_N" "$1" "$REC"
+}
 PLAN="$(print_lists plan; printf '@end@')"; PLAN="${PLAN%@end@}"
 printf 'unstamp.sh: the plan for %s\n' "$(setlist_shown path "$INST")"
 printf '%s' "$PLAN"
 plan_agree "$PLAN" || die "[ST-PLAN-MISMATCH] refusing: the plan above does not list what the remove would take: $PA_WHY, so nothing is asked." "report this line, with the command that printed it, as a refusal issue in the Setlist repository."
 if [[ "$MODE" == dry ]]; then
   [[ -z "$CC_HERE" ]] || slh_say_items 1 "Note: " "an apply would refuse here: $CC_HERE."
+  if [[ "$KEEP_REC" -eq 0 && "$DELIV_N" -gt 0 ]]; then printf 'unstamp.sh: dry run; nothing has been changed.\n'; short_end "would stay"; UN_SAID=1; exit 5; fi
   if [[ "$KEEP_REC" -eq 0 ]]; then printf 'unstamp.sh: dry run; nothing has been changed.\n'; UN_SAID=1; exit 0; fi
   printf 'unstamp.sh: dry run; nothing has been changed. A file or a setting above could not be read, so the remove would not finish.\n'
   UN_SAID=1; exit 4
@@ -764,6 +814,12 @@ if [[ "$MODE" == ask ]]; then
   ANSWER=""; IFS= read -r ANSWER || true # fail-open-ok: EOF reads as no answer, which is not yes
   if [[ "$ANSWER" != yes ]]; then printf '\nunstamp.sh: not confirmed. Nothing has been changed.\n'; UN_SAID=1; exit 3; fi
 fi
+
+# shellcheck disable=SC2034  # read by the claim, in the delivery library
+PLUGIN_VERSION="$(bash "$SCRIPT_DIR/plugin-version.sh" "$ROOT" 2>/dev/null)" || PLUGIN_VERSION="" # fail-open-ok: the claim names it for a reader, and nothing here decides by it
+setlist_run_claim unstamp.sh "$INST" remove "" || { UN_SAID=1; exit 1; }
+[[ -n "$SETLIST_RUN_HELD" || -L "$INST/.claude" || ! -w "$INST/.claude" ]] \
+  || die "[ST-WRITE-FAILED] could not write .claude/setlist-run.json, the note that keeps a second run out. Nothing has been changed." "check that the disk has room and that .claude/ can be written to, then run /setlist-sdd:remove again."
 
 FAILED=""
 stays() { # stays <path>: a file of the plan that is left after all, named, with what it runs
@@ -779,14 +835,31 @@ done <<< "$REMOVE"
 cpl_read; __was="$REMOVE"; keep_partners
 [[ "$REMOVE" == "$__was" ]] || FAILED="${FAILED}what a hook that came or changed after the plan above was read runs: not removed, each named above as still run"$'\n'
 [[ "$REC_GOES" -eq 0 ]] || still_ours "$REC" || FAILED="$FAILED$REC: $STILL_WHY"$'\n'
+while IFS= read -r p; do
+  [[ -n "$p" ]] && [[ -e "$INST/$p" || -L "$INST/$p" ]] || continue
+  nl_has "$STOOD" "$p" || FAILED="$FAILED$(shown_path "$p"): it came after the plan above was read, so it was not removed"$'\n'
+done <<< "$CANDS"
+[[ "$HAVE_REC" -eq 1 || ! -e "$INST/$REC" ]] || FAILED="$FAILED$REC: it came after the plan above was read, so it was not removed"$'\n'
+while IFS= read -r d; do
+  [[ -n "$d" ]] || continue
+  for p in "$INST/$d"/* "$INST/$d"/.*; do
+    p="${p##*/}"; case "$p" in .|..) continue ;; esac
+    [[ -e "$INST/$d/$p" || -L "$INST/$d/$p" ]] || continue
+    nl_has "$GOING$CANDS" "$d/$p" || nl_has "$RMDIRS" "$d/$p" || FAILED="$FAILED$(shown_path "$d/$p"): it came after the plan above was read, so its directory stays"$'\n'
+  done
+done <<< "$RMDIRS"
 SET_WAIT=0; [[ -z "$FAILED" ]] || SET_WAIT=1
-while IFS="$ROW_SEP" read -r name act val _; do
+while IFS="$ROW_SEP" read -r name act val txt; do
   [[ -n "$name" ]] || continue
   case "$name" in core.hooksPath|merge.ff) ;; *) FAILED="$FAILED$(shown "$name"): not a setting this script writes, refused"$'\n'; continue ;; esac
   case "$act" in restore|clear)
     if [[ "$SET_WAIT" -eq 1 ]]; then FAILED="$FAILED$name: left as it is, because what is named above was not removed; the run again reads it afresh"$'\n'; continue; fi
     __was=false; [[ "$name" != core.hooksPath ]] || __was="${HP_AS:-.githooks}"
-    if ! cfg_z "$name" || [[ "${SLH_Z[0]-}" != "$__was" ]]; then FAILED="$FAILED$name: it changed, or could not be read again, after the plan above was read, so it was not written"$'\n'; continue; fi ;;
+    if ! cfg_z "$name" || [[ "${SLH_Z[0]-}" != "$__was" ]]; then FAILED="$FAILED$name: it changed, or could not be read again, after the plan above was read, so it was not written"$'\n'; continue; fi
+    if [[ "$txt" == *'("hooks_chain" in .claude/sdd.json)' ]]; then
+      __was="$CHAIN_UNREAD$CHAIN"; chain_read
+      [[ "$CHAIN_UNREAD$CHAIN" == "$__was" ]] || { FAILED="$FAILED$name: \"hooks_chain\" in .claude/sdd.json changed after the plan above was read, so it was not written"$'\n'; continue; }
+    fi ;;
   esac
   case "$act" in
     restore) if ! git -C "$INST" config --local "$name" "$val"; then FAILED="$FAILED$name: could not be written"$'\n'
@@ -828,13 +901,17 @@ if [[ -z "$FAILED" && "$KEEP_REC" -eq 0 && "$REC_GOES" -eq 1 ]] && { still_ours 
 fi
 RMDIRS_DONE=""
 while IFS= read -r d; do
-  [[ -n "$d" && -z "$FAILED" ]] || continue
+  [[ -n "$d" && "$d" != .claude && -z "$FAILED" ]] || continue
   if rmdir -- "$INST/$d" 2>/dev/null && [[ ! -e "$INST/$d" && ! -L "$INST/$d" ]]; then RMDIRS_DONE="$RMDIRS_DONE$(shown_path "$d")"$'\n'; else FAILED="$FAILED$(shown_path "$d/"): not empty or not removable, left"$'\n'; fi
 done <<< "$RMDIRS"
 if [[ "$REPO_TOP" -eq 1 && -z "$FAILED" && "$KEEP_REC" -eq 0 ]]; then
   git -C "$INST" config --local --remove-section setlist-stamp 2>/dev/null || true # fail-open-ok: an absent section (a chained or unrecorded clone) is nothing to remove, and the read below says whether any key stays
   __ks=0; git -C "$INST" config --local --get-regexp '^setlist-stamp[.]' >/dev/null 2>&1 || __ks=$?
   [[ "$__ks" -eq 1 ]] || FAILED="${FAILED}setlist-stamp.* in the config of this clone: could not be removed"$'\n'
+fi
+setlist_run_drop unstamp.sh "$INST"
+if [[ -z "$FAILED" ]] && nl_has "$RMDIRS" .claude; then
+  if rmdir -- "$INST/.claude" 2>/dev/null && [[ ! -e "$INST/.claude" && ! -L "$INST/.claude" ]]; then RMDIRS_DONE="$RMDIRS_DONE$(shown_path .claude)"$'\n'; else FAILED="$FAILED$(shown_path .claude/): not empty or not removable, left"$'\n'; fi
 fi
 
 LEFT_WORK_AFTER=""
@@ -865,6 +942,9 @@ if [[ "$KEEP_REC" -ne 0 ]]; then
   elif [[ "$__find" -eq 1 ]]; then __try="git --version, jq --version and find . -maxdepth 0 here"; fi
   printf 'unstamp.sh: not finished: a file or a setting above could not be read, so it, .claude/sdd.json and the record stay. Run %s, then run /setlist-sdd:remove again.\n' "$__try"
   UN_SAID=1; exit 4
+fi
+if [[ "$DELIV_N" -gt 0 ]]; then
+  short_end stay; UN_SAID=1; exit 5
 fi
 printf 'unstamp.sh: done. Nothing was committed: review the working tree (git status) and commit the removal yourself.\n'
 UN_SAID=1

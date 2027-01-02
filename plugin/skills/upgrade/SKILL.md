@@ -183,7 +183,7 @@ Every upgrade does the rest, in this order:
   `AGENTS.md` exists, it is the project's: surface the diff instead of
   overwriting, and tell the human that Claude Code reads `CLAUDE.md` where both
   exist.
-- **Every dated addition and every edition's delta, v1.7 to v1.30**: read
+- **Every dated addition and every edition's delta, v1.7 to v1.31**: read
   `${CLAUDE_PLUGIN_ROOT}/skills/upgrade/references/deltas.md` and walk each entry whose edition or plugin
   version lies after the instance's recorded one, in order. An entry you skip
   is an edit the instance never receives.

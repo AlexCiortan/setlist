@@ -166,7 +166,7 @@ else bad "0283 board f: a clone with two commits of its own and one of the remot
 BD_T="$BD/ten"; git_init "$BD_T"; sdd_json "$BD_T"; mkdir -p "$BD_T/specs"; printf '# inv\n' > "$BD_T/specs/STATUS.md"
 git -C "$BD_T" add -A && git -C "$BD_T" commit -qm seed && git -C "$BD_T" remote add origin "$BD/remote.git"
 for BD_N in 11 12 13 14 15 16 17 18 19 20 21; do git -C "$BD_T" update-ref "refs/remotes/origin/spec/00$BD_N-x" HEAD; done
-BD_TEN="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$BD_T" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+BD_TEN="$(hook_payload startup | CLAUDE_PROJECT_DIR="$BD_T" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
 if [[ "$BD_TEN" == *": spec/0011-x, spec/0012-x, spec/0013-x, spec/0014-x, spec/0015-x, spec/0016-x, spec/0017-x, spec/0018-x, spec/0019-x, spec/0020-x, and 1 more."* ]]; then ok "0283 hook ten: of eleven spec branches on the remote the first ten are named and one more is counted"
 else bad "0283 hook ten: of eleven spec branches on the remote the first ten are named and one more is counted" "$(grep -o 'network call).*' <<< "$BD_TEN" | cut -c1-300)"; fi
 
@@ -245,12 +245,12 @@ bd_commit "$BH/inst" "docs(0002): flip on the trunk" || BH_OK=0
 git -C "$BH/inst" branch spec/0002-alpha && git -C "$BH/inst" branch spec/0003-beta || BH_OK=0
 git -C "$BH/inst" push -q --atomic origin main spec/0002-alpha spec/0003-beta > "$BH/push.log" 2>&1 || BH_OK=0
 private_copy -q "$BH/remote.git" "$BH/clone" 2>/dev/null || BH_OK=0
-BH_NOFETCH_OUT="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$BH/inst" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+BH_NOFETCH_OUT="$(hook_payload startup | CLAUDE_PROJECT_DIR="$BH/inst" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
 git -C "$BH/clone" fetch -q origin 2>/dev/null
 # The remote is made unreachable by moving it away, not by changing the clone's url: since spec
 # 0210's fix round 4 the age is read only from a fetch that names the clone's own url.
 mv "$BH/remote.git" "$BH/remote-away.git" || BH_OK=0
-BH_OUT="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$BH/clone" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+BH_OUT="$(hook_payload startup | CLAUDE_PROJECT_DIR="$BH/clone" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
 mv "$BH/remote-away.git" "$BH/remote.git" || BH_OK=0
 if [[ "$BH_OK" -eq 1 ]] \
    && printf '%s' "$BH_OUT" | grep -qF 'OTHER SPEC BRANCHES ON THE REMOTE, as the last fetch left them (under an hour old; this hook makes no network call): spec/0003-beta.' \
@@ -266,7 +266,7 @@ fi
 # Nothing is added where the remote carries no other spec branch.
 git -C "$BH/inst" push -q origin --delete spec/0003-beta > "$BH/del.log" 2>&1
 private_copy -q "$BH/remote.git" "$BH/clone2" 2>/dev/null
-BH_QUIET="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$BH/clone2" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+BH_QUIET="$(hook_payload startup | CLAUDE_PROJECT_DIR="$BH/clone2" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
 if [[ -n "$BH_QUIET" ]] && ! printf '%s' "$BH_QUIET" | grep -q 'OTHER SPEC BRANCHES'; then
   ok "0201 hook remote branches quiet: with no other spec branch on the remote the hook adds nothing"
 else
@@ -279,7 +279,7 @@ fi
 # worktree reads its repository's fetch, and a fetch dated in the future is of unknown age. The
 # names are read under the remote's full name, so a remote called team/up lists spec/... and the
 # active spec's own branch is still left out; a name cut or with characters replaced says so.
-bx_hook() { printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$1" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null; }
+bx_hook() { hook_payload startup | CLAUDE_PROJECT_DIR="$1" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null; }
 BX="$WORK/board-hook-0205"; mkdir -p "$BX"; BX_OK=1
 # The instance stamps 2.14.0, before the claims arms (spec 0209): the collisions this region
 # shows are pushed through the armed hooks, and a 2.15 stamp refuses those pushes by design
@@ -560,8 +560,8 @@ fi
 # d. The re-grounding hook in each clone names the OTHER claim of the number from
 #    its last fetch (B fetched when its board ran; A fetches here).
 git -C "$TC/A" fetch -q origin 2>/dev/null
-TC_HA="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$TC/A" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
-TC_HB="$(printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$TC/B" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+TC_HA="$(hook_payload startup | CLAUDE_PROJECT_DIR="$TC/A" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
+TC_HB="$(hook_payload startup | CLAUDE_PROJECT_DIR="$TC/B" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)"
 if printf '%s' "$TC_HA" | grep -q 'OTHER SPEC BRANCHES ON THE REMOTE.*: spec/0002-beta\.' \
    && printf '%s' "$TC_HB" | grep -q 'OTHER SPEC BRANCHES ON THE REMOTE.*: spec/0002-alpha\.'; then
   ok "0201 two clones d: the re-grounding hook in each clone names the other clone's claim of the same number from its last fetch"
@@ -1180,7 +1180,7 @@ if shard_region round4-0210; then
 # without a count; it now ends "; and N more".
 RX="$(mktemp -d "$WORK/rx.XXXXXX")"
 RX_OK=1
-rx_hook() { printf '{"source":"startup"}' | CLAUDE_PROJECT_DIR="$1" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null; }
+rx_hook() { hook_payload startup | CLAUDE_PROJECT_DIR="$1" bash "$ROOT/templates/hooks/regrounding-hook.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null; }
 ck_instance "$RX/inst" 2.14.0 || RX_OK=0
 bd_bare "$RX/remote.git" && git -C "$RX/inst" remote add origin "$RX/remote.git" || RX_OK=0
 bd_cut "$RX/inst" 0002 alpha ACTIVE a@x.test
